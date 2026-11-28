@@ -3,6 +3,7 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { app } from './lib/store.svelte';
 import { sound } from './lib/sound';
+import { music } from './lib/music.svelte';
 
 // iOS only lets audio start inside a user gesture: unlock the sound engine on the first touch.
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true, capture: true });
@@ -22,6 +23,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
 }
 
-if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = { app, sound };
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = { app, sound, music };
 
 export default mount(App, { target: document.getElementById('app')! });

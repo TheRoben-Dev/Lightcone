@@ -16,6 +16,9 @@
   import Settings from './pages/Settings.svelte';
   import Tickets from './pages/Tickets.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
+  import MiniPlayer from './components/MiniPlayer.svelte';
+  import NowPlaying from './components/NowPlaying.svelte';
+  import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
@@ -79,7 +82,7 @@
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}">
+    <div class="shell size-{app.size}" class:has-mini={!!music.current}>
       <Nav />
       <main bind:this={main}>
         {#if r.name === 'home'}
@@ -107,8 +110,10 @@
           </div>
         {/if}
       </main>
+      <MiniPlayer />
     </div>
   {/if}
+  {#if !playing}<NowPlaying />{/if}
   <ItemMenu />
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
@@ -130,6 +135,9 @@
   }
   .size-compact main {
     padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 16px);
+  }
+  .has-mini main {
+    padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 92px);
   }
   .size-medium {
     --rail: calc(76px + var(--safe-left));

@@ -11,6 +11,7 @@
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
   import { sound } from '../lib/sound';
+  import { music } from '../lib/music.svelte';
 
   let { id }: { id: string } = $props();
   let page = $state<ItemPage | null>(null);
@@ -56,6 +57,15 @@
         ].filter(Boolean).join(' · ')
       : '',
   );
+  // Albums: a track list that plays in the music player.
+  const tracks = $derived(page?.children?.filter((c) => c.kind === 'track') ?? []);
+  const discs = $derived(new Set(tracks.map((t) => t.season ?? 1)).size > 1);
+  function playMain() {
+    if (!item) return;
+    if (item.kind === 'track') void music.playTrack(item);
+    else if (tracks.length) void music.play(tracks, 0, false, item);
+    else play(target!);
+  }
   const director = $derived(page?.people?.filter((p) => p.job === 'Director').map((p) => p.name).join(', '));
   const cast = $derived(page?.people?.filter((p) => p.job === 'Actor') ?? []);
   const trivia = $derived(page?.trivia as { text: string; source: string; url: string } | null | undefined);
@@ -114,7 +124,7 @@
 
       <div class="actions">
         {#if target && !item.notInLibrary}
-          <button class="btn primary big" onclick={() => play(target!)}>
+          <button class="btn primary big" onclick={playMain}>
             <Icon name="play" size={18} />
             {#if item.kind === 'show' || item.kind === 'collection'}
               {resumable ? 'Resume' : 'Play'} {target.kind === 'episode' ? `S${target.season ?? '?'} E${target.index ?? '?'}` : ''}
@@ -122,7 +132,10 @@
               {resumable ? `Resume · ${fmtTime(left)} left` : 'Play'}
             {/if}
           </button>
-          {#if resumable}
+          {#if tracks.length > 1}
+            <button class="btn" onclick={() => item && music.play(tracks, 0, true, item)} aria-label="Shuffle"><Icon name="shuffle" size={18} />{#if app.size !== 'compact'}Shuffle{/if}</button>
+          {/if}
+          {#if resumable && !tracks.length && item.kind !== 'track'}
             <button class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
           {/if}
         {/if}
@@ -191,7 +204,26 @@
     {/if}
 
     <div class="rows">
-      {#if page?.children?.length}
+      {#if tracks.length}
+        <ol class="tracks panel">
+          {#each tracks as t, i (t.id)}
+            {@const now = music.current?.id === t.id}
+            {#if discs && (i === 0 || (tracks[i - 1].season ?? 1) !== (t.season ?? 1))}<li class="disc label dim">Disc {t.season ?? 1}</li>{/if}
+            <li>
+              <button class="trk" class:now onclick={() => item && music.play(tracks, i, false, item)}>
+                <span class="tn">
+                  {#if now && music.playing}<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>{:else}{t.index ?? i + 1}{/if}
+                </span>
+                <span class="tt">
+                  <span class="ttl1">{t.title}</span>
+                  {#if t.subtitle && t.subtitle !== item?.subtitle}<span class="dim small">{t.subtitle}</span>{/if}
+                </span>
+                <span class="td dim">{t.duration ? fmtTime(t.duration) : ''}</span>
+              </button>
+            </li>
+          {/each}
+        </ol>
+      {:else if page?.children?.length}
         <div class="grid">
           {#each page.children as c, i (c.id)}<Poster item={c} delay={Math.min(i, 16) * 25} />{/each}
         </div>
@@ -238,6 +270,21 @@
 
 <style>
   .pad { padding: 0 var(--gutter); }
+  .tracks { list-style: none; margin: 0 var(--gutter) 28px; padding: 6px; }
+  .disc { padding: 14px 12px 6px; font-size: 12px; }
+  .trk { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 6px 12px; border-radius: calc(var(--radius) - 4px); text-align: left; transition: background 0.2s; }
+  .trk:active { background: var(--panel-hi); }
+  .trk.now .ttl1, .trk.now .tn { color: var(--accent-text); }
+  .tn { width: 22px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim, rgba(255,255,255,.55)); }
+  .tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ttl1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .td { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .small { font-size: 13px; }
+  .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .eq i { width: 3px; background: var(--accent-text); border-radius: 1px; animation: eq 0.9s ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-delay: -0.3s; }
+  .eq i:nth-child(3) { animation-delay: -0.6s; }
+  @keyframes eq { 0%, 100% { height: 30%; } 50% { height: 100%; } }
   .extras { margin-bottom: 26px; }
   .extras h2 { margin: 0 0 10px; padding: 0 var(--gutter); font-size: 19px; }
   .xlist { display: flex; gap: 14px; padding: 0 var(--gutter) 6px; }

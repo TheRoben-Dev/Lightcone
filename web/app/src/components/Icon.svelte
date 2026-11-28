@@ -44,9 +44,13 @@
     update: 'M12 3v12M7 10l5 5 5-5M5 21h14',
     log: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3',
     bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z',
+    prev: 'M5 5h2.5v14H5zM19 5 9 12l10 7z',
+    next: 'M16.5 5H19v14h-2.5zM5 5l10 7-10 7z',
+    repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
+    queue: 'M3 6h13M3 12h13M3 18h8M18 15v6M15 18h6',
     ticket: 'M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM9 5v14',
   };
-  const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd']);
+  const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd', 'prev', 'next']);
 </script>
 
 <svg

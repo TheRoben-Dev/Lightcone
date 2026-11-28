@@ -19,6 +19,7 @@
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
   import FeatureCard from '../components/FeatureCard.svelte';
   import Toggle from '../components/Toggle.svelte';
+  import { music } from '../lib/music.svelte';
 
   let { id, startAt }: { id: string; startAt: number | null } = $props();
 
@@ -87,6 +88,7 @@
   $effect(() => sound.setFilmPlaying(!paused || !!card));
 
   onMount(() => {
+    music.pause();
     app.playing = true;
     sound.duck = 1;
     load();

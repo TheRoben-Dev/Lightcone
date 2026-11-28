@@ -1,9 +1,14 @@
+import { music } from './music.svelte';
 // Shared item actions (tile menu, detail page, player).
 import { api, type Item } from './api';
 import { app, itemPath } from './store.svelte';
 import { sound } from './sound';
 
 export function play(item: Item, fromStart = false) {
+  if (item.kind === 'track') {
+    void music.playTrack(item);
+    return;
+  }
   sound.play('launch');
   app.navigate(`/play/${encodeURIComponent(item.id)}${fromStart ? '?start=0' : ''}`);
 }
