@@ -237,9 +237,12 @@ public sealed class Streams : IDisposable
         track != null && (track.StartsWith(want, StringComparison.OrdinalIgnoreCase) ||
                           (want == "en" && track == "eng") || (want == "sv" && track is "swe" or "sve"));
 
+    /// <summary>Items the library doesn't know (trailers and other extras).</summary>
+    public Func<string, MediaItem?>? Fallback { get; set; }
+
     public async Task<PlayResponse?> StartAsync(PlayRequest req, string device, CancellationToken ct)
     {
-        var item = _host.Library.Find(req.Id);
+        var item = _host.Library.Find(req.Id) ?? Fallback?.Invoke(req.Id);
         if (item?.PlayUrl is not { } url)
         {
             return null;
@@ -251,7 +254,10 @@ public sealed class Streams : IDisposable
         }
         var caps = req.Caps ?? new DeviceCaps();
         var probe = await ProbeAsync(item, ct);
-        _ = _host.Library.PrepareAsync(item, CancellationToken.None);  // intro / credits markers
+        if (!Extras.Is(item.Id))
+        {
+            _ = _host.Library.PrepareAsync(item, CancellationToken.None);  // intro / credits markers
+        }
         var markers = _host.Library.MarkersOf(item);
         var id = Guid.NewGuid().ToString("N")[..16];
         var dir = Path.Combine(_opts.StreamsDir, id);

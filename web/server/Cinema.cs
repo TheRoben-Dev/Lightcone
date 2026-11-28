@@ -89,7 +89,7 @@ public sealed class Cinema
                     SetLights("up", 3);
                     _for = null;
                 }
-                return Ended(item, position, duration);
+                return trailer || Extras.Is(item.Id) ? new(null, null, false) : Ended(item, position, duration);
             }
             if (item.Id != _for || _device != device)
             {
@@ -99,7 +99,7 @@ public sealed class Cinema
                 {
                     SetLights("preshow", FadeSeconds);
                 }
-                else if (IsFeature(item))
+                else if (IsFeature(item) && !Extras.Is(item.Id))
                 {
                     SetLights("down", FadeSeconds);
                 }
@@ -108,7 +108,7 @@ public sealed class Cinema
                     SetLights("up", 3);
                 }
             }
-            if (trailer || !IsFeature(item) || duration is not { } d || d < 600)
+            if (trailer || Extras.Is(item.Id) || !IsFeature(item) || duration is not { } d || d < 600)
             {
                 return new(null, null, false);
             }

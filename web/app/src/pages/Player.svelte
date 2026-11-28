@@ -45,6 +45,13 @@
   let firstFrame = $state(false);
   // "Our feature presentation" before a film that starts from the top; the stream loads behind it.
   let card = $state(false);
+  // The pre-show (desktop PreShow): trailers before a movie from the top, then the card, then the film.
+  let trailer = $state<Item | null>(null);
+  let trailers = $state<Item[]>([]);
+  let preTotal = $state(0);
+  let featureStart = 0;
+  let cardAfter = false;
+  const playId = $derived(trailer?.id ?? id);
   let vw = $state(0);
   let vh = $state(0);
   let sw = $state(0);
@@ -67,8 +74,8 @@
   const duration = $derived(res?.duration || item?.duration || 0);
   const now = $derived(scrubbing ?? offset + local);
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
-  const title = $derived(item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
-  const subtitle = $derived(item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
+  const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
+  const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
   $effect(() => sound.setFilmPlaying(!paused || !!card));
 
@@ -99,12 +106,25 @@
   async function load() {
     try {
       const page = await api.item(id);
+      const extra = id.startsWith('extra:');
+      let start = startAt ?? (page.item.watched ? 0 : page.item.position ?? 0);
+      const fromTop = page.item.kind === 'movie' && !extra && start <= 30;
+      // Ask for the pre-show before anything goes on screen, so the projector waits for the film.
+      const pre = fromTop && (app.settings?.preShowTrailers ?? 0) > 0 ? await api.preshow(id).catch(() => [] as Item[]) : [];
       item = page.item;
-      if (item.kind !== 'movie' && item.kind !== 'episode') intro = false;
+      if ((item.kind !== 'movie' && item.kind !== 'episode') || extra) intro = false;
       nextEp = page.nextEpisode ?? null;
-      let start = startAt ?? (item.watched ? 0 : item.position ?? 0);
-      card = item.kind === 'movie' && app.settings?.featureCard !== false && start <= 30;
+      card = fromTop && app.settings?.featureCard !== false;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
+      if (pre.length) {
+        featureStart = start;
+        cardAfter = card;
+        card = false;
+        preTotal = pre.length;
+        trailers = pre.slice(1);
+        trailer = pre[0];
+        start = 0;
+      }
       await startStream(start);
       mediaSession();
     } catch (e) {
@@ -117,7 +137,8 @@
   async function startStream(start: number, audio?: number | null) {
     loading = true;
     const keepSub = subIndex;
-    const r = await api.play(id, start, caps, audio ?? res?.audio);
+    firstFrame = false;
+    const r = await api.play(playId, start, caps, audio ?? res?.audio);
     disposeSubs();
     hls?.destroy();
     hls = null;
@@ -197,6 +218,10 @@
   }
 
   function report(state: 'playing' | 'paused' | 'stopped') {
+    if (trailer) {
+      if (duration) void api.progress(trailer.id, offset + (video?.currentTime ?? 0), duration, state, true).catch(() => {});
+      return;
+    }
     if (!item || !duration) return;
     const it = item;
     void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
@@ -397,7 +422,28 @@
     }
   }
 
+  /** A trailer ended or was skipped: the next one, else the card (or the film). */
+  async function nextTrailer(all = false) {
+    if (!trailer) return;
+    if (all) trailers = [];
+    sound.play('move');
+    const next = trailers[0];
+    if (next) {
+      trailers = trailers.slice(1);
+      trailer = next;
+      await startStream(0);
+      return;
+    }
+    trailer = null;
+    card = cardAfter;
+    await startStream(featureStart);
+  }
+
   function onEnded() {
+    if (trailer) {
+      void nextTrailer();
+      return;
+    }
     if (res && (res.mode === 'remux' || res.mode === 'transcode') && now < duration - 10) return; // still being made
     report('stopped');
     if (nextEp && (app.settings?.upNextSeconds ?? 10) > 0) playNext();
@@ -456,7 +502,17 @@
     <FeatureCard {title} ondone={() => { card = false; video.play().catch(() => (paused = true)); }} />
   {/if}
 
-  {#if intro && item && !card}
+  {#if trailer}
+    <div class="preshow" class:dim-ui={!controls}>
+      <span class="label">Coming soon{preTotal > 1 ? ` · ${preTotal - trailers.length} of ${preTotal}` : ''}</span>
+      <div class="pbtns">
+        {#if trailers.length}<button class="btn glass small" onclick={() => nextTrailer()}>Next trailer</button>{/if}
+        <button class="btn glass small" onclick={() => nextTrailer(true)}>Skip pre-show</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if intro && item && !card && !trailer}
     <ProjectorIntro {video} {title} ready={firstFrame} ondone={() => { intro = false; controls = false; }} />
   {/if}
 
@@ -591,6 +647,21 @@
     transition: object-fit 0.3s, opacity 0.6s;
   }
   /* Under the Feature presentation card: black, so its fade hands over to the projector, not a raw frame. */
+  .preshow {
+    position: absolute;
+    z-index: 6;
+    right: calc(16px + var(--safe-right, 0px));
+    bottom: calc(96px + var(--safe-bottom));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    transition: opacity 0.4s, transform 0.4s;
+  }
+  .preshow .label { color: rgba(255, 255, 255, 0.75); letter-spacing: 0.18em; font-size: 11px; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); }
+  .preshow .pbtns { display: flex; gap: 8px; }
+  .preshow .btn.small { min-height: 38px; padding: 0 14px; font-size: 14px; }
+  .preshow.dim-ui { opacity: 0.55; transform: translateY(70px); }
   video.veiled {
     opacity: 0;
     transition: none;

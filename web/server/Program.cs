@@ -40,6 +40,8 @@ var pairing = new Pairing(Path.Combine(opts.DataDir, "devices.json"));
 var images = new Images(opts.CacheDir, http);
 var map = new Mapper(host, images);
 var streams = new Streams(host, opts, http);
+var extras = new Extras();
+streams.Fallback = extras.Find;
 var updater = new WebUpdater(http, opts, () => webSettings);
 var cinema = new Cinema(host);
 var adminKey = Pairing.AdminKey(adminKeyFile);
@@ -193,7 +195,8 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
     var item = host.Library.Find(id);
     if (item == null)
     {
-        return Results.NotFound();
+        // A trailer or other extra: just the item, to play.
+        return extras.Find(id) is { } extra ? Results.Ok(new { item = map.Item(extra) }) : Results.NotFound();
     }
     ItemDetails? details = null;
     try
@@ -230,7 +233,7 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         nextEpisode = item.Kind is MediaKind.Episode && host.Library.NextAfter(item) is { } ne ? map.Item(ne) : null,
         next = item.Kind is MediaKind.Show or MediaKind.Collection or MediaKind.Album && host.Library.NextToPlay(item) is { } n ? map.Item(n) : null,
         people = details?.People.Take(30).Select(map.Person),
-        extras = details?.Extras.Take(12).Select(e => map.Extra(e, url => images.Link(url) ?? "")),
+        extras = details?.Extras.Take(12).Select(e => map.Extra(e, _ => extras.Register(item, e).Id)),
         similar = map.Items(similar),
         series = item.Kind is MediaKind.Movie ? map.Items(host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? host.Library.MarkersOf(item) : null,
@@ -273,6 +276,12 @@ app.MapPost("/api/watchlist", (IdFlagBody b) =>
 
 app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 {
+    if (extras.Find(b.Id) is { } extra)
+    {
+        // Trailers keep no progress; in the pre-show they put the lights halfway down.
+        cinema.Report(Dev(ctx).Id, extra, b.Position, b.Duration, b.State ?? "playing", trailer: b.PreShow == true);
+        return Results.Ok(new { hint = (string?)null, ticket = (object?)null, review = false, lights = cinema.Lights });
+    }
     if (host.Library.Find(b.Id) is not { } item)
     {
         return Results.NotFound();
@@ -284,6 +293,33 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 });
 
 // ---------------- cinema ----------------
+
+// The pre-show (desktop PreShow): trailers of unwatched films from the library, same genre first.
+app.MapGet("/api/preshow", async (string id, CancellationToken ct) =>
+{
+    var want = Math.Clamp(host.Settings.PreShowTrailers, 0, 3);
+    if (want == 0 || host.Library.Find(id) is not { Kind: MediaKind.Movie } feature)
+    {
+        return Results.Ok(Array.Empty<object>());
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(5));
+    var tasks = CinemaLogic.PreShowCandidates(host.Library, feature, Random.Shared).Select(async c =>
+    {
+        try
+        {
+            var d = await host.Library.DetailsAsync(c, cts.Token);
+            return d?.Extras.FirstOrDefault(e => e.IsTrailer) is { } t ? extras.Register(c, t) : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            return null;
+        }
+    });
+    var found = (await Task.WhenAll(tasks)).OfType<MediaItem>().Take(want).Select(map.Item).ToList();
+    AppLog.Info($"web pre-show for {feature.Id}: {found.Count} trailers");
+    return Results.Ok(found);
+});
 
 app.MapGet("/api/tickets", () =>
 {
@@ -795,7 +831,7 @@ internal sealed class PinState
 internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
-internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State);
+internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);
 internal sealed record RateBody(string Id, int Stars);
 internal sealed record LightsProviderBody(string Provider);
 internal sealed record LightsPairBody(string Provider, string? Address, string? Name, string? DeviceId, string? Token);

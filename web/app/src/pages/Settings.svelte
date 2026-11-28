@@ -295,6 +295,7 @@
         {:else if active === 'cinema'}
           <h3 class="label dim">The show</h3>
           <div class="group panel">
+            <Choice label="Pre-show" value={s.preShowTrailers ?? 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: '1 trailer' }, { value: 2, label: '2 trailers' }, { value: 3, label: '3 trailers' }]} onchange={(v) => app.save({ preShowTrailers: v })} hint="Before a movie that starts from the top: trailers of films in your library you haven’t seen, same genre first." />
             <Toggle label="Feature presentation card" hint="A “Feature presentation” card before a film that starts from the top." checked={s.featureCard !== false} onchange={(v) => app.save({ featureCard: v })} />
             <Toggle label="Lights down" hint="The picture and the room ease into darkness as a film starts." checked={s.lightsDown !== false} onchange={(v) => app.save({ lightsDown: v })} />
             <Choice label="Fade time" value={s.lightsDownSeconds ?? 4} options={[2, 4, 6, 10].map((v) => ({ value: v, label: `${v} seconds` }))} onchange={(v) => app.save({ lightsDownSeconds: v })} />

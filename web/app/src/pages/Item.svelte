@@ -14,6 +14,11 @@
 
   let { id }: { id: string } = $props();
   let page = $state<ItemPage | null>(null);
+  const trailer = $derived(page?.extras?.find((e) => e.kind === 'Trailer') ?? null);
+  function playExtra(key: string) {
+    sound.play('confirm');
+    app.navigate(`/play/${encodeURIComponent(key)}?start=0`);
+  }
   let error = $state('');
   let season = $state<number | null>(null);
 
@@ -121,6 +126,9 @@
             <button class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
           {/if}
         {/if}
+        {#if trailer}
+          <button class="btn" onclick={() => playExtra(trailer!.key)} aria-label="Trailer"><Icon name="trailer" size={18} />{#if app.size !== 'compact'}Trailer{/if}</button>
+        {/if}
         {#if item.kind === 'movie' || item.kind === 'show'}
           <button class="btn round" class:on={item.onWatchlist} onclick={watchlist} aria-label={item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}>
             <Icon name={item.onWatchlist ? 'bookmark-fill' : 'bookmark'} size={20} />
@@ -204,6 +212,24 @@
           </div>
         </section>
       {/if}
+      {#if page?.extras?.length}
+        <section class="extras">
+          <h2 class="label">Extras</h2>
+          <div class="scroll-x xlist">
+            {#each page.extras as x (x.key)}
+              <button class="extra" onclick={() => playExtra(x.key)}>
+                <span class="xthumb" style="--tile: {tileColor(x.title, app.theme)}">
+                  {#if x.thumb}<img src={x.thumb} alt="" loading="lazy" />{/if}
+                  <span class="playicon"><Icon name="play" size={18} /></span>
+                  {#if x.duration}<span class="xdur">{fmtTime(x.duration)}</span>{/if}
+                </span>
+                <span class="pname">{x.title}</span>
+                <span class="prole dim">{x.kind}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
       {#if page?.series?.length}<Row title="In the series" items={page.series} />{/if}
       {#if page?.similar?.length}<Row title="More like this" items={page.similar} />{/if}
     </div>
@@ -212,6 +238,15 @@
 
 <style>
   .pad { padding: 0 var(--gutter); }
+  .extras { margin-bottom: 26px; }
+  .extras h2 { margin: 0 0 10px; padding: 0 var(--gutter); font-size: 19px; }
+  .xlist { display: flex; gap: 14px; padding: 0 var(--gutter) 6px; }
+  .extra { flex: none; width: clamp(200px, 30vw, 280px); display: flex; flex-direction: column; gap: 4px; text-align: left; }
+  .xthumb { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; margin-bottom: 4px; background: linear-gradient(150deg, var(--tile), color-mix(in srgb, var(--tile) 40%, #000)); transition: transform 0.25s var(--ease, ease); }
+  .extra:active .xthumb { transform: scale(0.97); }
+  .xthumb img { width: 100%; height: 100%; object-fit: cover; }
+  .xthumb .playicon { position: absolute; left: 10px; bottom: 10px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #fff; }
+  .xdur { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, 0.6); color: #fff; }
   .loading { padding: var(--safe-top) var(--gutter); }
   .bk { height: 50vh; border-radius: var(--radius-lg); margin-top: 60px; }
   .page {

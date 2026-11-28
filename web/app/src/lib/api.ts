@@ -122,8 +122,9 @@ export const api = {
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
   setWatched: (id: string, on: boolean) => post<Item>('/api/watched', { id, on }),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
-  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
-    post<ProgressResult>('/api/progress', { id, position, duration, state }),
+  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
+    post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
+  preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
   usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
