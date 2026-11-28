@@ -1,0 +1,170 @@
+name: Lightcone Server
+
+# Lightcone Server (server/) builds on its own and never touches the desktop app's build.
+# - Every push checks the web app, the companion and its tests, then installs the whole stack on a
+#   fresh Ubuntu runner with install.sh and runs the end-to-end test (server/tests/integration.sh).
+# - When server/VERSION names a version with no release yet, that push publishes server-v<version>
+#   (a "-test.N" version is a test pre-release): the install files as release assets and the
+#   companion image on ghcr.io. The rolling "server-install" release always holds the newest
+#   install.sh, so the one-line install URL never changes. Bump server/VERSION to ship.
+on:
+  push:
+    branches: [claude/project-thread-qbp5bk]
+    paths:
+      - 'server/**'
+      - 'src/Lightcone.Core/**'
+      - 'src/Lightcone.Playback/**'
+      - 'src/Lightcone.Host/**'
+      - 'tests/Lightcone.Core.Tests/LightconeServerTests.cs'
+      - '.github/workflows/server.yml'
+      - '!**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(tr -d '[:space:]' < server/VERSION)"
+          release=false
+          gh release view "server-v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || release=true
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Version $v, release: $release"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/app/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Web app
+        working-directory: server/app
+        run: |
+          npm ci --no-audit --no-fund
+          npx svelte-check --tsconfig ./tsconfig.json --threshold error
+          npm run build
+      - name: Companion and tests
+        run: |
+          dotnet build server/server/Lightcone.Server.csproj -c Release -p:Version=${{ steps.v.outputs.version }}
+          dotnet test server/tests/Lightcone.Server.Tests.csproj -c Release
+          dotnet test tests/Lightcone.Core.Tests --filter 'FullyQualifiedName~LightconeServerTests' -c Release
+      - name: Install files
+        run: |
+          bash -n server/install.sh server/deploy/lightcone-server server/tests/integration.sh
+          python3 -m py_compile server/deploy/lightcone-host.py
+          for f in server/deploy/compose.yml server/deploy/compose.gpu.yml server/deploy/compose.nvidia.yml; do
+            docker compose -f server/deploy/compose.yml $( [ "$f" = server/deploy/compose.yml ] || echo "-f $f" ) config -q
+          done
+          mkdir -p dist
+          cp server/install.sh server/deploy/compose.yml server/deploy/compose.gpu.yml server/deploy/compose.nvidia.yml \
+             server/deploy/lightcone-host.py server/deploy/lightcone-server dist/
+          (cd dist && sha256sum * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightcone-server-install
+          path: dist/*
+          retention-days: 14
+
+  integration:
+    # A real install on a fresh Ubuntu: systemd, Docker, the host helper, a real Jellyfin.
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Image
+        run: docker build -f server/Dockerfile -t lightcone-server:ci --build-arg VERSION=${{ needs.build.outputs.version }} .
+      - name: Install and test end to end
+        run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" server/tests/integration.sh lightcone-server ci
+      - name: Logs
+        if: failure()
+        run: |
+          sudo docker logs lightcone-server 2>&1 | tail -200 || true
+          sudo docker logs lightcone-jellyfin 2>&1 | tail -80 || true
+          sudo journalctl -u lightcone-host --no-pager | tail -50 || true
+
+  release:
+    if: needs.build.outputs.release == 'true'
+    needs: [build, integration, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lightcone-server-install
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          pre=""
+          [[ "$VERSION" == *-test* ]] && pre="--prerelease"
+          notes="server/notes/$VERSION.md"
+          [ -f "$notes" ] || { echo "Lightcone Server $VERSION" > /tmp/notes.md; notes=/tmp/notes.md; }
+          gh release create "server-v$VERSION" dist/* --title "Lightcone Server $VERSION" --notes-file "$notes" $pre --target "$GITHUB_SHA"
+          # The fixed install URL: .../releases/download/server-install/install.sh
+          if ! gh release view server-install >/dev/null 2>&1; then
+            printf 'Always the newest Lightcone Server installer:\n\n    curl -fsSL https://github.com/%s/releases/download/server-install/install.sh | sudo bash\n\nAdd `-s -- --channel test` for test builds.\n' "$GITHUB_REPOSITORY" > /tmp/install.md
+            gh release create server-install --title "Lightcone Server installer" --notes-file /tmp/install.md --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload server-install dist/install.sh --clobber
+
+  image:
+    # Pushed before the release goes up, so an install never finds a release without its image.
+    if: needs.build.outputs.release == 'true' || contains(github.event.head_commit.message, '[image]')
+    needs: [build, integration]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tags
+        id: tags
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          img="ghcr.io/$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')/lightcone-server"
+          tags="$img:$VERSION,$img:test"
+          [[ "$VERSION" == *-test* ]] || tags="$tags,$img:latest"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: VERSION=${{ needs.build.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Lightcone Server: your own Lightcone at home

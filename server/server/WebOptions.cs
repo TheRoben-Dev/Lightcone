@@ -73,7 +73,7 @@ public sealed class WebOptions
 /// <summary>Settings only the web server has (web.json).</summary>
 public sealed record WebSettings
 {
-    /// <summary>"stable" (web-v releases) or "test" (pre-releases too).</summary>
+    /// <summary>"stable" (server-v releases) or "test" (pre-releases too).</summary>
     public string Channel { get; init; } = "stable";
 
     /// <summary>Install new versions by itself (systemd installs; Docker only reports them).</summary>

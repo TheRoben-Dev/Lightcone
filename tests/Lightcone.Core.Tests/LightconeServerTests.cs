@@ -52,6 +52,10 @@ public class LightconeServerTests : IDisposable
         var source = await link.ConnectAsync(c);
         Assert.True(source.Online, source.Status);
         Assert.Same(source, link.Source);
+        if (int.TryParse(Environment.GetEnvironmentVariable("LIGHTCONE_SERVER_TEST_MIN_ITEMS"), out var min))
+        {
+            Assert.True(source.Items.Count(i => i.Kind is MediaKind.Movie or MediaKind.Show) >= min, $"expected {min}+ titles, got {source.Items.Count}");
+        }
         var profiles = await link.ProfilesAsync();
         Assert.Contains(profiles, p => p.Id == c.Account.Id);
         // A fresh link reads the saved pairing back.

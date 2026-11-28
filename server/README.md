@@ -1,63 +1,71 @@
-# Lightcone Web
+# Lightcone Server
 
-Lightcone for iPhone, iPad and any browser, served by your own Linux server. Save it to the Home
-Screen and it runs full screen like an app. Plex and Jellyfin sign-ins, settings and watch progress
-live on the server; a device only keeps a pairing key.
+Your own Lightcone at home: a headless [Jellyfin](https://jellyfin.org) plus the Lightcone
+companion, installed together on one Ubuntu or Debian machine. Everyone in the household gets an
+account; media goes in from any browser. The Lightcone app is the best way to watch it; the web
+app (any browser, installable on iPhone and iPad) is the compatible option.
 
-This branch is separate from the desktop app and never merged into it.
+## Install
 
-## Install (Ubuntu/Debian, systemd)
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/TheRoben-Dev/Lightcone/claude/project-thread-sasboo/web/install.sh | sudo bash -s -- --channel test
-```
-
-It installs ffmpeg, puts Lightcone Web in `/opt/lightcone-web`, keeps data in `/var/lib/lightcone-web`,
-starts the `lightcone-web` service on port 8650 and prints a pairing code. Then:
-
-1. Open `http://<server-ip>:8650` in Safari and enter the code.
-2. Share > Add to Home Screen.
-3. Settings > Servers: sign in to Plex (PIN on plex.tv/link) or Jellyfin.
-
-Commands: `lightcone-web pair | update | status | logs | restart | version | uninstall`.
-
-## Docker
+On Ubuntu Server 22.04+ or Debian 12 (x86-64 or ARM64):
 
 ```sh
-docker compose -f web/docker-compose.yml up -d
-docker exec lightcone-web /app/lightcone-web pair
+curl -fsSL https://github.com/TheRoben-Dev/Lightcone/releases/download/server-install/install.sh | sudo bash
+# test builds:
+curl -fsSL https://github.com/TheRoben-Dev/Lightcone/releases/download/server-install/install.sh | sudo bash -s -- --channel test
 ```
 
-The image is `ghcr.io/theroben-dev/lightcone-web` (`:latest` stable, `:test` test builds). In
-Portainer, paste `docker-compose.yml` into a new stack. Update with "Pull and redeploy" or
-`docker compose pull && docker compose up -d`.
+It installs Docker if needed, creates the `lightcone` user and `lightcone-media` group, makes
+`/srv/lightcone/media/{Movies,Shows}` and `/srv/lightcone/inbox`, tests the GPU for hardware
+transcoding, installs the `lightcone-host` helper, starts the stack and prints the address and a
+setup code. Open the address in a browser, enter the code and make the owner account.
 
-## Updates
+Re-running the installer is safe (it keeps accounts, settings and media). Options: `--port`,
+`--hwaccel qsv|vaapi|nvenc|none`, `--channel stable|test`.
 
-- install.sh installs update themselves: Settings > Updates > Install, automatically at night (hour
-  set in Settings), or `lightcone-web update`. `update.sh` downloads the release, checks its SHA-256,
-  switches the `current` link and keeps the last three versions, so
-  `lightcone-web update --version <older>` goes back instantly.
-- Channel: `stable` or `test` (Settings > Updates, or `--channel test`).
-- To ship a build, bump `web/VERSION` on the branch; CI publishes `web-v<version>` (the desktop app's updater only looks at `v<version>` tags).
+## Using it
 
-## Away from home
+- **Lightcone app:** Sources › Lightcone Server › sign in, or use a pairing code (web app ›
+  Settings › Devices). Then pick who's watching. Switch profiles from the same source.
+- **Browser:** open the address; pair once, then Who's watching.
+- **Add media:** the Add media button (uploads resume after a dropped connection), the Inbox
+  network share (Settings › Storage), or a watched folder. Files are sorted into
+  `Movies/Name (Year)/` and `Shows/Name/Season NN/`; unsure matches wait for a confirm.
+- **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
+  `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
+- **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.
 
-Lightcone Web only listens on your network. Don't forward the port. A private VPN is the safe way in;
-with [Tailscale](https://tailscale.com/download) on the server and your devices:
+## Managing
 
-```sh
-sudo tailscale serve --bg 8650
+```
+lightcone-server status | setup-code | pair | reset-password <user> | logs [helper|jellyfin]
+lightcone-server restart | update | backup [file] | restore <file> | uninstall [--purge]
 ```
 
-then open `https://<server>.<tailnet>.ts.net`. HTTPS also lets the app open offline and keeps the
-pairing cookie secure.
+Updates also run from Settings › Updates; a version that doesn't start is rolled back.
+
+## How it fits together
+
+| Piece | What it does |
+| --- | --- |
+| `lightcone-jellyfin` | Stock Jellyfin 10.11, no web client, only on the internal Docker network |
+| `lightcone-server` | The companion (port 8650): accounts, web app, uploads and sorter, `/jellyfin` proxy for the app |
+| `lightcone-host` | Small root service on `/run/lightcone/host.sock`: NAS mounts, Samba Inbox share, updates |
+
+Only port 8650 is published. Don't forward it to the internet; Tailscale (or another VPN) is the
+safe way in from outside, and the installer suggests it.
 
 ## Development
 
 ```sh
-cd web/server && dotnet run          # API on :8650 (serves web/app/dist when built)
-cd web/app && npm install && npm run dev   # Vite on :5173, proxies /api and /stream
+cd server/app && npm install && npm run dev        # Vite on :5173, proxies /api to :8650
+dotnet run --project server/server                  # companion on :8650 (needs a Jellyfin: LIGHTCONE_JELLYFIN_URL)
+dotnet test server/tests
+docker build -f server/Dockerfile -t lightcone-server .
+sudo server/install.sh --local server/deploy --image lightcone-server --tag dev
 ```
 
-Environment: `LIGHTCONE_DATA`, `LIGHTCONE_PORT`, `LIGHTCONE_BIND`, `LIGHTCONE_WEBROOT`.
+CI (`.github/workflows/server.yml`) builds and tests every push, installs the stack on a fresh
+Ubuntu runner and runs `server/tests/integration.sh`. Bump `server/VERSION` to publish
+`server-v<version>` and the `ghcr.io/theroben-dev/lightcone-server` image (the desktop app's
+updater only reads `v<version>` tags).

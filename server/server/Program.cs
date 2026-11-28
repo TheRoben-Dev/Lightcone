@@ -14,7 +14,7 @@ var opts = WebOptions.FromEnvironment();
 Directory.CreateDirectory(opts.DataDir);
 var adminKeyFile = Path.Combine(opts.DataDir, "admin.key");
 
-// `lightcone-web pair` asks the running server for a pairing code (with the admin key).
+// `lightcone-server pair` asks the running server for a pairing code (with the admin key).
 if (args is ["pair", ..])
 {
     return await Cli.PairAsync(opts, adminKeyFile);

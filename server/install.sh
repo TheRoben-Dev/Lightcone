@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lightcone Server installer for Ubuntu Server (22.04 or newer) and Debian 12.
 #
-#   curl -fsSL https://github.com/TheRoben-Dev/Lightcone/releases/latest/download/install.sh | sudo bash
+#   curl -fsSL https://github.com/TheRoben-Dev/Lightcone/releases/download/server-install/install.sh | sudo bash
 #   (test builds: ... | sudo bash -s -- --channel test)
 #
 # What it does, in order:
