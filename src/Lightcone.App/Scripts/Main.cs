@@ -49,7 +49,12 @@ public partial class Main : Control
     private Toast _toast = null!;
     private PlayerService _player = null!;
     private int _tab;
+    /// <summary>True while controller input is ours: the window has focus and, in Game Mode, gamescope agrees.</summary>
     private bool _appFocused = true;
+    private bool _windowFocused = true;
+    private Lightcone.Core.GamescopeFocus? _gamescope;
+    private bool? _gamescopeSaid;
+    private bool _gamescopeOverruled;
     private AnimatedBackground? _animBg;
     private Scanlines? _crt;
     private ulong _navAtMs;
@@ -132,6 +137,7 @@ public partial class Main : Control
         Pad.GlyphStyle = host?.Settings.GlyphStyle ?? "auto";
         var steamPads = Lightcone.Host.SteamPads.VirtualPads();
         AppLog.Info($"language {Loc.Current}, glyphs {Pad.GlyphStyle}{(steamPads.Count > 0 ? ", Steam Input pads: " + string.Join(", ", steamPads) : "")}");
+        StartFocusWatch();
         Theme = UiTheme.Build();
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         Host = host;
@@ -708,6 +714,7 @@ public partial class Main : Control
     {
         AppLog.Info("quit");
         IdleInhibit.Release();
+        _gamescope?.Dispose();
         try
         {
             if (Host != null && File.Exists(Host.PidFile))
@@ -733,25 +740,98 @@ public partial class Main : Control
     {
         if (what == NotificationApplicationFocusOut)
         {
-            _appFocused = false;
-            Pad.ReleaseAll();
-            PauseBackground();
+            _windowFocused = false;
+            UpdateFocus("window lost focus");
         }
         else if (what == NotificationApplicationFocusIn)
         {
-            _appFocused = true;
+            _windowFocused = true;
+            UpdateFocus("window got focus");
+        }
+    }
+
+    // ---- focus ----
+    // Godot reads controllers even when another window is in front, so controller input only
+    // counts while we have focus. In Game Mode the window's own focus can't be trusted: gamescope
+    // gives each app its own X server and doesn't tell an app it was switched away from or
+    // covered by Steam's Quick Access menu, so GamescopeFocus reads what gamescope focused.
+
+    private void StartFocusWatch()
+    {
+        if (DisplayServer.GetName() != "X11")
+        {
+            return;
+        }
+        uint window = 0;
+        try
+        {
+            window = (uint)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle);
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn($"focus: no X window id ({e.Message})");
+        }
+        _gamescope = Lightcone.Core.GamescopeFocus.Start(window);
+        if (_gamescope != null)
+        {
+            AppLog.Info($"focus: following gamescope's focus (window 0x{window:x} on {System.Environment.GetEnvironmentVariable("DISPLAY")})");
+        }
+    }
+
+    private void UpdateFocus(string why)
+    {
+        var said = _gamescope?.Focused;
+        if (said != _gamescopeSaid)
+        {
+            _gamescopeSaid = said;
+            _gamescopeOverruled = false;
+            if (_gamescope != null)
+            {
+                why = $"gamescope: {(said == null ? "unknown" : said.Value ? "ours" : "elsewhere")} ({_gamescope.Detail})";
+            }
+        }
+        var focused = _windowFocused && (said != false || _gamescopeOverruled);
+        if (focused == _appFocused)
+        {
+            return;
+        }
+        _appFocused = focused;
+        AppLog.Info($"controller input {(focused ? "on" : "off")}: {why}");
+        if (focused)
+        {
             if (!UiLayout.Desktop)
             {
                 Input.MouseMode = Input.MouseModeEnum.Hidden;
             }
-            PauseBackground();
         }
+        else
+        {
+            // Nothing stays held or keeps repeating while another app has the controls.
+            Pad.ReleaseAll();
+            TouchScroll.StopMomentum();
+        }
+        PauseBackground();
     }
 
     // ---- input ----
 
     public override void _Input(InputEvent e)
     {
+        if (e is InputEventJoypadButton or InputEventJoypadMotion && !_appFocused)
+        {
+            // Another app (or Steam's overlay) has the controls: don't react, and don't count it
+            // as activity either (ambient mode, idle timers).
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (!_appFocused && _windowFocused && _gamescopeSaid == false && !_gamescopeOverruled
+            && e is InputEventKey { Pressed: true } or InputEventScreenTouch { Pressed: true } or InputEventMouseButton { Pressed: true })
+        {
+            // gamescope only sends keys, touches and clicks to the app it focused, so one arriving
+            // means we do have it after all: trust that over our reading of gamescope's state.
+            _gamescopeOverruled = true;
+            UpdateFocus("a key, touch or click arrived, so gamescope's state was misread");
+        }
         if (IsUserInput(e))
         {
             _idle = 0;
@@ -793,12 +873,6 @@ public partial class Main : Control
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (e is InputEventJoypadButton or InputEventJoypadMotion && !_appFocused)
-        {
-            // Godot receives joypad input even when unfocused; never react to it.
-            GetViewport().SetInputAsHandled();
-            return;
-        }
         if (Pad.Translate(e))
         {
             GetViewport().SetInputAsHandled();
@@ -837,6 +911,10 @@ public partial class Main : Control
 
     public override void _Process(double delta)
     {
+        if (_gamescope != null)
+        {
+            UpdateFocus("gamescope");
+        }
         CheckIdle(delta);
         // The Plex watchlist follows changes made in other Plex apps: every 5 minutes (not mid-film).
         _watchlistClock += delta;
