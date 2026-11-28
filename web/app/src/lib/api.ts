@@ -53,6 +53,7 @@ export interface ItemPage {
   similar: Item[];
   series?: Item[] | null;
   markers?: Marker[] | null;
+  canCast?: boolean;
   trivia?: Record<string, unknown> | null;
 }
 
@@ -127,6 +128,9 @@ export const api = {
     post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
   subSearch: (id: string, lang: string) => get<SubResult[]>(`/api/subsearch?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`),
   subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
+  castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
+  cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),
+  castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
   preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),

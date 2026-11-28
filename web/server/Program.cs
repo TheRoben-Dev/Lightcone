@@ -237,6 +237,7 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         similar = map.Items(similar),
         series = item.Kind is MediaKind.Movie ? map.Items(host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? host.Library.MarkersOf(item) : null,
+        canCast = host.Library.CanCast(item),
         trivia = await TriviaFor(item, ct),
     });
 });
@@ -292,6 +293,44 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 });
 
 // ---------------- cinema ----------------
+
+// Casting (desktop CastPage): hand a film to a Plex app or Jellyfin session on the same server.
+var castTargets = new ConcurrentDictionary<string, CastTarget>();
+app.MapGet("/api/cast/targets", async (string id, CancellationToken ct) =>
+{
+    if (host.Library.Find(id) is not { } item || !host.Library.CanCast(item))
+    {
+        return Results.Ok(Array.Empty<object>());
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(8));
+    var found = await host.Library.CastTargetsAsync(item, cts.Token);
+    return Results.Ok(found.Select(t =>
+    {
+        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(t.SourceId + "\n" + t.Id)))[..16];
+        castTargets[key] = t;
+        return new { key, name = t.Name, product = t.Product };
+    }));
+});
+app.MapPost("/api/cast", async (CastBody b, CancellationToken ct) =>
+{
+    if (host.Library.Find(b.Id) is not { } item || !castTargets.TryGetValue(b.Target, out var target))
+    {
+        return Results.NotFound();
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(15));
+    var err = await host.Library.CastAsync(target, item, Math.Max(0, b.Position), cts.Token);
+    return err == null ? Results.Ok(new { name = target.Name }) : Results.Json(new { error = $"{target.Name} didn't take it: {err}" }, statusCode: 502);
+});
+app.MapPost("/api/cast/control", async (CastControlBody b, CancellationToken ct) =>
+{
+    if (!castTargets.TryGetValue(b.Target, out var target) || !Enum.TryParse<CastCommand>(b.Command, true, out var cmd))
+    {
+        return Results.NotFound();
+    }
+    return await host.Library.CastControlAsync(target, cmd, ct) ? Results.Ok() : Results.Json(new { error = $"{target.Name} didn't answer." }, statusCode: 502);
+});
 
 // Your stats (desktop StatsPage).
 app.MapGet("/api/stats", () =>
@@ -913,6 +952,8 @@ internal sealed class PinState
 internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
+internal sealed record CastBody(string Id, string Target, double Position);
+internal sealed record CastControlBody(string Target, string Command);
 internal sealed record SubFetchBody(string Session, string Result);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);
 internal sealed record RateBody(string Id, int Stars);

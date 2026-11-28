@@ -12,6 +12,8 @@
   import { menu } from '../lib/menu.svelte';
   import { sound } from '../lib/sound';
   import { music } from '../lib/music.svelte';
+  import CastSheet from '../components/CastSheet.svelte';
+  let casting = $state(false);
 
   let { id }: { id: string } = $props();
   let page = $state<ItemPage | null>(null);
@@ -138,6 +140,9 @@
           {#if resumable && !tracks.length && item.kind !== 'track'}
             <button class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
           {/if}
+        {/if}
+        {#if page?.canCast && target}
+          <button class="btn round" onclick={() => { sound.play('confirm'); casting = true; }} aria-label="Play on another screen"><Icon name="tv" size={19} /></button>
         {/if}
         {#if trailer}
           <button class="btn" onclick={() => playExtra(trailer!.key)} aria-label="Trailer"><Icon name="trailer" size={18} />{#if app.size !== 'compact'}Trailer{/if}</button>
@@ -267,6 +272,8 @@
     </div>
   </article>
 {/if}
+
+{#if page?.canCast && target}<CastSheet open={casting} item={target} position={resumable ? (target.position ?? 0) : 0} onclose={() => (casting = false)} />{/if}
 
 <style>
   .pad { padding: 0 var(--gutter); }

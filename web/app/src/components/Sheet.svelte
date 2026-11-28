@@ -21,9 +21,15 @@
     if (dy > 90) onclose();
     dy = 0;
   }
+  // Pages are stacking contexts (view transitions): render at the body so the sheet is above the tab bar.
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
 </script>
 
 {#if open}
+  <div class="portal" use:portal>
   <div class="scrim" onclick={onclose} role="presentation"></div>
   <div
     class="sheet panel"
@@ -38,9 +44,11 @@
     {#if title}<h3 class="label">{title}</h3>{/if}
     {@render children()}
   </div>
+  </div>
 {/if}
 
 <style>
+  .portal { display: contents; }
   .scrim {
     position: fixed;
     inset: 0;

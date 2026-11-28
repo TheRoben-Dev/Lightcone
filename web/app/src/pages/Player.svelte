@@ -20,6 +20,10 @@
   import FeatureCard from '../components/FeatureCard.svelte';
   import Toggle from '../components/Toggle.svelte';
   import { music } from '../lib/music.svelte';
+  import CastSheet from '../components/CastSheet.svelte';
+  let canCast = $state(false);
+  let casting = $state(false);
+  let castOn = false;
 
   let { id, startAt }: { id: string; startAt: number | null } = $props();
 
@@ -123,6 +127,7 @@
       item = page.item;
       if ((item.kind !== 'movie' && item.kind !== 'episode') || extra) intro = false;
       nextEp = page.nextEpisode ?? null;
+      canCast = !!page.canCast && !extra;
       card = fromTop && app.settings?.featureCard !== false;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
       if (pre.length) {
@@ -623,6 +628,9 @@
         {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
           <button class="btn ghost" onclick={() => { sheet = 'audio'; sound.play('confirm'); }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
+        {#if canCast && !trailer}
+          <button class="btn ghost" onclick={() => { video.pause(); casting = true; sound.play('confirm'); }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
+        {/if}
         {#if res && !trailer && item && !id.startsWith('extra:')}
           <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; sound.play('confirm'); }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
         {/if}
@@ -643,6 +651,10 @@
     </div>
   {/if}
 </div>
+
+{#if canCast && item}
+  <CastSheet open={casting} {item} position={now} onclose={() => { casting = false; if (castOn) close(); }} oncast={() => { report('paused'); castOn = true; }} />
+{/if}
 
 <Sheet open={sheet === 'audio'} onclose={() => (sheet = '')} title="Audio">
   <div class="group panel afx">
