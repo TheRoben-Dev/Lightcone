@@ -91,6 +91,39 @@ public partial class RemoteImage : Control
 
     private static string SizedKey(string url, int max) => $"{Bucket(max)}|{url}";
 
+    private static readonly Dictionary<ImageTexture, int> Holders = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// A control draws this texture now (posters call it as they show one). Textures the cache has
+    /// let go of are freed as soon as nothing draws them, rather than whenever .NET collects them,
+    /// so scrolling through thousands of posters doesn't pile up video memory.
+    /// </summary>
+    public static void Hold(ImageTexture tex) => Holders[tex] = Holders.GetValueOrDefault(tex) + 1;
+
+    /// <summary>The control no longer draws it (see <see cref="Hold"/>).</summary>
+    public static void Drop(ImageTexture tex)
+    {
+        var n = Holders.GetValueOrDefault(tex) - 1;
+        if (n > 0)
+        {
+            Holders[tex] = n;
+            return;
+        }
+        Holders.Remove(tex);
+        if (!Memory.Contains(tex))
+        {
+            tex.Dispose();
+        }
+    }
+
+    private static void Evicted(ImageTexture tex)
+    {
+        if (!Holders.ContainsKey(tex))
+        {
+            tex.Dispose();
+        }
+    }
+
     /// <summary>Drops every texture held in memory (shutdown, cache cleared).</summary>
     public static void ReleaseMemory() => Memory.Clear();
 
@@ -249,6 +282,7 @@ public partial class RemoteImage : Control
         private readonly Dictionary<string, LinkedListNode<(string Key, ImageTexture Tex, long Bytes)>> _map = new();
         private readonly LinkedList<(string Key, ImageTexture Tex, long Bytes)> _order = new();
         private long _bytes;
+        private readonly HashSet<ImageTexture> _textures = new(ReferenceEqualityComparer.Instance);
 
         public ImageTexture? Get(string key)
         {
@@ -267,19 +301,26 @@ public partial class RemoteImage : Control
             {
                 _order.Remove(old);
                 _bytes -= old.Value.Bytes;
+                _textures.Remove(old.Value.Tex);
             }
             _map[key] = _order.AddFirst((key, tex, bytes));
+            _textures.Add(tex);
             _bytes += bytes;
             while (_bytes > budget && _order.Count > 1 && _order.Last is { } last)
             {
                 _order.RemoveLast();
                 _map.Remove(last.Value.Key);
+                _textures.Remove(last.Value.Tex);
                 _bytes -= last.Value.Bytes;
+                Evicted(last.Value.Tex);
             }
         }
 
+        public bool Contains(ImageTexture tex) => _textures.Contains(tex);
+
         public void Clear()
         {
+            _textures.Clear();
             _map.Clear();
             _order.Clear();
             _bytes = 0;

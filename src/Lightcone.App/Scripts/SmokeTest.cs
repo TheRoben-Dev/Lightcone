@@ -238,7 +238,7 @@ public partial class SmokeTest : Node
             }, wait: 2.5);
             Step("chapters-next", () => Tap(JoyButton.DpadDown), wait: 1.5);
             Step("chapters-options", () => Tap(JoyButton.Start), wait: 1.0);
-            Step("chapters-list", () => Tap(JoyButton.DpadDown, 7), wait: 1.0, expect: "Chapter: ");
+            Step("chapters-list", () => Tap(JoyButton.DpadDown, 8), wait: 1.0, expect: "Chapter: ");
             Step("chapters-pick", () =>
             {
                 Tap(JoyButton.DpadDown, 2);

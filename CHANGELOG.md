@@ -3,6 +3,14 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.11.3
+
+- Big libraries stay smooth: Movies and Shows only build the posters on screen and reuse them as you scroll, instead of one for every title. With 8,000 movies, switching tabs went from several seconds to a tenth of a second, and holding down through the grid no longer stutters.
+- Coming back from a movie or the player no longer rebuilds the whole library page: watched marks and progress update in place, and you land on the same poster.
+- Posters load only for what's on screen, a poster you've scrolled past stops downloading, and pictures are decoded in the background, so scrolling doesn't hitch while artwork arrives. Posters seen before show up at once instead of fading in again.
+- Home opens faster with a big library (recommendations aren't worked out again every time you come back), and the Desktop list view opens at once with thousands of titles.
+- Plex and Jellyfin libraries are read in pages and in the background, so a refresh of a large server doesn't freeze the app.
+
 ## 0.11.2
 
 - Menu sounds no longer blare after a movie: they were mixed about 15 dB louder than a film's dialogue, so turning the TV up for a movie made the menus painfully loud. They now sit well under the dialogue at every setting (Full included), the default is Medium, and they drop another 12 dB while a video or music is playing.

@@ -109,7 +109,7 @@ public partial class PosterArt : Control
         _fade = null;
         _texAlpha = 1;
         _key = ArtKey(item);
-        _tex = _key != null ? RemoteImage.Cached(_key, ArtMax) : null;
+        SetTex(_key != null ? RemoteImage.Cached(_key, ArtMax) : null);
         var size = CustomMinimumSize;
         if (spoiler && size.Y >= 60)
         {
@@ -154,6 +154,31 @@ public partial class PosterArt : Control
         }
     }
 
+    private void SetTex(ImageTexture? tex)
+    {
+        if (tex == _tex)
+        {
+            return;
+        }
+        if (_tex != null)
+        {
+            RemoteImage.Drop(_tex);
+        }
+        _tex = tex;
+        if (tex != null)
+        {
+            RemoteImage.Hold(tex);
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationPredelete)
+        {
+            SetTex(null);
+        }
+    }
+
     public override void _ExitTree()
     {
         // Off screen (a recycled cell, a page closed): don't download for it any more.
@@ -188,7 +213,7 @@ public partial class PosterArt : Control
         {
             return;
         }
-        _tex = tex;
+        SetTex(tex);
         _title?.GetParent()?.QueueFree();
         _title = null;
         if (Anim.Enabled && IsVisibleInTree() && Time.GetTicksMsec() - started > 120)

@@ -330,7 +330,14 @@ public partial class LibraryScreen : Screen
                 TooltipText = (int)key < 0 ? name : $"Sort by {name.ToLowerInvariant()}",
                 ClipText = true,
             };
+            // No padding of its own, so each title sits right over its column.
+            foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled", "focus" })
+            {
+                b.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
+            }
             b.AddThemeColorOverride("font_color", key == _sort ? UiTheme.AccentText : UiTheme.Dim);
+            b.AddThemeColorOverride("font_hover_color", UiTheme.Text);
+            b.AddThemeColorOverride("font_disabled_color", UiTheme.Dim);
             b.AddThemeFontSizeOverride("font_size", UiTheme.SmallSize + 1);
             if (width < 0)
             {

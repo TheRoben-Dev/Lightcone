@@ -25,6 +25,7 @@ public partial class UiBench : Node
     private ulong _last;
     private HttpListener? _server;
     private int _posterRequests;
+    private AppSettings? _settings;
 
     public UiBench(string outDir, int movies)
     {
@@ -71,7 +72,9 @@ public partial class UiBench : Node
     private async Task RunInner()
     {
         var host = Main.Instance.Host!;
-        host.SaveSettings(host.Settings with { AnimatedBackground = false, CheckForUpdates = false });
+        _settings = host.Settings;  // put back when done: the bench can run on a real install
+        host.SaveSettings(host.Settings with { AnimatedBackground = false, CheckForUpdates = false, Layout = "controller", DesktopView = "grid" });
+        Main.Instance.ApplyLayout("controller");
         Main.Instance.RefreshBackground();
         var port = StartPosterServer();
         var shows = Math.Max(1, _movies / 8);
@@ -220,6 +223,14 @@ public partial class UiBench : Node
         GD.Print(text);
         AppLog.Info("ui-bench done");
         _server?.Stop();
+        if (Main.Instance.Host is { } host)
+        {
+            host.Library.Remove(SyntheticSource.SourceId);
+            if (_settings != null)
+            {
+                host.SaveSettings(_settings);
+            }
+        }
         GetTree().Quit();
     }
 
