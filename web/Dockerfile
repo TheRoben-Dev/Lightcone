@@ -17,7 +17,7 @@ COPY src/Lightcone.Core/ src/Lightcone.Core/
 COPY src/Lightcone.Playback/ src/Lightcone.Playback/
 COPY src/Lightcone.Host/ src/Lightcone.Host/
 COPY web/server/ web/server/
-COPY Directory.Build.props* ./
+COPY Directory.Build.props* CHANGELOG.md ./
 # Cross-compiled on the build machine (fast arm64 images without emulation).
 RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
  && dotnet publish web/server/Lightcone.Web.csproj -c Release -r linux-$arch --self-contained false -o /out -p:Version=${VERSION}
