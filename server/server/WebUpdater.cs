@@ -8,9 +8,9 @@ namespace Lightcone.Web;
 public sealed record WebRelease(string Tag, string Version, bool Test, string Notes, string? Asset);
 
 /// <summary>
-/// Updates for Lightcone Web: releases tagged web-v&lt;version&gt; on the Lightcone repo (the desktop
-/// app's updater only reads v&lt;version&gt; tags, so the two never cross). Installs made by
-/// install.sh update themselves through update.sh; Docker installs are told to pull.
+/// Updates for Lightcone Server: releases tagged server-v&lt;version&gt; on the Lightcone repo (the
+/// desktop app's updater only reads v&lt;version&gt; tags, so the two never cross). The install's host
+/// helper (lightcone-host) pulls the new images and restarts the stack.
 /// </summary>
 public sealed class WebUpdater
 {
@@ -35,14 +35,17 @@ public sealed class WebUpdater
     public bool UpdateAvailable => Latest != null && Compare(Latest.Version, Current) > 0;
 
     /// <summary>Whether this install can replace itself (install.sh layout) or needs `docker compose pull`.</summary>
-    public bool CanSelfUpdate => _opts.InstallKind == "systemd" && _opts.InstallDir != null && File.Exists(Path.Combine(_opts.InstallDir, "update.sh"));
+    public bool CanSelfUpdate => External != null || _opts.InstallKind == "systemd" && _opts.InstallDir != null && File.Exists(Path.Combine(_opts.InstallDir, "update.sh"));
+
+    /// <summary>Installs a version another way (the host helper on Docker installs); returns an error or null.</summary>
+    public Func<string, string, Task<string?>>? External { get; set; }
 
     public async Task<WebRelease?> CheckAsync(CancellationToken ct = default)
     {
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases?per_page=40");
-            req.Headers.UserAgent.ParseAdd("lightcone-web");
+            req.Headers.UserAgent.ParseAdd("lightcone-server");
             req.Headers.Accept.ParseAdd("application/vnd.github+json");
             using var res = await _http.SendAsync(req, ct);
             res.EnsureSuccessStatusCode();
@@ -52,7 +55,7 @@ public sealed class WebUpdater
             foreach (var r in doc.RootElement.EnumerateArray())
             {
                 var tag = r.GetProperty("tag_name").GetString() ?? "";
-                if (!tag.StartsWith("web-v", StringComparison.Ordinal) || r.GetProperty("draft").GetBoolean())
+                if (!tag.StartsWith("server-v", StringComparison.Ordinal) || r.GetProperty("draft").GetBoolean())
                 {
                     continue;
                 }
@@ -63,8 +66,8 @@ public sealed class WebUpdater
                 }
                 var asset = r.GetProperty("assets").EnumerateArray()
                     .Select(a => a.GetProperty("name").GetString())
-                    .FirstOrDefault(n => n != null && n.StartsWith("lightcone-web-linux", StringComparison.Ordinal) && n.EndsWith(".tar.gz", StringComparison.Ordinal));
-                var rel = new WebRelease(tag, tag["web-v".Length..], pre, r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "", asset);
+                    .FirstOrDefault(n => n != null && n == "compose.yml");
+                var rel = new WebRelease(tag, tag["server-v".Length..], pre, r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "", asset);
                 if (best == null || Compare(rel.Version, best.Version) > 0)
                 {
                     best = rel;
@@ -78,7 +81,7 @@ public sealed class WebUpdater
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException)
         {
             LastError = e.Message;
-            AppLog.Warn($"web: update check failed: {e.Message}");
+            AppLog.Warn($"server: update check failed: {e.Message}");
             return null;
         }
     }
@@ -89,6 +92,18 @@ public sealed class WebUpdater
     /// </summary>
     public async Task<string?> ApplyAsync()
     {
+        if (External != null)
+        {
+            if (Latest == null)
+            {
+                await CheckAsync();
+            }
+            if (!UpdateAvailable)
+            {
+                return "Already up to date.";
+            }
+            return await External(Latest!.Version, _settings().Channel);
+        }
         if (!CanSelfUpdate)
         {
             return _opts.InstallKind == "docker"
@@ -103,7 +118,7 @@ public sealed class WebUpdater
         using var p = Process.Start(psi)!;
         var output = await p.StandardOutput.ReadToEndAsync() + await p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync();
-        AppLog.Info($"web: update.sh: {output.Trim()}");
+        AppLog.Info($"server: update.sh: {output.Trim()}");
         if (p.ExitCode == 3)
         {
             return "Already up to date.";
@@ -115,7 +130,7 @@ public sealed class WebUpdater
         _ = Task.Run(async () =>
         {
             await Task.Delay(800);
-            AppLog.Info("web: restarting into the new version");
+            AppLog.Info("server: restarting into the new version");
             Environment.Exit(0);  // systemd (Restart=always) starts the new version
         });
         return null;
@@ -131,7 +146,7 @@ public sealed class WebUpdater
             var s = _settings();
             if (UpdateAvailable && s.AutoUpdate && CanSelfUpdate && DateTime.Now.Hour == s.UpdateHour && !busy())
             {
-                AppLog.Info($"web: installing {Latest!.Version} automatically");
+                AppLog.Info($"server: installing {Latest!.Version} automatically");
                 await ApplyAsync();
             }
             await Task.Delay(UpdateAvailable && s.AutoUpdate ? TimeSpan.FromMinutes(30) : TimeSpan.FromHours(6), ct);

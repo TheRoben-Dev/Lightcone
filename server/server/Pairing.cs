@@ -3,11 +3,14 @@ using System.Text;
 
 namespace Lightcone.Web;
 
-public sealed record PairedDevice(string Id, string Name, string TokenHash, DateTime Paired, DateTime LastSeen);
+/// <param name="AccountId">The account signed in on the device (null: paired, nobody picked yet).</param>
+/// <param name="Kind">"web" (browser or Home Screen app) or "app" (the native Lightcone app).</param>
+/// <param name="JellyfinTokenHash">For the native app: hash of the Jellyfin token it was given (the /jellyfin proxy accepts only those).</param>
+public sealed record PairedDevice(string Id, string Name, string TokenHash, DateTime Paired, DateTime LastSeen, string? AccountId = null, string Kind = "web", string? JellyfinTokenHash = null);
 
 /// <summary>
 /// Which devices may use this server. A device pairs once with a short code (shown in the server's
-/// log, by `lightcone-web pair`, or on an already paired device) and then holds a long random token
+/// log, by `lightcone-server pair`, or on an already paired device) and then holds a long random token
 /// in an HttpOnly cookie. Only a hash of the token is kept on the server.
 /// </summary>
 public sealed class Pairing
@@ -127,6 +130,72 @@ public sealed class Pairing
         }
     }
 
+    /// <summary>A device token for someone who signed in with user name and password (no code needed).</summary>
+    public string Issue(string deviceName, string accountId, string kind, out PairedDevice device)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var name = string.IsNullOrWhiteSpace(deviceName) ? "Device" : deviceName.Trim()[..Math.Min(deviceName.Trim().Length, 60)];
+        device = new PairedDevice(Guid.NewGuid().ToString("N")[..12], name, Hash(token), DateTime.UtcNow, DateTime.UtcNow, accountId, kind);
+        lock (_gate)
+        {
+            _devices.Add(device);
+            Save();
+        }
+        return token;
+    }
+
+    /// <summary>Who uses a device now (Who's watching?), and for the native app the Jellyfin token it holds.</summary>
+    public PairedDevice? SetAccount(string id, string? accountId, string? jellyfinToken = null, string? kind = null)
+    {
+        lock (_gate)
+        {
+            var i = _devices.FindIndex(d => d.Id == id);
+            if (i < 0)
+            {
+                return null;
+            }
+            _devices[i] = _devices[i] with
+            {
+                AccountId = accountId,
+                Kind = kind ?? _devices[i].Kind,
+                JellyfinTokenHash = jellyfinToken == null ? _devices[i].JellyfinTokenHash : Hash(jellyfinToken),
+            };
+            Save();
+            return _devices[i];
+        }
+    }
+
+    /// <summary>The native-app device that holds this Jellyfin token, or null.</summary>
+    public PairedDevice? ByJellyfinToken(string? token)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            return null;
+        }
+        var hash = Hash(token);
+        lock (_gate)
+        {
+            return _devices.FirstOrDefault(d => d.JellyfinTokenHash != null &&
+                CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(d.JellyfinTokenHash), Encoding.ASCII.GetBytes(hash)));
+        }
+    }
+
+    /// <summary>Signs an account out everywhere (account deleted): its devices go back to Who's watching?.</summary>
+    public void ForgetAccount(string accountId)
+    {
+        lock (_gate)
+        {
+            for (var i = 0; i < _devices.Count; i++)
+            {
+                if (_devices[i].AccountId == accountId)
+                {
+                    _devices[i] = _devices[i] with { AccountId = null, JellyfinTokenHash = null };
+                }
+            }
+            Save();
+        }
+    }
+
     public bool Rename(string id, string name)
     {
         lock (_gate)
@@ -157,7 +226,7 @@ public sealed class Pairing
 
     /// <summary>
     /// The admin key: a random secret in a file only the server's user can read. The
-    /// `lightcone-web pair` command sends it to get a code without a paired device. (Loopback alone
+    /// `lightcone-server pair` command sends it to get a code without a paired device. (Loopback alone
     /// isn't proof: `tailscale serve` and reverse proxies also connect from 127.0.0.1.)
     /// </summary>
     public static string AdminKey(string file)
@@ -178,7 +247,11 @@ public sealed class Pairing
 
     private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    private void Save() => Json.Save(_file, _devices);
+    private void Save()
+    {
+        Json.Save(_file, _devices);
+        Json.Private(_file);
+    }
 
     private static List<PairedDevice> Load(string file)
     {

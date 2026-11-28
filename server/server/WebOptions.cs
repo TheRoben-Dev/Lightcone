@@ -108,4 +108,19 @@ internal static class Json
         File.WriteAllText(tmp, JsonSerializer.Serialize(value, Options));
         File.Move(tmp, file, overwrite: true);
     }
+
+    /// <summary>Owner read/write only (accounts and secrets).</summary>
+    public static void Private(string file)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
 }

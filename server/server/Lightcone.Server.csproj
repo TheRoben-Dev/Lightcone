@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <RootNamespace>Lightcone.Web</RootNamespace>
-    <AssemblyName>lightcone-web</AssemblyName>
-    <!-- Lightcone Web has its own version line (web-v tags), separate from the desktop app's. -->
+    <AssemblyName>lightcone-server</AssemblyName>
+    <!-- Lightcone Server has its own version line (server-v tags), separate from the desktop app's. -->
     <VersionPrefix>0.1.0</VersionPrefix>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>

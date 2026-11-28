@@ -1,0 +1,172 @@
+using System.Collections.Concurrent;
+using Lightcone.Host;
+
+namespace Lightcone.Web;
+
+/// <summary>
+/// One account's Lightcone: its own AppHost (settings, watchlist, stubs, history, progress), signed
+/// in to the server's Jellyfin as that account's Jellyfin user, plus its stream sessions and cinema
+/// (room lights) state. Everything the Lightcone Web endpoints did for one person, per person.
+/// </summary>
+public sealed class Household : IDisposable
+{
+    public required Account Account { get; set; }
+    public required AppHost Host { get; init; }
+    public required Mapper Map { get; init; }
+    public required Streams Streams { get; init; }
+    public required Cinema Cinema { get; init; }
+    public required WebOptions Options { get; init; }
+    public Timer? Refresh { get; set; }
+
+    public void Dispose()
+    {
+        Refresh?.Dispose();
+        Streams.Dispose();
+    }
+}
+
+/// <summary>The household of the request being served (set by the auth middleware).</summary>
+public static class Cur
+{
+    private static readonly AsyncLocal<Household?> Current = new();
+
+    public static Household? Value
+    {
+        get => Current.Value;
+        set => Current.Value = value;
+    }
+
+    public static Household H => Current.Value ?? throw new InvalidOperationException("No account for this request.");
+    public static AppHost Host => H.Host;
+    public static Mapper Map => H.Map;
+    public static Streams Streams => H.Streams;
+    public static Cinema Cinema => H.Cinema;
+    public static Account Account => H.Account;
+}
+
+public sealed class Households
+{
+    private readonly WebOptions _base;
+    private readonly Images _images;
+    private readonly HttpClient _http;
+    private readonly JellyfinAdmin _jellyfin;
+    private readonly ConcurrentDictionary<string, Household> _all = new();
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _signIn = new();
+
+    public Households(WebOptions baseOptions, Images images, HttpClient http, JellyfinAdmin jellyfin)
+    {
+        _base = baseOptions;
+        _images = images;
+        _http = http;
+        _jellyfin = jellyfin;
+    }
+
+    public IEnumerable<Household> Loaded => _all.Values;
+
+    public Household Get(Account account)
+    {
+        var h = _all.GetOrAdd(account.Id, _ => Create(account));
+        h.Account = account;
+        return h;
+    }
+
+    private Household Create(Account account)
+    {
+        var dir = Path.Combine(_base.DataDir, "users", account.Id);
+        Directory.CreateDirectory(dir);
+        var opts = new WebOptions
+        {
+            DataDir = dir,
+            Port = _base.Port,
+            Bind = _base.Bind,
+            WebRoot = _base.WebRoot,
+            InstallKind = _base.InstallKind,
+            InstallDir = _base.InstallDir,
+        };
+        var host = new AppHost(opts.AppPaths(), _http);
+        var h = new Household
+        {
+            Account = account,
+            Host = host,
+            Map = new Mapper(host, _images),
+            Streams = new Streams(host, opts, _http),
+            Cinema = new Cinema(host),
+            Options = opts,
+        };
+        h.Refresh = new Timer(_ =>
+        {
+            _ = host.Jellyfin.RefreshAllAsync();
+            _ = host.Plex.RefreshAllAsync();
+        }, null, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15));
+        _ = Task.Run(async () =>
+        {
+            await EnsureSignedInAsync(h, CancellationToken.None);
+            await host.Plex.RefreshAllAsync();
+        });
+        AppLog.Info($"server: loaded {account.Username}'s Lightcone");
+        return h;
+    }
+
+    /// <summary>Makes sure the account's Lightcone is signed in to the server's Jellyfin (as its own user).</summary>
+    public async Task EnsureSignedInAsync(Household h, CancellationToken ct)
+    {
+        if (!_jellyfin.Ready || h.Account.JellyfinUserId.Length == 0)
+        {
+            return;
+        }
+        var gate = _signIn.GetOrAdd(h.Account.Id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            var existing = h.Host.Jellyfin.Sources.FirstOrDefault(s => s.Entry.ServerId == _jellyfin.ServerId);
+            if (existing != null && existing.Entry.Url == _jellyfin.Url && existing.Entry.UserId == h.Account.JellyfinUserId)
+            {
+                await existing.RefreshAsync(ct);
+                return;
+            }
+            var info = await h.Host.Jellyfin.Client.PublicInfoAsync(_jellyfin.Url, ct);
+            var login = await h.Host.Jellyfin.Client.AuthenticateAsync(_jellyfin.Url, h.Account.Username, h.Account.JellyfinPassword, ct);
+            await h.Host.Jellyfin.AddServerAsync(info with { Name = "Lightcone Server" }, login, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            AppLog.Warn($"server: signing {h.Account.Username} in to Jellyfin failed: {e.Message}");
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Signs every loaded account in (after Jellyfin came up).</summary>
+    public Task EnsureAllSignedInAsync() => Task.WhenAll(_all.Values.Select(h => EnsureSignedInAsync(h, CancellationToken.None)));
+
+    /// <summary>Picks up library changes right away (after a scan or a file was filed).</summary>
+    public void RefreshAll()
+    {
+        foreach (var h in _all.Values)
+        {
+            _ = h.Host.Jellyfin.RefreshAllAsync();
+        }
+    }
+
+    public void Remove(string accountId)
+    {
+        if (_all.TryRemove(accountId, out var h))
+        {
+            h.Dispose();
+        }
+        var dir = Path.Combine(_base.DataDir, "users", accountId);
+        try
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+        catch (IOException e)
+        {
+            AppLog.Warn($"server: couldn't delete {dir}: {e.Message}");
+        }
+    }
+}
