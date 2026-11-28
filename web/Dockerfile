@@ -26,8 +26,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim
 # ffmpeg converts what an iPhone/iPad can't play directly. The Intel/AMD VA-API drivers are there so
 # hardware conversion works once /dev/dri is passed in (see docker-compose.yml).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \
-    intel-media-va-driver mesa-va-drivers \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl mesa-va-drivers \
+ && if [ "$(dpkg --print-architecture)" = amd64 ]; then apt-get install -y --no-install-recommends intel-media-va-driver; fi \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=server /out /app
 COPY --from=app /src/web/app/dist /app/wwwroot

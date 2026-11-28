@@ -107,8 +107,9 @@ jobs:
             --title "Lightcone Web $VERSION" --notes-file "$notes" $pre --target "$GITHUB_SHA"
 
   image:
-    if: needs.build.outputs.release == 'true'
-    needs: [build, release]
+    # With a new release, or "[image]" in the commit message to rebuild the current version's image.
+    if: needs.build.outputs.release == 'true' || contains(github.event.head_commit.message, '[image]')
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: read
