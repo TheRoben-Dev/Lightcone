@@ -57,6 +57,7 @@ export interface ItemPage {
 }
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
+export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
 export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
 
 export interface PlayResponse {
@@ -124,6 +125,8 @@ export const api = {
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
     post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
+  subSearch: (id: string, lang: string) => get<SubResult[]>(`/api/subsearch?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`),
+  subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
   preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),

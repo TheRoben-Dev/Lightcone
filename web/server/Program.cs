@@ -668,6 +668,64 @@ app.MapDelete("/api/play/{sid}", (string sid) =>
     return Results.Ok();
 });
 
+// Subtitle search: through the item's server (OpenSubtitles on Plex, Jellyfin's subtitle plugins).
+var subResults = new ConcurrentDictionary<string, (string ItemId, SubtitleResult Result)>();
+app.MapGet("/api/subsearch", async (string id, string? lang, CancellationToken ct) =>
+{
+    if (host.Library.Find(id) is not { } item || host.Library.Sources.FirstOrDefault(s => s.Id == item.SourceId) is not { } src || !src.CanSearchSubtitles(item))
+    {
+        return Results.Json(new { error = "This title's server can't search for subtitles." }, statusCode: 400);
+    }
+    var language = string.IsNullOrWhiteSpace(lang) ? host.Settings.SubtitleLanguages.FirstOrDefault() ?? "en" : lang;
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        var found = await src.SearchSubtitlesAsync(item, language, cts.Token);
+        foreach (var r in found)
+        {
+            subResults[r.Id] = (item.Id, r);
+        }
+        return Results.Ok(found.Select(r => new { id = r.Id, title = r.Title, provider = r.Provider, language = r.Language, score = r.Score, hearingImpaired = r.HearingImpaired, downloads = r.Downloads }));
+    }
+    catch (SubtitleException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: 502);
+    }
+    catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+    {
+        return Results.Json(new { error = $"{src.Name} didn't answer the subtitle search." }, statusCode: 502);
+    }
+});
+
+app.MapPost("/api/subsearch/fetch", async (SubFetchBody b, CancellationToken ct) =>
+{
+    if (streams.Get(b.Session) is not { } session || !subResults.TryGetValue(b.Result, out var hit) || host.Library.Find(hit.ItemId) is not { } item ||
+        host.Library.Sources.FirstOrDefault(s => s.Id == item.SourceId) is not { } src)
+    {
+        return Results.NotFound();
+    }
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        var path = await src.FetchSubtitleAsync(item, hit.Result, cts.Token);
+        if (path == null || await streams.AddExternalAsync(session, path, hit.Result.Language, hit.Result.Title, cts.Token) is not { } track)
+        {
+            return Results.Json(new { error = "That subtitle couldn't be downloaded." }, statusCode: 502);
+        }
+        return Results.Ok(track);
+    }
+    catch (SubtitleException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: 502);
+    }
+    catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+    {
+        return Results.Json(new { error = $"{src.Name} couldn't send that subtitle." }, statusCode: 502);
+    }
+});
+
 app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, CancellationToken ct) =>
 {
     if (streams.Get(sid) is not { } s || await streams.SubtitleAsync(s, index, ct) is not { } f)
@@ -831,6 +889,7 @@ internal sealed class PinState
 internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
+internal sealed record SubFetchBody(string Session, string Result);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);
 internal sealed record RateBody(string Id, int Stars);
 internal sealed record LightsProviderBody(string Provider);

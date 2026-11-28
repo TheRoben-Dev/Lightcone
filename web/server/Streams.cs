@@ -78,7 +78,7 @@ public sealed class Streams : IDisposable
         public string? RemoteBase { get; init; }
         public Process? Ffmpeg { get; set; }
         public DateTime LastUsed { get; set; } = DateTime.UtcNow;
-        public IReadOnlyList<SubtitleTrack> Subtitles { get; init; } = [];
+        public IReadOnlyList<SubtitleTrack> Subtitles { get; set; } = [];
     }
 
     public Session? Get(string id)
@@ -613,6 +613,30 @@ public sealed class Streams : IDisposable
     /// An embedded subtitle track as a file the app's renderer reads: ASS for text (SRT is converted,
     /// styled ASS kept), SUP for Blu-ray image subtitles. Extracted once per session.
     /// </summary>
+    /// <summary>A subtitle found online (a UTF-8 .srt / .ass / .vtt file): converted to .ass and added to the session as a track.</summary>
+    public async Task<SubtitleTrack?> AddExternalAsync(Session s, string path, string language, string title, CancellationToken ct)
+    {
+        var index = 1000 + s.Subtitles.Count(t => t.Index >= 1000);
+        var file = Path.Combine(s.Dir, $"sub{index}.ass");
+        var psi = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardError = true };
+        foreach (var x in new[] { "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-c:s", "ass", "-f", "ass", file + ".tmp" })
+        {
+            psi.ArgumentList.Add(x);
+        }
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync(ct);
+        await p.WaitForExitAsync(ct);
+        if (p.ExitCode != 0 || !File.Exists(file + ".tmp"))
+        {
+            AppLog.Warn($"web: downloaded subtitle for {s.ItemId} couldn't be read: {AppLog.Scrub(await err)}");
+            return null;
+        }
+        File.Move(file + ".tmp", file, overwrite: true);
+        var track = new SubtitleTrack(index, "ass", language, title, false, false, false);
+        s.Subtitles = [.. s.Subtitles, track];
+        return track;
+    }
+
     public async Task<(string Path, string Type)?> SubtitleAsync(Session s, int index, CancellationToken ct)
     {
         var track = s.Subtitles.FirstOrDefault(t => t.Index == index);

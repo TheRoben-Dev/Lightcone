@@ -11,7 +11,7 @@
   import jassubFont from 'jassub/dist/default.woff2?url';
   import { PgsRenderer } from 'libpgs';
   import pgsWorker from 'libpgs/dist/libpgs.worker.js?url';
-  import { api, deviceCaps, fmtTime, type Item, type PlayResponse, type Marker } from '../lib/api';
+  import { api, deviceCaps, fmtTime, type Item, type PlayResponse, type Marker, type SubResult } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
@@ -36,7 +36,13 @@
   let fill = $state(false);
   let scrubbing = $state<number | null>(null);
   let ripple = $state<{ side: 'left' | 'right'; text: string; id: number } | null>(null);
-  let sheet = $state<'' | 'audio' | 'subs'>('');
+  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch'>('');
+  // Subtitle search (through the media server).
+  const subLangs = [['en', 'English'], ['sv', 'Swedish'], ['no', 'Norwegian'], ['da', 'Danish'], ['fi', 'Finnish'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['nl', 'Dutch'], ['pl', 'Polish'], ['pt', 'Portuguese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
+  let subLang = $state(app.settings?.subtitleLanguages?.[0] || 'en');
+  let subFound = $state<SubResult[] | null>(null);
+  let subErr = $state('');
+  let subBusy = $state('');
   let subIndex = $state<number | null>(null);
   let upNext = $state<number | null>(null);
   let airplay = $state(false);
@@ -423,6 +429,36 @@
     }
   }
 
+  async function searchSubs() {
+    if (!item) return;
+    sheet = 'subsearch';
+    subFound = null;
+    subErr = '';
+    try {
+      subFound = await api.subSearch(item.id, subLang);
+    } catch (e) {
+      subErr = (e as Error).message;
+      subFound = [];
+    }
+  }
+
+  async function takeSub(r: SubResult) {
+    if (!res || subBusy) return;
+    subBusy = r.id;
+    try {
+      const track = await api.subFetch(res.session, r.id);
+      res = { ...res, subtitles: [...res.subtitles, track] };
+      setSubtitle(track.index);
+      sound.play('success');
+      sheet = '';
+    } catch (e) {
+      subErr = (e as Error).message;
+      sound.play('error');
+    } finally {
+      subBusy = '';
+    }
+  }
+
   /** Night mode / Clear voices: the server applies them, so the stream restarts where it is. */
   async function soundFx(patch: { nightMode?: boolean; clearVoices?: boolean }) {
     await app.save(patch);
@@ -585,7 +621,7 @@
         {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
           <button class="btn ghost" onclick={() => { sheet = 'audio'; sound.play('confirm'); }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
-        {#if res?.subtitles.length}
+        {#if res && !trailer && item && !id.startsWith('extra:')}
           <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; sound.play('confirm'); }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
         {/if}
         <button class="btn ghost" onclick={() => { fill = !fill; sound.play('toggle'); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="expand" size={20} />{#if app.size !== 'compact'}{fill ? 'Fit' : 'Fill'}{/if}</button>
@@ -628,6 +664,33 @@
       <button class="opt" class:on={s.index === subIndex} onclick={() => { sheet = ''; setSubtitle(s.index); }}>
         <span>{s.title ?? (s.language ?? 'Unknown').toUpperCase()} <span class="dim">· {s.forced ? 'Forced · ' : ''}{s.image ? 'Image' : s.codec.toUpperCase()}</span></span>
         {#if s.index === subIndex}<Icon name="check" size={18} />{/if}
+      </button>
+    {/each}
+    <button class="opt find" onclick={searchSubs}><span>Find subtitles online…</span><Icon name="search" size={18} /></button>
+  </div>
+</Sheet>
+
+<Sheet open={sheet === 'subsearch'} onclose={() => (sheet = '')} title="Find subtitles">
+  <div class="langs scroll-x">
+    {#each subLangs as [code, name]}
+      <button class="chip" class:on={subLang === code} onclick={() => { subLang = code; void searchSubs(); }}>{name}</button>
+    {/each}
+  </div>
+  <div class="opts">
+    {#if subFound == null}
+      <p class="dim pad">Searching…</p>
+    {:else if subErr}
+      <p class="dim pad">{subErr}</p>
+    {:else if !subFound.length}
+      <p class="dim pad">Nothing found in this language.</p>
+    {/if}
+    {#each subFound ?? [] as r (r.id)}
+      <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
+        <span class="stext">
+          <span class="stitle">{r.title}</span>
+          <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
+        </span>
+        {#if subBusy === r.id}<span class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
       </button>
     {/each}
   </div>
@@ -989,6 +1052,26 @@
     gap: 2px;
   }
   .afx { margin-bottom: 14px; overflow: hidden; }
+  .find { color: var(--accent-text); }
+  .langs { display: flex; gap: 8px; margin: 0 -4px 12px; padding: 0 4px 4px; }
+  .langs .chip { flex: none; }
+  .chip {
+    flex: none;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 14px;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .chip.on { background: var(--accent); color: var(--bright); border-color: transparent; }
+
+  .sub .stext { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .sub .stitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .small { font-size: 13px; }
+  .pad { padding: 8px 14px; margin: 0; }
   .opt {
     display: flex;
     justify-content: space-between;
