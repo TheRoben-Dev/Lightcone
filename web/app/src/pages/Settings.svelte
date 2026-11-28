@@ -270,6 +270,7 @@
           </div>
           <div class="group panel">
             <Toggle label="Animated background" hint="The theme’s slow backdrop behind the menus." checked={s.animatedBackground} onchange={(v) => app.save({ animatedBackground: v })} />
+            <Choice label="Ambient mode" value={s.ambientMinutes ?? 5} options={[0, 2, 5, 10, 20].map((v) => ({ value: v, label: v ? `After ${v} minutes` : 'Off' }))} onchange={(v) => app.save({ ambientMinutes: v })} hint="Idle on the menus: a slow slideshow of your library with a clock. Any touch brings the menus back." />
             <Toggle label="Reduce motion" hint="Turns off transitions and animations." checked={s.reduceMotion} onchange={(v) => app.save({ reduceMotion: v })} />
             <Choice label="Menu sounds" value={s.soundVolume} options={[{ value: 0, label: 'Off' }, { value: 25, label: 'Quiet' }, { value: 50, label: 'Medium' }, { value: 75, label: 'Loud' }, { value: 100, label: 'Full' }]} onchange={(v) => app.save({ soundVolume: v })} />
           </div>

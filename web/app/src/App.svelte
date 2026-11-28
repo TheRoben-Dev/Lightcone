@@ -19,6 +19,7 @@
   import ReviewCard from './components/ReviewCard.svelte';
   import MiniPlayer from './components/MiniPlayer.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
+  import Ambient from './components/Ambient.svelte';
   import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
@@ -117,6 +118,7 @@
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
+  <Ambient />
   <ItemMenu />
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
