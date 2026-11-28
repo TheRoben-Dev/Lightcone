@@ -604,8 +604,16 @@ public sealed class PlexSource : IMediaSource
 
     // ---- refresh ----
 
-    /// <summary>Reaches the server (last working address first), then reads every movie, show and music library.</summary>
-    public async Task RefreshAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Reaches the server (last working address first), then reads every movie, show and music
+    /// library. Runs on the thread pool: a large library's parsing never lands on the UI thread.
+    /// </summary>
+    public Task RefreshAsync(CancellationToken ct = default) => Task.Run(() => RefreshCoreAsync(ct), CancellationToken.None);
+
+    /// <summary>Titles per request when reading a library: big libraries come in pages, not one huge answer.</summary>
+    internal const int PageSize = 2000;
+
+    private async Task RefreshCoreAsync(CancellationToken ct)
     {
         try
         {
@@ -686,13 +694,24 @@ public sealed class PlexSource : IMediaSource
             int[] kinds = type switch { "movie" => [1], "show" => [2, 4], "artist" => [9, 10], _ => [] };
             foreach (var k in kinds)
             {
-                using var list = await _client.GetJsonAsync($"{uri}/library/sections/{key}/all?type={k}&includeGuids=0", token, ct, TimeSpan.FromMinutes(2));
-                foreach (var m in Metadata(list.RootElement))
+                for (var start = 0; ; start += PageSize)
                 {
-                    if (Map(m, uri, token) is { } item)
+                    using var list = await _client.GetJsonAsync(
+                        $"{uri}/library/sections/{key}/all?type={k}&includeGuids=0&X-Plex-Container-Start={start}&X-Plex-Container-Size={PageSize}",
+                        token, ct, TimeSpan.FromMinutes(2));
+                    var n = 0;
+                    foreach (var m in Metadata(list.RootElement))
                     {
-                        items.Add(item);
-                        state[item.Id] = StateOf(m);
+                        n++;
+                        if (Map(m, uri, token) is { } item)
+                        {
+                            items.Add(item);
+                            state[item.Id] = StateOf(m);
+                        }
+                    }
+                    if (!MorePages(list.RootElement, start, n))
+                    {
+                        break;
                     }
                 }
             }
@@ -776,6 +795,21 @@ public sealed class PlexSource : IMediaSource
         var thumb = PlexClient.Str(c, "thumb");
         return new ServerCollection(title, PlexClient.Str(c, "summary") is { Length: > 0 } sum ? sum : null,
             thumb == null ? null : PhotoUrl(uri, token, thumb, 400, 600), order, PlexClient.Bool(c, "smart"), null);
+    }
+
+    /// <summary>
+    /// Whether another page follows one of <paramref name="n"/> titles from <paramref name="start"/>:
+    /// a full page short of the total. (A server that ignores paging sends everything at once,
+    /// more than a page: that's the lot.)
+    /// </summary>
+    internal static bool MorePages(JsonElement root, int start, int n)
+    {
+        if (n != PageSize)
+        {
+            return false;
+        }
+        var total = root.TryGetProperty("MediaContainer", out var mc) ? PlexClient.Num(mc, "totalSize") : null;
+        return total == null || start + n < total;
     }
 
     internal static IEnumerable<JsonElement> Directories(JsonElement root) => Children(root, "Directory");

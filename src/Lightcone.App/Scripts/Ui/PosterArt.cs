@@ -11,9 +11,7 @@ namespace Lightcone.App.Ui;
 /// </summary>
 public partial class PosterArt : Control
 {
-    private static readonly Dictionary<string, ImageTexture?> Cache = new();
-
-    private readonly MediaItem _item;
+    private MediaItem _item;
     private ImageTexture? _tex;
     private float _texAlpha = 1;
     private readonly float _radius;
@@ -50,32 +48,24 @@ public partial class PosterArt : Control
         }
     }
 
+    private Label? _hidden;
+
     public PosterArt(MediaItem item, Vector2 size, double? progress = null, float radius = 10, bool showTitle = true)
     {
-        var spoiler = Spoilers.Hidden(item);
-        item = spoiler ? Spoilers.Safe(item) : item;
         _item = item;
-        // People (cast tiles) get their initials; a hidden episode shows its note instead.
-        _glyph = spoiler ? "" : item.Id.StartsWith("person:", StringComparison.Ordinal) ? Initials(item.Title) : Glyph(item.Kind);
+        _glyph = "";
         _radius = radius;
-        _progress = progress;
-        _tex = Load(item.Poster) ?? (item.PosterUrl is { } url ? RemoteImage.Cached(url) : null);
         CustomMinimumSize = size;
-        Material = RoundedMaterial(Math.Min(radius, UiTheme.Spec.Radius));
         MouseFilter = MouseFilterEnum.Ignore;
         TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         ClipContents = true;
-        Resized += QueueRedraw;
-        if (spoiler && size.Y >= 60)
+        Resized += () =>
         {
-            // Spoiler-free mode: no still from an episode not seen yet.
-            var hidden = UiTheme.Label("NOT WATCHED YET", size.Y >= 150 ? UiTheme.SmallSize + 1 : UiTheme.SmallSize - 2, new Color(1, 1, 1, 0.7f));
-            hidden.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            hidden.HorizontalAlignment = HorizontalAlignment.Center;
-            hidden.VerticalAlignment = VerticalAlignment.Center;
-            hidden.MouseFilter = MouseFilterEnum.Ignore;
-            AddChild(hidden);
-        }
+            UpdateMaterial();
+            QueueRedraw();
+        };
+        UpdateMaterial();
+        Bind(item, progress, load: false);
         if (_tex == null && showTitle)
         {
             var pad = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -96,30 +86,113 @@ public partial class PosterArt : Control
         }
     }
 
-    public override void _Ready()
+    /// <summary>
+    /// Shows another item in this same control (recycled grid cells): the picture, the generated
+    /// card, the spoiler note and the progress bar. A picture still loading for the old item is
+    /// cancelled. (Not for art made with showTitle: the title label isn't rebuilt.)
+    /// </summary>
+    public void Bind(MediaItem item, double? progress) => Bind(item, progress, load: IsInsideTree());
+
+    private void Bind(MediaItem item, double? progress, bool load)
     {
-        if (_tex == null && _item.PosterUrl is { } url)
+        var spoiler = Spoilers.Hidden(item);
+        item = spoiler ? Spoilers.Safe(item) : item;
+        _item = item;
+        // People (cast tiles) get their initials; a hidden episode shows its note instead.
+        _glyph = spoiler ? "" : item.Id.StartsWith("person:", StringComparison.Ordinal) ? Initials(item.Title) : Glyph(item.Kind);
+        _progress = progress;
+        Badge = null;
+        OnWatchlist = false;
+        _loading?.Cancel();
+        _loading = null;
+        _fade?.Kill();
+        _fade = null;
+        _texAlpha = 1;
+        _key = ArtKey(item);
+        _tex = _key != null ? RemoteImage.Cached(_key) : null;
+        var size = CustomMinimumSize;
+        if (spoiler && size.Y >= 60)
         {
-            LoadRemote(url);
+            // Spoiler-free mode: no still from an episode not seen yet.
+            if (_hidden == null)
+            {
+                _hidden = UiTheme.Label("NOT WATCHED YET", size.Y >= 150 ? UiTheme.SmallSize + 1 : UiTheme.SmallSize - 2, new Color(1, 1, 1, 0.7f));
+                _hidden.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+                _hidden.HorizontalAlignment = HorizontalAlignment.Center;
+                _hidden.VerticalAlignment = VerticalAlignment.Center;
+                _hidden.MouseFilter = MouseFilterEnum.Ignore;
+                AddChild(_hidden);
+            }
+        }
+        else if (_hidden != null)
+        {
+            _hidden.QueueFree();
+            _hidden = null;
+        }
+        if (load && _tex == null && _key != null)
+        {
+            LoadArt();
+        }
+        QueueRedraw();
+    }
+
+    /// <summary>The picture's cache key: a local poster file, else the server's URL.</summary>
+    private static string? ArtKey(MediaItem item) => item.Poster ?? item.PosterUrl;
+
+    private string? _key;
+    private CancellationTokenSource? _loading;
+    private Tween? _fade;
+
+    public override void _EnterTree()
+    {
+        if (_tex == null && _key != null && _loading == null)
+        {
+            LoadArt();
         }
     }
 
-    /// <summary>Server artwork: the generated card shows until the picture arrives, then it fades in.</summary>
-    private async void LoadRemote(string url)
+    public override void _ExitTree()
     {
+        // Off screen (a recycled cell, a page closed): don't download for it any more.
+        _loading?.Cancel();
+        _loading = null;
+    }
+
+    /// <summary>
+    /// The picture, from memory, disk or the server (decoded off the main thread). The generated
+    /// card shows until it arrives; it fades in unless it came at once (cached on disk), so
+    /// scrolling back over posters already seen doesn't flash them again.
+    /// </summary>
+    private async void LoadArt()
+    {
+        var key = _key!;
+        var cts = new CancellationTokenSource();
+        _loading = cts;
+        var started = Time.GetTicksMsec();
         var max = (int)Mathf.Max(CustomMinimumSize.X, CustomMinimumSize.Y) * 2;
-        var tex = await RemoteImage.TextureAsync(url, Math.Max(256, max));
-        if (tex == null || !IsInstanceValid(this))
+        var local = _item.Poster != null;
+        var tex = await RemoteImage.TextureAsync(key, Math.Max(256, max), cts.Token, local);
+        if (tex == null && local && _item.PosterUrl is { } url && !cts.IsCancellationRequested && IsInstanceValid(this) && _key == key)
+        {
+            tex = await RemoteImage.TextureAsync(url, Math.Max(256, max), cts.Token);  // the local file is gone: the server's
+        }
+        if (cts.IsCancellationRequested || !IsInstanceValid(this) || _key != key)
+        {
+            return;
+        }
+        _loading = null;
+        if (tex == null)
         {
             return;
         }
         _tex = tex;
         _title?.GetParent()?.QueueFree();
         _title = null;
-        if (Anim.Enabled && IsVisibleInTree())
+        if (Anim.Enabled && IsVisibleInTree() && Time.GetTicksMsec() - started > 120)
         {
             _texAlpha = 0;
-            CreateTween().TweenMethod(Callable.From<float>(a =>
+            _fade = CreateTween();
+            _fade.TweenMethod(Callable.From<float>(a =>
             {
                 _texAlpha = a;
                 QueueRedraw();
@@ -129,12 +202,37 @@ public partial class PosterArt : Control
     }
 
     private static Shader? _rounded;
+    private static readonly Dictionary<(int W, int H, int R), ShaderMaterial> Materials = new();
+
+    /// <summary>
+    /// One material per size and corner radius, shared by every tile of that size (a grid's or a
+    /// row's tiles are all the same), instead of one per tile with its own parameters.
+    /// </summary>
+    private void UpdateMaterial()
+    {
+        var size = Size.X > 0 && Size.Y > 0 ? Size : CustomMinimumSize;
+        var key = ((int)Math.Round(size.X), (int)Math.Round(size.Y), (int)Math.Round(Math.Min(_radius, UiTheme.Spec.Radius)));
+        if (!Materials.TryGetValue(key, out var m))
+        {
+            if (Materials.Count > 96)
+            {
+                Materials.Clear();  // (window resizes; the controls keep the ones they use)
+            }
+            m = RoundedMaterial(key.Item3);
+            m.SetShaderParameter("size", new Vector2(key.Item1, key.Item2));
+            Materials[key] = m;
+        }
+        if (Material != m)
+        {
+            Material = m;
+        }
+    }
 
     /// <summary>
     /// Clips everything the art draws (picture, generated card, focus ring) to a rounded
     /// rectangle with soft edges, so corners stay round with real artwork too.
     /// </summary>
-    private ShaderMaterial RoundedMaterial(float radius)
+    private static ShaderMaterial RoundedMaterial(float radius)
     {
         _rounded ??= new Shader
         {
@@ -153,7 +251,6 @@ public partial class PosterArt : Control
         };
         var m = new ShaderMaterial { Shader = _rounded };
         m.SetShaderParameter("radius", radius);
-        Resized += () => m.SetShaderParameter("size", Size);
         return m;
     }
 
@@ -163,38 +260,14 @@ public partial class PosterArt : Control
         QueueRedraw();
     }
 
-    private static ImageTexture? Load(string? path)
+    /// <summary>Frees cached textures while .NET is still running (see Main._ExitTree).</summary>
+    public static void ReleaseShared()
     {
-        if (path == null)
-        {
-            return null;
-        }
-        if (Cache.TryGetValue(path, out var t))
-        {
-            return t;
-        }
-        ImageTexture? tex = null;
-        try
-        {
-            var img = Image.LoadFromFile(path);
-            if (img != null && !img.IsEmpty())
-            {
-                img.GenerateMipmaps();
-                tex = ImageTexture.CreateFromImage(img);
-            }
-        }
-        catch (Exception e)
-        {
-            AppLog.Warn($"poster {path}: {e.Message}");
-        }
-        Cache[path] = tex;
-        return tex;
+        Materials.Clear();
+        RemoteImage.ReleaseMemory();
     }
 
-    /// <summary>Frees cached textures while .NET is still running (see Main._ExitTree).</summary>
-    public static void ReleaseShared() => Cache.Clear();
-
-    private readonly string _glyph;
+    private string _glyph;
 
     private static string Initials(string name) =>
         string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => char.IsLetter(w[0])).Take(2).Select(w => char.ToUpperInvariant(w[0])));
@@ -230,7 +303,6 @@ public partial class PosterArt : Control
 
     public override void _Draw()
     {
-        (Material as ShaderMaterial)?.SetShaderParameter("size", Size);
         var rect = new Rect2(Vector2.Zero, Size);
         var r = Math.Min(_radius, UiTheme.Spec.Radius);
         var tint = new Color(1, 1, 1, _texAlpha);

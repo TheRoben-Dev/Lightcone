@@ -17,6 +17,8 @@ public partial class LibraryScreen : Screen
     private bool _descending;
     private bool _collections;
     private Control? _first;
+    private VirtualGrid? _grid;
+    private Label? _count;
 
     // The filter sticks per section while the app runs (switching tabs rebuilds the page).
     private static readonly Dictionary<MediaKind, WatchFilter> FilterOf = new();
@@ -67,10 +69,18 @@ public partial class LibraryScreen : Screen
 
     private bool ListView => Desktop && Host.Settings.DesktopView == "list";
 
+    private IReadOnlyList<MediaItem> Query() =>
+        _collections ? Host.Library.Collections(_kind) : Host.Library.Section(_kind, _sort, _descending, Filter);
+
+    private static string CountText(int n, bool collections) =>
+        $"{n} {(collections ? (n == 1 ? "collection" : "collections") : n == 1 ? "item" : "items")}";
+
     protected override void Build()
     {
         _first = null;
-        var items = _collections ? Host.Library.Collections(_kind) : Host.Library.Section(_kind, _sort, _descending, Filter);
+        _grid = null;
+        _count = null;
+        var items = Query();
         var filterLabel = Filter == WatchFilter.All ? null : ViewOptionsPage.Filters.First(f => f.Key == Filter).Label;
         var col = Column(Desktop ? 12 : 16);
         AddChild(col);
@@ -79,8 +89,7 @@ public partial class LibraryScreen : Screen
         col.AddChild(head);
         var heading = _collections ? $"{_title} · Collections" : filterLabel != null ? $"{_title} · {filterLabel}" : _title;
         head.AddChild(UiTheme.Label(UiTheme.Mono ? Loc.Upper(heading) : heading, Desktop ? UiTheme.TitleSize - 8 : UiTheme.TitleSize - 4, UiTheme.Text));
-        var noun = _collections ? (items.Count == 1 ? "collection" : "collections") : items.Count == 1 ? "item" : "items";
-        var count = UiTheme.Label($"{items.Count} {noun}", UiTheme.SmallSize + 1, UiTheme.Dim);
+        var count = UiTheme.Label(CountText(items.Count, _collections), UiTheme.SmallSize + 1, UiTheme.Dim);
         count.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         head.AddChild(count);
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -129,24 +138,64 @@ public partial class LibraryScreen : Screen
             BuildShelves(col);
             return;
         }
+        _count = count;
         var shape = items.Count > 0 ? PosterTile.ShapeFor(items[0]) : TileShape.Poster;
         var tileW = PosterTile.SizeFor(shape, Desktop).X;
         var gap = Desktop ? 18 : 24;
         var columns = ColumnsFor(tileW, gap);
         var fill = FillScale();
-        var grid = new GridContainer { Columns = columns };
-        grid.AddThemeConstantOverride("h_separation", gap);
-        grid.AddThemeConstantOverride("v_separation", gap);
-        col.AddChild(Faded(Scroller(grid)));
-        var tiles = new List<Control>();
-        foreach (var item in items)
+        // Only the rows on screen have tiles, recycled as the grid scrolls (large libraries).
+        var lib = Host.Library;
+        var desktop = Desktop;
+        _grid = new VirtualGrid(items, columns, (PosterTile.SizeFor(shape, desktop) * fill).Round().X, gap,
+            item => new PosterTile(item, shape, PosterTile.ProgressOf(lib, item), desktop, MediaActions.Open, fill),
+            item => PosterTile.ProgressOf(lib, item));
+        col.AddChild(Faded(Scroller(_grid)));
+    }
+
+    /// <summary>
+    /// Back from a title or the player, or the library refreshed: the grid's tiles are re-filled
+    /// in place (watched badges, progress, a title gone from a filter) instead of rebuilding the page.
+    /// </summary>
+    public override void Refresh()
+    {
+        if (_grid == null || !IsInstanceValid(_grid) || !_grid.IsInsideTree())
         {
-            var tile = new PosterTile(item, shape, PosterTile.ProgressOf(Host.Library, item), Desktop, MediaActions.Open, fill);
-            grid.AddChild(tile);
-            tiles.Add(tile);
+            Rebuild();
+            return;
         }
-        Focus.Grid(tiles, columns);
-        _first = tiles.FirstOrDefault();
+        var items = Query();
+        if (items.Count == 0 || PosterTile.ShapeFor(items[0]) != PosterTile.ShapeFor(_grid.Items[0]))
+        {
+            Rebuild();
+            return;
+        }
+        _grid.SetItems(items);
+        if (_count != null && IsInstanceValid(_count))
+        {
+            _count.Text = CountText(items.Count, _collections);
+        }
+    }
+
+    protected override string? FocusKey() =>
+        _grid != null && IsInstanceValid(_grid) && GetViewport()?.GuiGetFocusOwner() is PosterTile t && t.GetParent() == _grid ? t.Item.Id : null;
+
+    protected override bool RestoreFocusKey(string key)
+    {
+        if (_grid == null)
+        {
+            return false;
+        }
+        var items = _grid.Items;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i].Id == key)
+            {
+                _grid.FocusItem(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -266,15 +315,15 @@ public partial class LibraryScreen : Screen
             Rebuild();
         };
         var root = tree.CreateItem();
-        foreach (var item in items)
+        // The first screenfuls now, the rest a chunk per frame: a 10 000-row table opens at once.
+        const int First = 200;
+        for (var i = 0; i < Math.Min(First, items.Count); i++)
         {
-            var row = tree.CreateItem(root);
-            row.SetText(0, item.Title);
-            row.SetText(1, item.Year?.ToString() ?? "");
-            row.SetText(2, item.DurationText ?? (item.Kind is MediaKind.Show or MediaKind.Album ? $"{Host.Library.Children(item.Id).Count} {(item.Kind == MediaKind.Show ? "episodes" : "tracks")}" : ""));
-            row.SetText(3, item.Added.ToLocalTime().ToString("yyyy-MM-dd"));
-            row.SetText(4, item.SourceName);
-            row.SetMetadata(0, item.Id);
+            AddRow(tree, root, items[i]);
+        }
+        if (items.Count > First)
+        {
+            FillTable(tree, root, items, First);
         }
         tree.ItemActivated += () =>
         {
@@ -288,7 +337,45 @@ public partial class LibraryScreen : Screen
         return tree;
     }
 
-    public override void FocusDefault() => _first?.GrabFocus();
+    private void AddRow(Tree tree, TreeItem root, MediaItem item)
+    {
+        var row = tree.CreateItem(root);
+        row.SetText(0, item.Title);
+        row.SetText(1, item.Year?.ToString() ?? "");
+        row.SetText(2, item.DurationText ?? (item.Kind is MediaKind.Show or MediaKind.Album ? $"{Host.Library.Children(item.Id).Count} {(item.Kind == MediaKind.Show ? "episodes" : "tracks")}" : ""));
+        row.SetText(3, item.Added.ToLocalTime().ToString("yyyy-MM-dd"));
+        row.SetText(4, item.SourceName);
+        row.SetMetadata(0, item.Id);
+    }
+
+    private async void FillTable(Tree tree, TreeItem root, IReadOnlyList<MediaItem> items, int from)
+    {
+        const int Chunk = 400;
+        for (var i = from; i < items.Count; i += Chunk)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInstanceValid(this) || !IsInstanceValid(tree) || tree.IsQueuedForDeletion() || !tree.IsInsideTree())
+            {
+                return;
+            }
+            for (var j = i; j < Math.Min(items.Count, i + Chunk); j++)
+            {
+                AddRow(tree, root, items[j]);
+            }
+        }
+    }
+
+    public override void FocusDefault()
+    {
+        if (_grid != null && IsInstanceValid(_grid))
+        {
+            _grid.FocusItem(_grid.FocusedIndex);
+        }
+        else
+        {
+            _first?.GrabFocus();
+        }
+    }
 
     private void ToggleCollections()
     {

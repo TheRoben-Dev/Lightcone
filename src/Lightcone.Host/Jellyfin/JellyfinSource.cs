@@ -558,7 +558,13 @@ public sealed class JellyfinSource : IMediaSource
 
     // ---- refresh ----
 
-    public async Task RefreshAsync(CancellationToken ct = default)
+    /// <summary>Reads every library again, on the thread pool (a large library's parsing never lands on the UI thread).</summary>
+    public Task RefreshAsync(CancellationToken ct = default) => Task.Run(() => RefreshCoreAsync(ct), CancellationToken.None);
+
+    /// <summary>Titles per request when reading a library: big libraries come in pages, not one huge answer.</summary>
+    internal const int PageSize = 2000;
+
+    private async Task RefreshCoreAsync(CancellationToken ct)
     {
         try
         {
@@ -612,11 +618,21 @@ public sealed class JellyfinSource : IMediaSource
                 {
                     continue;
                 }
-                var list = await _client.GetJsonAsync(
-                    $"{Url}/Users/{user}/Items?ParentId={viewId}&Recursive=true&IncludeItemTypes={types}&Fields={Fields}&EnableUserData=true&EnableImageTypes=Primary&ImageTypeLimit=1",
-                    _entry.Token, ct, TimeSpan.FromMinutes(2));
-                docs.Add(list);
-                raw.AddRange(Array(list.RootElement, "Items"));
+                for (var start = 0; ; start += PageSize)
+                {
+                    var list = await _client.GetJsonAsync(
+                        $"{Url}/Users/{user}/Items?ParentId={viewId}&Recursive=true&IncludeItemTypes={types}&Fields={Fields}&EnableUserData=true&EnableImageTypes=Primary&ImageTypeLimit=1&StartIndex={start}&Limit={PageSize}",
+                        _entry.Token, ct, TimeSpan.FromMinutes(2));
+                    docs.Add(list);
+                    var page = Array(list.RootElement, "Items").ToList();
+                    raw.AddRange(page);
+                    var total = list.RootElement.TryGetProperty("TotalRecordCount", out var tr) && tr.TryGetInt32(out var t) ? t : (int?)null;
+                    // (A server that ignores paging sends everything at once, more than a page.)
+                    if (page.Count != PageSize || (total != null && start + page.Count >= total))
+                    {
+                        break;
+                    }
+                }
             }
             // Box sets → each title's collections.
             var collections = new Dictionary<string, List<string>>();

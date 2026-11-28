@@ -116,10 +116,23 @@ public abstract partial class Screen : MarginContainer
         return Math.Clamp(fit / tileW, 1f, 1.25f);
     }
 
+    /// <summary>
+    /// Brings the page up to date after data changed (back from the player, a library refresh).
+    /// Rebuilds it; pages that can update in place (a library grid) do that instead.
+    /// </summary>
+    public virtual void Refresh() => Rebuild();
+
+    /// <summary>What has focus, as something that survives a rebuild (an item id), or null to keep focus by position.</summary>
+    protected virtual string? FocusKey() => null;
+
+    /// <summary>Focuses what <see cref="FocusKey"/> named after a rebuild; false when it's gone.</summary>
+    protected virtual bool RestoreFocusKey(string key) => false;
+
     /// <summary>Clears and rebuilds the page (after data changes), keeping focus near where it was.</summary>
     public void Rebuild()
     {
-        var focusedIndex = FocusIndex();
+        var focusKey = FocusKey();
+        var focusedIndex = focusKey == null ? FocusIndex() : -1;
         var scrolls = Scrollers(this).Select(x => x.ScrollVertical).ToList();
         foreach (var c in GetChildren())
         {
@@ -156,7 +169,7 @@ public abstract partial class Screen : MarginContainer
         // (A page under an open card, rebuilt by a pick on that card, leaves the card its focus.)
         if (IsVisibleInTree() && !(Main.Instance?.TopOrNull is { IsOverlay: true } top && top != this))
         {
-            if (!RefocusIndex(focusedIndex))
+            if (!(focusKey != null && RestoreFocusKey(focusKey)) && !RefocusIndex(focusedIndex))
             {
                 FocusDefault();
             }

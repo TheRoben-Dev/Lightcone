@@ -8,14 +8,14 @@ namespace Lightcone.App.Ui;
 /// <summary>
 /// A picture from a URL (server artwork). Shows a soft placeholder with the initials while
 /// it loads, then fades the image in. Files are cached on disk so lists don't download the same
-/// icon twice, and at most four pictures download at once.
+/// icon twice, and at most six pictures download at once. Decoding and scaling happen off the
+/// main thread; decoded textures stay in memory up to a budget, least recently used dropped first.
 /// </summary>
 public partial class RemoteImage : Control
 {
     private static readonly SemaphoreSlim Slots = new(6);
     private static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
-    private static readonly Dictionary<string, ImageTexture> Memory = new();
-    private const int MemoryLimit = 400;
+    private static readonly TextureCache Memory = new(160L * 1024 * 1024);
 
     private readonly string? _url;
     private readonly string _initials;
@@ -63,7 +63,7 @@ public partial class RemoteImage : Control
 
     private async void Load(string url)
     {
-        if (Memory.TryGetValue(url, out var cached))
+        if (Memory.Get(url) is { } cached)
         {
             Show(cached, fade: false);
             return;
@@ -76,48 +76,66 @@ public partial class RemoteImage : Control
     }
 
     /// <summary>A texture already in memory, or null.</summary>
-    public static ImageTexture? Cached(string url) => Memory.GetValueOrDefault(url);
+    public static ImageTexture? Cached(string url) => Memory.Get(url);
+
+    /// <summary>Drops every texture held in memory (shutdown, cache cleared).</summary>
+    public static void ReleaseMemory() => Memory.Clear();
 
     /// <summary>
-    /// Downloads (or reads from the disk cache) and decodes a picture, scaled down to at most
-    /// <paramref name="max"/> pixels on its long side. Null when it can't be had; never throws.
+    /// Downloads (or reads from the disk cache, or a local file with <paramref name="local"/>) and
+    /// decodes a picture, scaled down to at most <paramref name="max"/> pixels on its long side.
+    /// Everything but the texture upload runs on the thread pool. Null when it can't be had or
+    /// <paramref name="ct"/> was cancelled (a recycled cell); never throws.
     /// </summary>
-    public static async Task<ImageTexture?> TextureAsync(string url, int max)
+    public static async Task<ImageTexture?> TextureAsync(string url, int max, CancellationToken ct = default, bool local = false)
     {
-        if (Memory.TryGetValue(url, out var cached))
+        if (Memory.Get(url) is { } cached)
         {
             return cached;
         }
-        byte[]? bytes;
+        Image? img;
         try
         {
-            bytes = await Task.Run(() => Fetch(url));
+            img = await Task.Run(async () =>
+            {
+                var bytes = local ? await File.ReadAllBytesAsync(url, ct) : await Fetch(url, ct);
+                if (bytes == null || ct.IsCancellationRequested)
+                {
+                    return null;
+                }
+                var img = Decode(bytes);
+                if (img == null)
+                {
+                    return null;
+                }
+                if (img.GetWidth() > max || img.GetHeight() > max)
+                {
+                    var scale = (float)max / Mathf.Max(img.GetWidth(), img.GetHeight());
+                    img.Resize(Mathf.Max(1, (int)(img.GetWidth() * scale)), Mathf.Max(1, (int)(img.GetHeight() * scale)), Image.Interpolation.Bilinear);
+                }
+                img.GenerateMipmaps();
+                return img;
+            }, ct);
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UnauthorizedAccessException or InvalidOperationException)
         {
+            if (local && e is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn($"poster {url}: {e.Message}");
+            }
             return null;  // the placeholder stays
         }
-        if (bytes == null)
+        if (img == null || ct.IsCancellationRequested)
         {
             return null;
         }
-        var img = Decode(bytes);
-        if (img == null)
+        // (Another cell may have loaded the same picture meanwhile: share it.)
+        if (Memory.Get(url) is { } raced)
         {
-            return null;
+            return raced;
         }
-        if (img.GetWidth() > max || img.GetHeight() > max)
-        {
-            var scale = (float)max / Mathf.Max(img.GetWidth(), img.GetHeight());
-            img.Resize(Mathf.Max(1, (int)(img.GetWidth() * scale)), Mathf.Max(1, (int)(img.GetHeight() * scale)), Image.Interpolation.Bilinear);
-        }
-        img.GenerateMipmaps();
         var tex = ImageTexture.CreateFromImage(img);
-        if (Memory.Count > MemoryLimit)
-        {
-            Memory.Clear();
-        }
-        Memory[url] = tex;
+        Memory.Add(url, tex, (long)img.GetWidth() * img.GetHeight() * 4 * 4 / 3);
         return tex;
     }
 
@@ -138,30 +156,32 @@ public partial class RemoteImage : Control
         }
     }
 
-    private static async Task<byte[]?> Fetch(string url)
+    private static async Task<byte[]?> Fetch(string url, CancellationToken ct)
     {
         var file = Path.Combine(CacheDir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url))).ToLowerInvariant());
         if (File.Exists(file))
         {
-            return await File.ReadAllBytesAsync(file);
+            return await File.ReadAllBytesAsync(file, ct);
         }
-        await Slots.WaitAsync();
+        // Waiting for a download slot is where a cell scrolled past gives up, so the ones on
+        // screen now aren't stuck behind a queue of posters nobody is looking at any more.
+        await Slots.WaitAsync(ct);
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.TryAddWithoutValidation("User-Agent", "Lightcone/" + Lightcone.Host.Updates.AppUpdater.DisplayVersion(Main.Instance.Host!.Updater.CurrentVersion));
-            using var resp = await Http.SendAsync(req);
+            using var resp = await Http.SendAsync(req, ct);
             if (!resp.IsSuccessStatusCode)
             {
                 return null;
             }
-            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
             if (bytes.Length > 8 * 1024 * 1024)
             {
                 return null;
             }
             Directory.CreateDirectory(CacheDir);
-            await File.WriteAllBytesAsync(file + ".tmp", bytes);
+            await File.WriteAllBytesAsync(file + ".tmp", bytes, CancellationToken.None);
             File.Move(file + ".tmp", file, overwrite: true);
             return bytes;
         }
@@ -205,6 +225,49 @@ public partial class RemoteImage : Control
         if (Directory.Exists(CacheDir))
         {
             Directory.Delete(CacheDir, recursive: true);
+        }
+    }
+
+    /// <summary>Decoded textures by URL, least recently used dropped first once over the byte budget.</summary>
+    private sealed class TextureCache(long budget)
+    {
+        private readonly Dictionary<string, LinkedListNode<(string Key, ImageTexture Tex, long Bytes)>> _map = new();
+        private readonly LinkedList<(string Key, ImageTexture Tex, long Bytes)> _order = new();
+        private long _bytes;
+
+        public ImageTexture? Get(string key)
+        {
+            if (!_map.TryGetValue(key, out var node))
+            {
+                return null;
+            }
+            _order.Remove(node);
+            _order.AddFirst(node);
+            return node.Value.Tex;
+        }
+
+        public void Add(string key, ImageTexture tex, long bytes)
+        {
+            if (_map.Remove(key, out var old))
+            {
+                _order.Remove(old);
+                _bytes -= old.Value.Bytes;
+            }
+            _map[key] = _order.AddFirst((key, tex, bytes));
+            _bytes += bytes;
+            while (_bytes > budget && _order.Count > 1 && _order.Last is { } last)
+            {
+                _order.RemoveLast();
+                _map.Remove(last.Value.Key);
+                _bytes -= last.Value.Bytes;
+            }
+        }
+
+        public void Clear()
+        {
+            _map.Clear();
+            _order.Clear();
+            _bytes = 0;
         }
     }
 }

@@ -579,7 +579,7 @@ public partial class Main : Control
         {
             if (s is HomeScreen or LibraryScreen or SourcesScreen)
             {
-                s.Rebuild();
+                s.Refresh();
             }
         }
     }
@@ -1142,7 +1142,7 @@ public partial class Main : Control
         if (prev is HomeScreen or LibraryScreen or DetailPage)
         {
             // Progress may have changed while playing.
-            prev.Rebuild();
+            prev.Refresh();
         }
         ApplyFullScreen();
         UpdatePlaying();

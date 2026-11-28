@@ -73,7 +73,9 @@ public sealed class PlexClient
             throw new PlexAuthException();
         }
         resp.EnsureSuccessStatusCode();
-        return JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+        // Parsed from the stream: a large library's listing isn't held as one big string first.
+        await using var body = await resp.Content.ReadAsStreamAsync(cts.Token);
+        return await JsonDocument.ParseAsync(body, default, cts.Token);
     }
 
     /// <summary>Downloads a file (seek preview index) with the token.</summary>
