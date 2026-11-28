@@ -15,7 +15,7 @@ public partial class RemoteImage : Control
 {
     private static readonly SemaphoreSlim Slots = new(6);
     private static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
-    private static readonly TextureCache Memory = new(160L * 1024 * 1024);
+    private static readonly TextureCache Memory = new(128L * 1024 * 1024);
 
     private readonly string? _url;
     private readonly string _initials;
@@ -63,12 +63,13 @@ public partial class RemoteImage : Control
 
     private async void Load(string url)
     {
-        if (Memory.Get(url) is { } cached)
+        var max = Mathf.Max(256, (int)(Mathf.Max(CustomMinimumSize.X, CustomMinimumSize.Y) * 2));
+        if (Cached(url, max) is { } cached)
         {
             Show(cached, fade: false);
             return;
         }
-        var tex = await TextureAsync(url, Mathf.Max(256, (int)(Mathf.Max(CustomMinimumSize.X, CustomMinimumSize.Y) * 2)));
+        var tex = await TextureAsync(url, max);
         if (tex != null && IsInstanceValid(this) && IsInsideTree())
         {
             Show(tex, fade: true);
@@ -77,6 +78,18 @@ public partial class RemoteImage : Control
 
     /// <summary>A texture already in memory, or null.</summary>
     public static ImageTexture? Cached(string url) => Memory.Get(url);
+
+    /// <summary>A texture already in memory at the size <see cref="TextureAsync"/> would make for <paramref name="max"/>, or null.</summary>
+    public static ImageTexture? Cached(string url, int max) => Memory.Get(SizedKey(url, max));
+
+    /// <summary>
+    /// Textures are kept per size class (256 / 512 / 1024 / 2048 px on the long side), so a grid's
+    /// small posters and a detail page's big one each get a sharp picture without the grid holding
+    /// full-size ones.
+    /// </summary>
+    private static int Bucket(int max) => max <= 256 ? 256 : max <= 512 ? 512 : max <= 1024 ? 1024 : 2048;
+
+    private static string SizedKey(string url, int max) => $"{Bucket(max)}|{url}";
 
     /// <summary>Drops every texture held in memory (shutdown, cache cleared).</summary>
     public static void ReleaseMemory() => Memory.Clear();
@@ -89,7 +102,9 @@ public partial class RemoteImage : Control
     /// </summary>
     public static async Task<ImageTexture?> TextureAsync(string url, int max, CancellationToken ct = default, bool local = false)
     {
-        if (Memory.Get(url) is { } cached)
+        max = Bucket(max);
+        var key = SizedKey(url, max);
+        if (Memory.Get(key) is { } cached)
         {
             return cached;
         }
@@ -130,12 +145,12 @@ public partial class RemoteImage : Control
             return null;
         }
         // (Another cell may have loaded the same picture meanwhile: share it.)
-        if (Memory.Get(url) is { } raced)
+        if (Memory.Get(key) is { } raced)
         {
             return raced;
         }
         var tex = ImageTexture.CreateFromImage(img);
-        Memory.Add(url, tex, (long)img.GetWidth() * img.GetHeight() * 4 * 4 / 3);
+        Memory.Add(key, tex, (long)img.GetWidth() * img.GetHeight() * 4 * 4 / 3);
         return tex;
     }
 

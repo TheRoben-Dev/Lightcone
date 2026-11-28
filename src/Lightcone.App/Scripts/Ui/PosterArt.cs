@@ -109,7 +109,7 @@ public partial class PosterArt : Control
         _fade = null;
         _texAlpha = 1;
         _key = ArtKey(item);
-        _tex = _key != null ? RemoteImage.Cached(_key) : null;
+        _tex = _key != null ? RemoteImage.Cached(_key, ArtMax) : null;
         var size = CustomMinimumSize;
         if (spoiler && size.Y >= 60)
         {
@@ -141,6 +141,9 @@ public partial class PosterArt : Control
 
     private string? _key;
     private CancellationTokenSource? _loading;
+
+    /// <summary>Pixels wanted on the picture's long side: half again the size it's drawn at (mipmaps keep it smooth).</summary>
+    private int ArtMax => Math.Max(256, (int)(Mathf.Max(CustomMinimumSize.X, CustomMinimumSize.Y) * 1.5f));
     private Tween? _fade;
 
     public override void _EnterTree()
@@ -169,12 +172,12 @@ public partial class PosterArt : Control
         var cts = new CancellationTokenSource();
         _loading = cts;
         var started = Time.GetTicksMsec();
-        var max = (int)Mathf.Max(CustomMinimumSize.X, CustomMinimumSize.Y) * 2;
+        var max = ArtMax;
         var local = _item.Poster != null;
-        var tex = await RemoteImage.TextureAsync(key, Math.Max(256, max), cts.Token, local);
+        var tex = await RemoteImage.TextureAsync(key, max, cts.Token, local);
         if (tex == null && local && _item.PosterUrl is { } url && !cts.IsCancellationRequested && IsInstanceValid(this) && _key == key)
         {
-            tex = await RemoteImage.TextureAsync(url, Math.Max(256, max), cts.Token);  // the local file is gone: the server's
+            tex = await RemoteImage.TextureAsync(url, max, cts.Token);  // the local file is gone: the server's
         }
         if (cts.IsCancellationRequested || !IsInstanceValid(this) || _key != key)
         {

@@ -18,6 +18,7 @@ public partial class LibraryScreen : Screen
     private bool _collections;
     private Control? _first;
     private VirtualGrid? _grid;
+    private VirtualTable? _table;
     private Label? _count;
 
     // The filter sticks per section while the app runs (switching tabs rebuilds the page).
@@ -79,6 +80,7 @@ public partial class LibraryScreen : Screen
     {
         _first = null;
         _grid = null;
+        _table = null;
         _count = null;
         var items = Query();
         var filterLabel = Filter == WatchFilter.All ? null : ViewOptionsPage.Filters.First(f => f.Key == Filter).Label;
@@ -128,6 +130,7 @@ public partial class LibraryScreen : Screen
             _first = go;
             return;
         }
+        _count = count;
         if (ListView && !_collections)
         {
             col.AddChild(BuildTable(items));
@@ -138,7 +141,6 @@ public partial class LibraryScreen : Screen
             BuildShelves(col);
             return;
         }
-        _count = count;
         var shape = items.Count > 0 ? PosterTile.ShapeFor(items[0]) : TileShape.Poster;
         var tileW = PosterTile.SizeFor(shape, Desktop).X;
         var gap = Desktop ? 18 : 24;
@@ -159,6 +161,21 @@ public partial class LibraryScreen : Screen
     /// </summary>
     public override void Refresh()
     {
+        if (_table != null && IsInstanceValid(_table) && _table.IsInsideTree())
+        {
+            var rows = Query();
+            if (rows.Count == 0)
+            {
+                Rebuild();
+                return;
+            }
+            _table.SetItems(rows);
+            if (_count != null && IsInstanceValid(_count))
+            {
+                _count.Text = CountText(rows.Count, _collections);
+            }
+            return;
+        }
         if (_grid == null || !IsInstanceValid(_grid) || !_grid.IsInsideTree())
         {
             Rebuild();
@@ -177,11 +194,20 @@ public partial class LibraryScreen : Screen
         }
     }
 
-    protected override string? FocusKey() =>
-        _grid != null && IsInstanceValid(_grid) && GetViewport()?.GuiGetFocusOwner() is PosterTile t && t.GetParent() == _grid ? t.Item.Id : null;
+    protected override string? FocusKey() => GetViewport()?.GuiGetFocusOwner() switch
+    {
+        PosterTile t when _grid != null && IsInstanceValid(_grid) && t.GetParent() == _grid => t.Item.Id,
+        { } c when _table != null && IsInstanceValid(_table) && c.GetParent() == _table => _table.Items[_table.FocusedIndex].Id,
+        _ => null,
+    };
 
     protected override bool RestoreFocusKey(string key)
     {
+        if (_table != null && _table.FindIndex(key) is var row and >= 0)
+        {
+            _table.FocusItem(row);
+            return true;
+        }
         if (_grid == null)
         {
             return false;
@@ -281,88 +307,68 @@ public partial class LibraryScreen : Screen
 
     private Control BuildTable(IReadOnlyList<MediaItem> items)
     {
-        var tree = new Tree
+        var box = Column(4);
+        box.SizeFlagsVertical = SizeFlags.ExpandFill;
+        // Column headers sort the table (click again to reverse), like a file manager.
+        var cols = new[] { ("Title", SortKey.Title, -1f), ("Year", SortKey.Year, 110f), ("Length", SortKey.Duration, 110f), ("Added", SortKey.Added, 110f), ("Source", (SortKey)(-1), 180f) };
+        var headerPad = new MarginContainer();
+        headerPad.AddThemeConstantOverride("margin_left", 14);
+        headerPad.AddThemeConstantOverride("margin_right", 16);
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 12);
+        headerPad.AddChild(header);
+        box.AddChild(headerPad);
+        foreach (var (name, key, width) in cols)
         {
-            Columns = 5,
-            ColumnTitlesVisible = true,
-            HideRoot = true,
-            SelectMode = Tree.SelectModeEnum.Row,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            var arrow = key == _sort ? (_descending ? "  ↓" : "  ↑") : "";
+            var b = new Button
+            {
+                Text = name + arrow,
+                Flat = true,
+                Alignment = HorizontalAlignment.Left,
+                FocusMode = FocusModeEnum.None,
+                TooltipText = (int)key < 0 ? name : $"Sort by {name.ToLowerInvariant()}",
+                ClipText = true,
+            };
+            b.AddThemeColorOverride("font_color", key == _sort ? UiTheme.AccentText : UiTheme.Dim);
+            b.AddThemeFontSizeOverride("font_size", UiTheme.SmallSize + 1);
+            if (width < 0)
+            {
+                b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            }
+            else
+            {
+                b.CustomMinimumSize = new Vector2(width, 0);
+            }
+            if ((int)key >= 0)
+            {
+                b.Pressed += () =>
+                {
+                    _descending = key == _sort ? !_descending : key is SortKey.Added or SortKey.Year;
+                    _sort = key;
+                    Rebuild();
+                };
+            }
+            else
+            {
+                b.Disabled = true;
+            }
+            header.AddChild(b);
+        }
+        var lib = Host.Library;
+        _table = new VirtualTable(items, cols.Select(c => c.Item3).ToArray(), item =>
+        [
+            item.Title,
+            item.Year?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            item.DurationText ?? (item.Kind is MediaKind.Show or MediaKind.Album ? $"{lib.Children(item.Id).Count} {(item.Kind == MediaKind.Show ? "episodes" : "tracks")}" : ""),
+            item.Added.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            item.SourceName,
+        ], MediaActions.Open)
+        {
             TooltipText = $"{_title} table",
         };
-        var cols = new[] { ("Title", SortKey.Title), ("Year", SortKey.Year), ("Length", SortKey.Duration), ("Added", SortKey.Added), ("Source", (SortKey)(-1)) };
-        for (var i = 0; i < cols.Length; i++)
-        {
-            var arrow = cols[i].Item2 == _sort ? (_descending ? "  ↓" : "  ↑") : "";
-            tree.SetColumnTitle(i, cols[i].Item1 + arrow);
-            tree.SetColumnTitleAlignment(i, HorizontalAlignment.Left);
-            tree.SetColumnExpand(i, i == 0);
-            if (i > 0)
-            {
-                tree.SetColumnCustomMinimumWidth(i, i == 4 ? 180 : 110);
-            }
-        }
-        tree.ColumnTitleClicked += (column, button) =>
-        {
-            var key = cols[column].Item2;
-            if ((int)key < 0)
-            {
-                return;
-            }
-            _descending = key == _sort ? !_descending : key is SortKey.Added or SortKey.Year;
-            _sort = key;
-            Rebuild();
-        };
-        var root = tree.CreateItem();
-        // The first screenfuls now, the rest a chunk per frame: a 10 000-row table opens at once.
-        const int First = 200;
-        for (var i = 0; i < Math.Min(First, items.Count); i++)
-        {
-            AddRow(tree, root, items[i]);
-        }
-        if (items.Count > First)
-        {
-            FillTable(tree, root, items, First);
-        }
-        tree.ItemActivated += () =>
-        {
-            if (tree.GetSelected()?.GetMetadata(0).AsString() is { } id && Host.Library.Find(id) is { } item)
-            {
-                MediaActions.Open(item);
-            }
-        };
-        root.GetFirstChild()?.Select(0);
-        _first = tree;
-        return tree;
-    }
-
-    private void AddRow(Tree tree, TreeItem root, MediaItem item)
-    {
-        var row = tree.CreateItem(root);
-        row.SetText(0, item.Title);
-        row.SetText(1, item.Year?.ToString() ?? "");
-        row.SetText(2, item.DurationText ?? (item.Kind is MediaKind.Show or MediaKind.Album ? $"{Host.Library.Children(item.Id).Count} {(item.Kind == MediaKind.Show ? "episodes" : "tracks")}" : ""));
-        row.SetText(3, item.Added.ToLocalTime().ToString("yyyy-MM-dd"));
-        row.SetText(4, item.SourceName);
-        row.SetMetadata(0, item.Id);
-    }
-
-    private async void FillTable(Tree tree, TreeItem root, IReadOnlyList<MediaItem> items, int from)
-    {
-        const int Chunk = 400;
-        for (var i = from; i < items.Count; i += Chunk)
-        {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            if (!IsInstanceValid(this) || !IsInstanceValid(tree) || tree.IsQueuedForDeletion() || !tree.IsInsideTree())
-            {
-                return;
-            }
-            for (var j = i; j < Math.Min(items.Count, i + Chunk); j++)
-            {
-                AddRow(tree, root, items[j]);
-            }
-        }
+        box.AddChild(Faded(Scroller(_table)));
+        return box;
     }
 
     public override void FocusDefault()
@@ -370,6 +376,10 @@ public partial class LibraryScreen : Screen
         if (_grid != null && IsInstanceValid(_grid))
         {
             _grid.FocusItem(_grid.FocusedIndex);
+        }
+        else if (_table != null && IsInstanceValid(_table))
+        {
+            _table.FocusItem(_table.FocusedIndex);
         }
         else
         {
