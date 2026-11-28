@@ -19,7 +19,7 @@ public sealed record ServerContext(
     HttpClient Http)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
-    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair";
+    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login";
 
     /// <summary>Allowed for a paired device nobody has picked an account on yet.</summary>
     public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile";
@@ -429,6 +429,45 @@ public static class ServerApi
             c.Pairing.SetAccount(device!.Id, null, kind: "app");
             AppLog.Info($"server: paired the Lightcone app on {device.Name}");
             return Results.Ok(new { deviceKey = token, server = "Lightcone Server", profiles = c.Accounts.All.Select(a => Public(a)) });
+        });
+
+        // Or in one go with a user name and password: pairs the app and signs it in as that account.
+        app.MapPost("/api/native/login", async (HttpContext ctx, LoginBody b) =>
+        {
+            var a = c.Accounts.Verify(b.Username ?? "", b.Password ?? "", out var locked);
+            if (locked)
+            {
+                return Error("Too many wrong passwords. Wait a minute and try again.", 429);
+            }
+            if (a == null)
+            {
+                return Error("Wrong user name or password.");
+            }
+            if (!c.Jellyfin.Ready)
+            {
+                return Error("The server is still starting. Try again in a moment.", 503);
+            }
+            var token = c.Pairing.Issue(b.DeviceName ?? "Lightcone", a.Id, "app", out var d);
+            JellyfinLoginResult login;
+            try
+            {
+                login = await LoginAsync(c, a, "lc-app-" + d.Id, d.Name, ctx.RequestAborted);
+            }
+            catch (HttpRequestException e)
+            {
+                c.Pairing.Revoke(d.Id);
+                return Error("Couldn't sign in to the server's library: " + e.Message, 502);
+            }
+            c.Pairing.SetAccount(d.Id, a.Id, login.Token, "app");
+            AppLog.Info($"server: {a.Username} signed in the Lightcone app on {d.Name}");
+            return Results.Ok(new
+            {
+                deviceKey = token,
+                server = "Lightcone Server",
+                account = Public(a),
+                profiles = c.Accounts.All.Select(x => Public(x)),
+                jellyfin = new { path = "/jellyfin", serverId = c.Jellyfin.ServerId, userId = login.UserId, userName = a.Username, token = login.Token, deviceId = "lc-app-" + d.Id },
+            });
         });
 
         // Step 2: Who's watching? on the app; it gets a Jellyfin sign-in for that account, used through /jellyfin.

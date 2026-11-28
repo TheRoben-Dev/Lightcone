@@ -240,6 +240,9 @@ public sealed class AppHost
     /// <summary>Jellyfin servers (sources in <see cref="Library"/>).</summary>
     public Jellyfin.JellyfinService Jellyfin { get; }
 
+    /// <summary>This device's Lightcone Server (pairing and who is watching; its library is a Jellyfin source).</summary>
+    public Server.LightconeServerLink LightconeServer { get; }
+
     /// <summary>Raised after settings are saved (the app re-applies what changed).</summary>
     public event Action<AppSettings>? SettingsChanged;
 
@@ -271,6 +274,7 @@ public sealed class AppHost
         ApplyDemo(Settings.DemoLibrary);
         Plex = new Plex.PlexService(Library, Paths.Config, Paths.Data, http);
         Jellyfin = new Jellyfin.JellyfinService(Library, Paths.Config, Paths.Data, http);
+        LightconeServer = new Server.LightconeServerLink(Paths.Config, Jellyfin, http);
         Downloads = new Downloads(Path.Combine(Paths.Data, "downloads.json"), () => Settings.DownloadFolder ?? Path.Combine(Paths.Data, "downloads"));
         Trivia = new Trivia(Path.Combine(Paths.Data, "trivia-v2.json"));  // v2: stricter sentence picking
         Lights = new Lightcone.Host.Lights.RoomLights(Path.Combine(Paths.Config, "lights.json"), http ?? SharedHttp);
