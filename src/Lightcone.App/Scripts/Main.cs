@@ -258,6 +258,12 @@ public partial class Main : Control
         {
             AddChild(new SmokeTest(args[smoke + 1]));
         }
+        else if (args.FirstOrDefault(a => a.StartsWith("--ui-bench", StringComparison.Ordinal)) is { } uiBench && Array.IndexOf(args, uiBench) + 1 < args.Length)
+        {
+            // `Lightcone -- --ui-bench[=movies] <dir>`: frame times with a large made-up library.
+            var n = uiBench.Contains('=') && int.TryParse(uiBench[(uiBench.IndexOf('=') + 1)..], out var m) ? m : 8000;
+            AddChild(new UiBench(args[Array.IndexOf(args, uiBench) + 1], n));
+        }
         else if (args.FirstOrDefault(a => a.StartsWith("--bench", StringComparison.Ordinal)) is { } bench)
         {
             AddChild(new Bench(bench.Contains('=') ? bench[(bench.IndexOf('=') + 1)..] : null));
