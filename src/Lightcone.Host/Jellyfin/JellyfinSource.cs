@@ -67,12 +67,32 @@ public sealed class JellyfinSource : IMediaSource
 
     // ---- server state ----
 
+    // Durations by id for the items as they are now (was a scan of the whole library per call,
+    // and this runs for every item when Home works out what's in progress).
+    private Dictionary<string, double?>? _durations;
+    private IReadOnlyList<MediaItem>? _durationsOf;
+
+    private double? DurationOf(string itemId)
+    {
+        if (!ReferenceEquals(_durationsOf, _items) || _durations == null)
+        {
+            var map = new Dictionary<string, double?>(StringComparer.Ordinal);
+            foreach (var i in _items)
+            {
+                map.TryAdd(i.Id, i.Duration);
+            }
+            _durations = map;
+            _durationsOf = _items;
+        }
+        return _durations.GetValueOrDefault(itemId);
+    }
+
     public Progress? ServerProgress(string itemId)
     {
         lock (_gate)
         {
             return _state.TryGetValue(itemId, out var s) && s.Offset is > 0 && !s.Watched
-                ? new Progress(s.Offset.Value, _items.FirstOrDefault(i => i.Id == itemId)?.Duration, s.LastViewed ?? DateTime.MinValue)
+                ? new Progress(s.Offset.Value, DurationOf(itemId), s.LastViewed ?? DateTime.MinValue)
                 : null;
         }
     }

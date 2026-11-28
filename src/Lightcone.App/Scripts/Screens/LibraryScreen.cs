@@ -82,7 +82,12 @@ public partial class LibraryScreen : Screen
         _grid = null;
         _table = null;
         _count = null;
+        var queried = System.Diagnostics.Stopwatch.StartNew();
         var items = Query();
+        if (queried.ElapsedMilliseconds > 20)
+        {
+            AppLog.Info($"{_title}: {items.Count} titles listed in {queried.ElapsedMilliseconds} ms");
+        }
         var filterLabel = Filter == WatchFilter.All ? null : ViewOptionsPage.Filters.First(f => f.Key == Filter).Label;
         var col = Column(Desktop ? 12 : 16);
         AddChild(col);
