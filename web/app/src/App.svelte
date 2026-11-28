@@ -16,6 +16,7 @@
   import Settings from './pages/Settings.svelte';
   import Tickets from './pages/Tickets.svelte';
   import Stats from './pages/Stats.svelte';
+  import Remote from './pages/Remote.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import MiniPlayer from './components/MiniPlayer.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
@@ -31,7 +32,7 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'stats' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'stats' || r.name === 'remote' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -105,6 +106,8 @@
           <Tickets />
         {:else if r.name === 'stats'}
           <Stats />
+        {:else if r.name === 'remote'}
+          <Remote />
         {:else if r.name === 'settings'}
           <Settings pane={r.params.pane} />
         {:else}

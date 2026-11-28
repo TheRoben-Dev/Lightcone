@@ -111,6 +111,9 @@ export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', pat
 export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body);
 export const del = <T>(path: string) => call<T>('DELETE', path);
 
+export type RemoteLink = { id: string; name: string; address: string };
+export type RemoteState = { screen: string; title?: string | null; subtitle?: string | null; position: number; duration: number; playing: boolean; paused: boolean };
+
 export const api = {
   hello: () => get<Hello>('/api/hello'),
   pair: (code: string, name: string) => post<{ device: string }>('/api/pair', { code, name }),
@@ -131,6 +134,12 @@ export const api = {
   castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
   cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),
   castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
+  remotes: () => get<RemoteLink[]>('/api/remotes'),
+  addRemote: (address: string, pin: string, name?: string) => post<RemoteLink>('/api/remotes', { address, pin, name }),
+  removeRemote: (id: string) => del(`/api/remotes?id=${encodeURIComponent(id)}`),
+  remoteState: (id: string) => get<RemoteState>(`/api/remotes/${encodeURIComponent(id)}/state`),
+  remoteCmd: (id: string, c: string) => post<void>(`/api/remotes/${encodeURIComponent(id)}/cmd`, { c }),
+  remoteText: (id: string, t: string) => post<void>(`/api/remotes/${encodeURIComponent(id)}/cmd`, { t }),
   preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),

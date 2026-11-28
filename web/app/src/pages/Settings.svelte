@@ -404,6 +404,9 @@
             {#if newCode}<div class="bigcode">{newCode}</div><p class="dim small">Valid for 15 minutes.</p>{/if}
             <button class="btn primary" onclick={makeCode}>New pairing code</button>
           </div>
+          <div class="group panel">
+            <button class="linkrow" onclick={() => app.navigate('/remote')}><span style="display: flex; align-items: center; gap: 10px"><Icon name="remote" size={18} />Phone remote for desktop Lightcone</span><Icon name="forward" size={16} /></button>
+          </div>
         {:else if active === 'updates'}
           <div class="group panel padded">
             {#if upd}

@@ -41,6 +41,7 @@ var images = new Images(opts.CacheDir, http);
 var map = new Mapper(host, images);
 var streams = new Streams(host, opts, http);
 var extras = new Extras();
+var remotes = new Remotes(Path.Combine(opts.DataDir, "remotes.json"), http);
 streams.Fallback = extras.Find;
 var updater = new WebUpdater(http, opts, () => webSettings);
 var cinema = new Cinema(host);
@@ -293,6 +294,40 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 });
 
 // ---------------- cinema ----------------
+
+// Phone remote for desktop Lightcone, through this server (Remotes).
+app.MapGet("/api/remotes", () => Results.Ok(remotes.All.Select(l => new { id = l.Id, name = l.Name, address = l.Address })));
+app.MapPost("/api/remotes", async (RemoteAddBody b, CancellationToken ct) =>
+{
+    var (link, error) = await remotes.AddAsync(b.Address ?? "", b.Pin ?? "", b.Name, ct);
+    return link == null ? Results.Json(new { error }, statusCode: 400) : Results.Ok(new { id = link.Id, name = link.Name, address = link.Address });
+});
+app.MapDelete("/api/remotes", (string id) =>
+{
+    remotes.Remove(id);
+    return Results.Ok();
+});
+app.MapGet("/api/remotes/{id}/state", async (string id, CancellationToken ct) =>
+{
+    if (remotes.Find(id) is not { } link)
+    {
+        return Results.NotFound();
+    }
+    var (state, error) = await remotes.StateAsync(link, ct);
+    return state is { } st ? Results.Ok(st) : Results.Json(new { error }, statusCode: 502);
+});
+app.MapPost("/api/remotes/{id}/cmd", async (string id, RemoteCmdBody b, CancellationToken ct) =>
+{
+    if (remotes.Find(id) is not { } link || (b.C == null && string.IsNullOrEmpty(b.T)))
+    {
+        return Results.NotFound();
+    }
+    if (b.C != null && !Lightcone.Host.Remote.RemoteServer.Commands.Contains(b.C))
+    {
+        return Results.BadRequest();
+    }
+    return await remotes.SendAsync(link, b.C, b.T, ct) ? Results.Ok() : Results.Json(new { error = $"{link.Name} didn't answer." }, statusCode: 502);
+});
 
 // Casting (desktop CastPage): hand a film to a Plex app or Jellyfin session on the same server.
 var castTargets = new ConcurrentDictionary<string, CastTarget>();
@@ -952,6 +987,8 @@ internal sealed class PinState
 internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
+internal sealed record RemoteAddBody(string? Address, string? Pin, string? Name);
+internal sealed record RemoteCmdBody(string? C, string? T);
 internal sealed record CastBody(string Id, string Target, double Position);
 internal sealed record CastControlBody(string Target, string Command);
 internal sealed record SubFetchBody(string Session, string Result);
