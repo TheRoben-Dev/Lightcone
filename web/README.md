@@ -39,7 +39,7 @@ Portainer, paste `docker-compose.yml` into a new stack. Update with "Pull and re
   switches the `current` link and keeps the last three versions, so
   `lightcone-web update --version <older>` goes back instantly.
 - Channel: `stable` or `test` (Settings > Updates, or `--channel test`).
-- Releases are tagged `web-v<version>`; the desktop app's updater only looks at `v<version>` tags.
+- To ship a build, bump `web/VERSION` on the branch; CI publishes `web-v<version>` (the desktop app's updater only looks at `v<version>` tags).
 
 ## Away from home
 
