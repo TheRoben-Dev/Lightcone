@@ -1109,9 +1109,12 @@ public partial class Main : Control
             }
         }
         _stack.Clear();
+        var built = System.Diagnostics.Stopwatch.StartNew();
         var screen = NewTab(index);
         _stack.Add(screen);
         _content.AddChild(screen);
+        // (The page builds as it enters the tree: this is what the switch cost on this machine.)
+        AppLog.Info($"tab {TabNames[index]} built in {built.ElapsedMilliseconds} ms");
         if (dir != 0 && !UiLayout.Desktop)
         {
             Anim.Enter(screen, dir);
