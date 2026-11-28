@@ -45,6 +45,7 @@
 <PageHeader title="Home">
   {#snippet actions()}
     <button class="btn ghost" onclick={surprise} aria-label="Surprise me"><Icon name="shuffle" size={20} />{#if app.size !== 'compact'}<span>Surprise me</span>{/if}</button>
+    <button class="btn ghost" onclick={() => { sound.play('confirm'); app.navigate('/stats'); }} aria-label="Your stats"><Icon name="chart" size={20} />{#if app.size === 'regular'}<span>Your stats</span>{/if}</button>
   {/snippet}
 </PageHeader>
 

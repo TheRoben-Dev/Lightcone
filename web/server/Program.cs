@@ -245,7 +245,6 @@ app.MapGet("/api/search", (string q) => Results.Ok(map.Items(host.Library.Search
 app.MapGet("/api/watchlist", () => Results.Ok(new { items = map.Items(host.Library.Watchlist()), offServer = map.Items(host.Library.NotInLibrary()) }));
 app.MapGet("/api/collections", (string? kind) =>
     Results.Ok(map.Items(host.Library.Collections(Enum.TryParse<MediaKind>(kind, true, out var k) ? k : null))));
-app.MapGet("/api/stats", () => Results.Ok(WatchStats.Compute(host.Library)));
 
 app.MapPost("/api/watched", (IdFlagBody b) =>
 {
@@ -293,6 +292,31 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 });
 
 // ---------------- cinema ----------------
+
+// Your stats (desktop StatsPage).
+app.MapGet("/api/stats", () =>
+{
+    var st = WatchStats.Compute(host.Library);
+    return Results.Ok(new
+    {
+        empty = st.Empty,
+        moviesWatched = st.MoviesWatched,
+        episodesWatched = st.EpisodesWatched,
+        showsFinished = st.ShowsFinished,
+        showsStarted = st.ShowsStarted,
+        hoursWatched = st.HoursWatched,
+        hoursThisWeek = st.HoursThisWeek,
+        hoursThisMonth = st.HoursThisMonth,
+        hoursInLightcone = st.HoursInLightcone,
+        streak = st.Streak,
+        longestStreak = st.LongestStreak,
+        busiestDay = st.BusiestDay is { } d ? (int?)d : null,
+        lastTwoWeeks = st.LastTwoWeeks.Select(x => new { day = x.Day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), minutes = x.Minutes }),
+        topShows = st.TopShows.Select(l => new { title = l.Title, hours = l.Hours, count = l.Count, itemId = l.ItemId }),
+        topGenres = st.TopGenres.Select(l => new { title = l.Title, hours = l.Hours, count = l.Count }),
+        recent = st.Recent.Select(r => new { item = map.Item(r.Item), at = r.At }),
+    });
+});
 
 // The pre-show (desktop PreShow): trailers of unwatched films from the library, same genre first.
 app.MapGet("/api/preshow", async (string id, CancellationToken ct) =>
