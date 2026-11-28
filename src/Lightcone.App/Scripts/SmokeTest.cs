@@ -476,7 +476,11 @@ public partial class SmokeTest : Node
             Main.Instance.Push(new ReviewPage(film, ticket, true));
         }, wait: 2.0, expect: "★");
         Step("v12-review-five", () => Tap(JoyButton.DpadRight, 4), wait: 1.0, expect: "★");
-        Step("v12-review-rated", () => Tap(JoyButton.A), wait: 1.0, tab: "Home");
+        // A rates it, and the usher tears the ticket (3D) before the page closes.
+        Step("v12-review-stamp", () => Tap(JoyButton.A), wait: 0.4);
+        Step("v12-review-tear", () => { }, wait: 0.45);
+        Step("v12-review-fall", () => { }, wait: 0.35);
+        Step("v12-review-rated", () => { }, wait: 1.2, tab: "Home");
         Step("v12-ticket-box", () =>
         {
             var lib = H().Library;

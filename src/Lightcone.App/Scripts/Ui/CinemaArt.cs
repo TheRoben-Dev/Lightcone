@@ -99,7 +99,10 @@ public partial class TicketStub : Control
     public Ticket Ticket { get; private set; }
     private readonly PosterArt _poster;
     private readonly bool _small;
+
+    public bool Small => _small;
     private float _printed = 1;
+    private float _stamp;      // 0..1: the "ADMITTED" stamp landing
 
     public static Vector2 SizeFor(bool small) => small ? new Vector2(520, 200) : new Vector2(760, 290);
 
@@ -146,7 +149,6 @@ public partial class TicketStub : Control
             _printed = v;
             ClipContents = v < 1;
             QueueRedraw();
-            _poster.Position = new Vector2(14, 14 + (1 - v) * Size.Y);
         }), 0f, 1f, seconds).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
     }
 
@@ -154,18 +156,19 @@ public partial class TicketStub : Control
     {
         var off = (1 - _printed) * Size.Y;
         var rect = new Rect2(0, off, Size.X, Size.Y);
-        var paper = UiTheme.Spec.Light ? UiTheme.Panel.Lightened(0.15f) : new Color(0.96f, 0.92f, 0.84f);
+        var paper = PaperColor;
         var ink = new Color(0.16f, 0.12f, 0.1f);
         var accent = UiTheme.Accent;
-        var box = new StyleBoxFlat { BgColor = paper, AntiAliasing = true };
-        box.SetCornerRadiusAll(10);
-        DrawStyleBox(box, rect);
-        // Notches on both sides of the tear line, and the perforation.
+        // The paper in two halves, with real notches cut out at both ends of the tear line
+        // (see-through to whatever is behind the stub), and the perforation.
         var tear = Size.Y * 2 / 3f + 28;
-        DrawCircle(new Vector2(tear, off), 11, Colors.Black with { A = 0.0f });
-        var hole = UiTheme.Bg;
-        DrawCircle(new Vector2(tear, off), 10, hole);
-        DrawCircle(new Vector2(tear, off + Size.Y), 10, hole);
+        var keep = Piece(rect, tear, 10, 10, left: false);
+        DrawColoredPolygon(keep, paper);
+        DrawPolyline([.. keep, keep[0]], paper, 1, true);  // smooths the edge
+        var stub = Piece(rect, tear, 10, 10, left: true);
+        DrawColoredPolygon(stub, paper);
+        DrawPolyline([.. stub, stub[0]], paper, 1, true);
+        _poster.Position = new Vector2(14, 14 + off);
         for (var py = 16f; py < Size.Y - 12; py += 12)
         {
             DrawLine(new Vector2(tear, off + py), new Vector2(tear, off + py + 6), ink with { A = 0.35f }, 2);
@@ -195,6 +198,71 @@ public partial class TicketStub : Control
         var no = $"No. {Ticket.Number:000000}";
         var nw = font.GetStringSize(no, HorizontalAlignment.Left, -1, S(14)).X;
         DrawString(font, new Vector2(Size.X - 18 - nw, off + Size.Y - S(18)), no, HorizontalAlignment.Left, -1, S(14), ink with { A = 0.55f });
+        if (_stamp > 0)
+        {
+            // "ADMITTED", stamped in the accent ink: lands big and settles.
+            const string word = "ADMITTED";
+            var size = S(30);
+            var tw = font.GetStringSize(word, HorizontalAlignment.Left, -1, size).X;
+            var scale = 1 + (1 - _stamp) * 0.8f;
+            var at = new Vector2(Size.X - S(40) - tw / 2, off + Size.Y * 0.62f);
+            DrawSetTransform(at, -0.14f, new Vector2(scale, scale));
+            var stampInk = accent.Darkened(0.1f) with { A = 0.85f * _stamp };
+            var frame = new StyleBoxFlat { BgColor = Colors.Transparent, BorderColor = stampInk, AntiAliasing = true };
+            frame.SetBorderWidthAll(3);
+            frame.SetCornerRadiusAll(6);
+            DrawStyleBox(frame, new Rect2(-tw / 2 - 12, -size * 0.95f, tw + 24, size * 1.35f));
+            DrawString(font, new Vector2(-tw / 2, 0), word, HorizontalAlignment.Left, -1, size, stampInk);
+            DrawSetTransform(Vector2.Zero);
+        }
+    }
+
+    /// <summary>How far the "ADMITTED" stamp has landed (0 none, 1 settled).</summary>
+    public void SetStamp(float v)
+    {
+        _stamp = v;
+        QueueRedraw();
+    }
+
+    /// <summary>Where the tear line is, as a fraction of the width.</summary>
+    public float TearU => (Size.Y * 2 / 3f + 28) / Size.X;
+
+    /// <summary>The paper's colour in the current theme (the back of the ticket).</summary>
+    public static Color PaperColor => UiTheme.Spec.Light ? UiTheme.Panel.Lightened(0.15f) : new Color(0.96f, 0.92f, 0.84f);
+
+    /// <summary>
+    /// One half of the ticket, split at x = <paramref name="tearX"/>: rounded outer corners and a
+    /// quarter-circle bite at each end of the tear line, so the two halves together show the
+    /// notches as real cut-outs.
+    /// </summary>
+    internal static Vector2[] Piece(Rect2 r, float tearX, float radius, float notch, bool left)
+    {
+        var pts = new List<Vector2>();
+        void Arc(Vector2 c, float rad, float from, float to, int steps)
+        {
+            for (var i = 0; i <= steps; i++)
+            {
+                var a = Mathf.Lerp(from, to, i / (float)steps);
+                pts.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rad);
+            }
+        }
+        var (l, t, rt, b) = (r.Position.X, r.Position.Y, r.End.X, r.End.Y);
+        var x = l + tearX;
+        if (left)
+        {
+            Arc(new Vector2(l + radius, t + radius), radius, Mathf.Pi, Mathf.Pi * 1.5f, 6);
+            Arc(new Vector2(x, t), notch, Mathf.Pi, Mathf.Pi * 0.5f, 6);
+            Arc(new Vector2(x, b), notch, -Mathf.Pi * 0.5f, -Mathf.Pi, 6);
+            Arc(new Vector2(l + radius, b - radius), radius, Mathf.Pi * 0.5f, Mathf.Pi, 6);
+        }
+        else
+        {
+            Arc(new Vector2(x, t), notch, Mathf.Pi * 0.5f, 0, 6);
+            Arc(new Vector2(rt - radius, t + radius), radius, Mathf.Pi * 1.5f, Mathf.Tau, 6);
+            Arc(new Vector2(rt - radius, b - radius), radius, 0, Mathf.Pi * 0.5f, 6);
+            Arc(new Vector2(x, b), notch, 0, -Mathf.Pi * 0.5f, 6);
+        }
+        return [.. pts];
     }
 
     private static int TitleLines(Font font, string text, float width, int size) =>

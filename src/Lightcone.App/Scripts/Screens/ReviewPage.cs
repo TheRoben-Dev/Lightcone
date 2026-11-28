@@ -20,6 +20,7 @@ public partial class ReviewPage : Screen
     private TicketStub? _stub;
     private Control? _first;
     private int _shown;
+    private bool _rated;
 
     public ReviewPage(MediaItem item, Ticket? ticket, bool rate)
     {
@@ -124,6 +125,10 @@ public partial class ReviewPage : Screen
 
     private void Show(int n)
     {
+        if (_rated)
+        {
+            return;
+        }
         for (var i = 0; i < _stars.Count; i++)
         {
             var on = i < n;
@@ -140,13 +145,30 @@ public partial class ReviewPage : Screen
 
     private void Rate(int stars)
     {
+        if (_rated)
+        {
+            return;
+        }
         _shown = stars;
         AppLog.Info($"review: {_item.Id} {stars}/5");
         Host.Tickets.Rate(_item.Id, stars);
         _ = Host.Library.RateAsync(_item, stars);
         Feedback.Play(Cue.Success);
         App.Toast(stars == 1 ? "Rated 1 star" : $"Rated {stars} stars");
-        App.Pop();
+        if (_stub == null)
+        {
+            App.Pop();
+            return;
+        }
+        // The usher tears the ticket, then the page closes.
+        _rated = true;  // the stars stay lit while the ticket tears; further presses are ignored
+        TicketTear.Play(_stub, () =>
+        {
+            if (IsInsideTree() && App.TopOrNull == this)
+            {
+                App.Pop();
+            }
+        });
     }
 
     public override void FocusDefault() => _first?.GrabFocus();
