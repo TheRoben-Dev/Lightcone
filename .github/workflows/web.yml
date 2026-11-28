@@ -60,7 +60,7 @@ jobs:
           ls -la *.tar.gz*
       - name: Smoke test
         run: |
-          sudo apt-get install -y -qq ffmpeg >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
           export LIGHTCONE_DATA="$RUNNER_TEMP/data"
           out/x64/lightcone-web/lightcone-web & pid=$!
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:8650/api/hello && break; sleep 1; done
