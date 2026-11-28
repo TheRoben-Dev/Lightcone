@@ -58,6 +58,23 @@ public partial class SmokeTest : Node
             Tap(JoyButton.DpadLeft);
             Tap(JoyButton.DpadRight);
         }, expect: "Afterglow", tab: "Home");
+        // Another app (or Steam's overlay) has focus: controller presses must do nothing, and a
+        // stick held as focus goes stops repeating. Focus coming back makes the pad work again.
+        Step("home-unfocused", () =>
+        {
+            Input.ParseInputEvent(new InputEventJoypadMotion { Device = 0, Axis = JoyAxis.LeftX, AxisValue = 1f });
+            Input.FlushBufferedEvents();
+            Main.Instance.Notification((int)NotificationApplicationFocusOut);
+            Tap(JoyButton.DpadLeft);
+            Tap(JoyButton.RightShoulder);
+            Tap(JoyButton.A);
+        }, wait: 1.0, expect: "Afterglow", tab: "Home");
+        Step("home-refocused", () =>
+        {
+            Main.Instance.Notification((int)NotificationApplicationFocusIn);
+            Tap(JoyButton.DpadLeft);
+            Tap(JoyButton.DpadRight);
+        }, expect: "Afterglow", tab: "Home");
         // Back up to the hero: the page scrolls all the way to the top again.
         Step("home-down-more", () => Tap(JoyButton.DpadDown, 2), wait: 0.8, tab: "Home");
         Step("home-up-top", () => Tap(JoyButton.DpadUp, 3), wait: 0.9, expect: "Play", tab: "Home");

@@ -444,9 +444,20 @@ public static class Pad
         return null;
     }
 
-    /// <summary>Forget held directions (on focus loss / game start) so nothing keeps repeating.</summary>
+    /// <summary>
+    /// Let go of everything (on focus loss / game start): held buttons are released, so no action
+    /// stays pressed, and held directions and triggers stop repeating.
+    /// </summary>
     public static void ReleaseAll()
     {
+        foreach (var (button, down) in _buttonDown)
+        {
+            if (down.Count > 0 && ActionFor(button, LastFamily) is { } action && !Directions.Contains(action))
+            {
+                Emit(action, false);
+            }
+        }
+        _lastPress.Clear();
         _dpadHeld.Clear();
         _buttonDown.Clear();
         _sticks.Clear();

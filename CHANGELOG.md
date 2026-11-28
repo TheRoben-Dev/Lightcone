@@ -3,6 +3,11 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.11.3
+
+- Lightcone only listens to your controller while it's the app in front. In Game Mode, switching to another running app or opening the Steam menu or Quick Access menu used to leave Lightcone reacting to every press along with it; it now ignores the controller until you come back. The same goes for desktop mode on Linux, Windows and macOS whenever another window has focus.
+- Nothing stays held when you switch away: a direction, trigger or button you were holding is let go, so nothing keeps scrolling or seeking in the background.
+
 ## 0.11.2
 
 - Menu sounds no longer blare after a movie: they were mixed about 15 dB louder than a film's dialogue, so turning the TV up for a movie made the menus painfully loud. They now sit well under the dialogue at every setting (Full included), the default is Medium, and they drop another 12 dB while a video or music is playing.
