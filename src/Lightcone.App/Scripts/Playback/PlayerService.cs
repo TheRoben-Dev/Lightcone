@@ -522,6 +522,68 @@ public partial class PlayerService : Node
     public event Action<MediaItem, double, double?, bool>? Ended;
 
     private string? _endedFor;
+    private (string Id, DateTime At)? _reconnected;
+
+    /// <summary>
+    /// The stream stopped well before the film's end: the server or network dropped it (the
+    /// computer slept, the screen went off, Wi-Fi blinked, a Plex session timed out). That is not
+    /// the end of the movie, so it's never marked watched or reviewed. The first time, the same
+    /// spot is opened again; if it drops again within a minute, playback stops with the place
+    /// saved and says so.
+    /// </summary>
+    private bool EndedEarly(MediaItem item)
+    {
+        var full = item.Duration ?? Duration;
+        if (full is not { } d || d < 120 || item.PlayUrl?.StartsWith("av://", StringComparison.Ordinal) == true)
+        {
+            return false;  // unknown length, a clip, or a generated sample: trust the end
+        }
+        var at = _mpv?.Position ?? Position;
+        if (at >= d - Math.Max(90, d * 0.05))
+        {
+            return false;  // the end, or the credits
+        }
+        _ending = true;  // until the reload below starts (Play clears it)
+        // What gets saved on the way out (the reload or the stop) is the place in the whole film,
+        // not the end of the broken stream, whose own length may be all that arrived.
+        Position = at;
+        Duration = d;
+        var again = _reconnected is { } r && r.Id == item.Id && DateTime.UtcNow - r.At < TimeSpan.FromMinutes(1);
+        AppLog.Warn($"stream of {item.Id} ended early at {at:0}s of {d:0}s{(again ? ", again: stopping" : ", opening it again")}");
+        if (again || item.SourceId == ExtraSource)
+        {
+            _reconnected = null;
+            Callable.From(() =>
+            {
+                if (Current?.Id != item.Id)
+                {
+                    return;
+                }
+                Position = at;
+                Stop();  // saves the place; not finished
+                if (item.SourceId != ExtraSource)
+                {
+                    Main.Instance.Error($"Lost the stream from the server at {MediaItem.FormatDuration(at, true)}. Your place is saved: Resume carries on from there.");
+                }
+            }).CallDeferred();
+            return true;
+        }
+        _reconnected = (item.Id, DateTime.UtcNow);
+        var paused = _mpv?.Paused ?? false;
+        Callable.From(() =>
+        {
+            if (Current?.Id == item.Id)
+            {
+                Play(item, startAt: at);
+                if (paused)
+                {
+                    Pause(true);
+                }
+                Main.Instance.Toast("The stream dropped: picking up where it stopped");
+            }
+        }).CallDeferred();
+        return true;
+    }
 
     private void NoteEnded(MediaItem item, double position, double? duration, bool finished)
     {
@@ -1011,6 +1073,10 @@ public partial class PlayerService : Node
                     Changed?.Invoke();
                     break;
                 case MpvEventId.EndFile when e.EndReason == 0 && Current is { } done && !_ending:
+                    if (EndedEarly(done))
+                    {
+                        break;
+                    }
                     _ending = true;
                     FlushHistory(finished: true);
                     if (done.SourceId != ExtraSource)
@@ -1026,7 +1092,7 @@ public partial class PlayerService : Node
         if (Current != null)
         {
             Position = _mpv.Position ?? Position;
-            if (_mpv.GetString("eof-reached") == "yes" && !_ending && Current is { } item)
+            if (_mpv.GetString("eof-reached") == "yes" && !_ending && Current is { } item && !EndedEarly(item))
             {
                 // keep-open=yes: the end shows as eof-reached, not end-file.
                 _ending = true;

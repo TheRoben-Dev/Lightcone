@@ -75,6 +75,9 @@ public partial class Main : Control
     /// <summary>Seconds since the last button, key, click or stick move.</summary>
     public double IdleSeconds => _idle;
 
+    /// <summary>Ambient mode (the screensaver) is up.</summary>
+    public bool AmbientShowing => _ambient.Showing;
+
     /// <summary>The page on top, or null before the first one.</summary>
     public Screen? TopOrNull => _stack.Count > 0 ? _stack[^1] : null;
 
@@ -897,7 +900,7 @@ public partial class Main : Control
     /// <summary>Starts ambient mode now (also after Settings' idle minutes on the menus).</summary>
     public void ShowAmbient()
     {
-        if (!_ambient.Showing && Host != null)
+        if (!_ambient.Showing && Host != null && _player.Current == null)
         {
             _ambient.Begin(Host.Library.All);
         }
@@ -905,9 +908,21 @@ public partial class Main : Control
 
     private void CheckIdle(double delta)
     {
+        // Watching isn't idling: the clock only runs on the menus. Without this a two-hour film
+        // with no button pressed left it far past the limit, so the screensaver came up the moment
+        // the film stopped (over the Review card), or while the pre-show was getting ready.
+        if (_player.Current != null || Lightcone.App.Playback.PreShow.Active || _stack.Any(x => x is PlayerScreen))
+        {
+            _idle = 0;
+            if (_ambient.Showing)
+            {
+                _ambient.End();  // something started playing (phone remote, Up next): never over a film
+            }
+            return;
+        }
         _idle += delta;
         var minutes = Host?.Settings.AmbientMinutes ?? 0;
-        if (minutes <= 0 || _ambient.Showing || _idle < minutes * 60 || _player.Current != null || _stack.Count == 0 || _stack[^1] is PlayerScreen or TextEntryPage)
+        if (minutes <= 0 || _ambient.Showing || _idle < minutes * 60 || _stack.Count == 0 || _stack[^1] is TextEntryPage)
         {
             return;
         }
