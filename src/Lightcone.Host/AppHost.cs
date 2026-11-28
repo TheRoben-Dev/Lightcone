@@ -155,6 +155,59 @@ public sealed record AppSettings
 
     /// <summary>Last app version whose "What's new" was shown; null on a fresh install.</summary>
     public string? LastSeenVersion { get; init; }
+
+    // ---- Cinema (0.12) ----
+
+    /// <summary>Trailers of unwatched films before a movie starts from the beginning (0 = no pre-show).</summary>
+    public int PreShowTrailers { get; init; }
+
+    /// <summary>A "Feature presentation" card between the pre-show and the film.</summary>
+    public bool FeatureCard { get; init; } = true;
+
+    /// <summary>The film fades in from black and menu sounds glide down as a movie starts.</summary>
+    public bool LightsDown { get; init; } = true;
+
+    /// <summary>How long Lights down takes (screen, sounds and room lights), seconds.</summary>
+    public int LightsDownSeconds { get; init; } = 4;
+
+    /// <summary>Linked room lights dim with Lights down (systems are linked in lights.json).</summary>
+    public bool RoomLights { get; init; } = true;
+
+    /// <summary>How far room lights dim, percent of full (0 = off).</summary>
+    public int RoomDimLevel { get; init; } = 10;
+
+    /// <summary>Room lights also dim for episodes, not only movies.</summary>
+    public bool RoomLightsEpisodes { get; init; }
+
+    /// <summary>Room lights come back up over the end credits.</summary>
+    public bool CreditsLightsUp { get; init; } = true;
+
+    /// <summary>"Stay seated" when the credits markers show a scene after the credits.</summary>
+    public bool PostCreditsHint { get; init; } = true;
+
+    /// <summary>A ticket stub for every finished movie (the Ticket box).</summary>
+    public bool TicketStubs { get; init; } = true;
+
+    /// <summary>Rate a movie 1–5 stars when it ends (synced to Plex / Jellyfin, printed on the stub).</summary>
+    public bool ReviewCard { get; init; } = true;
+
+    /// <summary>Usher's pick on Home: one film that ends before <see cref="UsherEndBy"/>.</summary>
+    public bool UsherPick { get; init; } = true;
+
+    /// <summary>When the evening should be over, "HH:mm" (local time).</summary>
+    public string UsherEndBy { get; init; } = "23:00";
+
+    /// <summary>Festival nights: themed programmes on Home.</summary>
+    public bool Festivals { get; init; } = true;
+
+    /// <summary>A soft projector hum in the menus and on pause (never during playback).</summary>
+    public bool ProjectorHum { get; init; }
+
+    /// <summary>Film grain over video: "off", "subtle" or "film".</summary>
+    public string FilmGrain { get; init; } = "off";
+
+    /// <summary>What fills the bars around scope films: "black", "curtain" or "vignette".</summary>
+    public string ScopeMatte { get; init; } = "black";
 }
 
 /// <summary>
@@ -190,6 +243,14 @@ public sealed class AppHost
     /// <summary>Raised after settings are saved (the app re-applies what changed).</summary>
     public event Action<AppSettings>? SettingsChanged;
 
+    /// <summary>Linked smart-home lights for Lights down.</summary>
+    public Lightcone.Host.Lights.RoomLights Lights { get; }
+
+    /// <summary>Ticket stubs of finished movies, with their star ratings.</summary>
+    public Cinema.TicketBox Tickets { get; }
+
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+
     public AppHost(AppPaths? paths = null, HttpClient? http = null)
     {
         Paths = paths ?? new AppPaths();
@@ -205,12 +266,18 @@ public sealed class AppHost
         {
             Music = Settings.MusicTab,
             AutoCollections = Settings.AutoCollections,
+            Festivals = Settings.Festivals,
         };
         ApplyDemo(Settings.DemoLibrary);
         Plex = new Plex.PlexService(Library, Paths.Config, Paths.Data, http);
         Jellyfin = new Jellyfin.JellyfinService(Library, Paths.Config, Paths.Data, http);
         Downloads = new Downloads(Path.Combine(Paths.Data, "downloads.json"), () => Settings.DownloadFolder ?? Path.Combine(Paths.Data, "downloads"));
         Trivia = new Trivia(Path.Combine(Paths.Data, "trivia-v2.json"));  // v2: stricter sentence picking
+        Lights = new Lightcone.Host.Lights.RoomLights(Path.Combine(Paths.Config, "lights.json"), http ?? SharedHttp);
+        Tickets = new Cinema.TicketBox(Path.Combine(Paths.Data, "tickets.json"));
+        Library.TicketFilms = () => Settings.TicketStubs
+            ? Tickets.All.Select(t => Library.Find(t.ItemId)).OfType<MediaItem>().DistinctBy(i => i.Id)
+            : [];
     }
 
     /// <summary>Adds or removes the sample library.</summary>
@@ -235,6 +302,7 @@ public sealed class AppHost
         SaveJson(Paths.SettingsFile, settings);
         Library.Music = settings.MusicTab;
         Library.AutoCollections = settings.AutoCollections;
+        Library.Festivals = settings.Festivals;
         SettingsChanged?.Invoke(settings);
     }
 

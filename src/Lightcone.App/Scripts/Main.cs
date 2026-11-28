@@ -143,6 +143,7 @@ public partial class Main : Control
         _player = new PlayerService();
         AddChild(_player);
         AddChild(new PhoneRemote());
+        AddChild(new CinemaDirector());
 
         _chrome = new Control { MouseFilter = MouseFilterEnum.Ignore };
         _chrome.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);

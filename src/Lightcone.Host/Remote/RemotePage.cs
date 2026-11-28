@@ -38,6 +38,7 @@ button:active{background:var(--line)!important;transform:scale(.97)}
 .pin input{font-size:32px;letter-spacing:.4em;text-align:center;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text)}
 .pin p{color:var(--dim);margin:0}
 .err{color:#ff7a7a;min-height:1.4em}
+.typ{display:flex;gap:8px}.typ input{flex:1;min-width:0;font-size:16px;padding:12px;border-radius:12px;border:1px solid #444;background:#1b1b1b;color:#eee}
 body.locked .ui{display:none}body.locked .pin{display:flex}
 </style>
 </head>
@@ -68,10 +69,15 @@ body.locked .ui{display:none}body.locked .pin{display:flex}
 <button data-c="tabprev">‹<small>Tab</small></button><button data-c="voldown">−<small>Vol</small></button>
 <button data-c="volup">+<small>Vol</small></button><button data-c="tabnext">›<small>Tab</small></button>
 </div>
+<div class="row ui typ">
+<input id="typ" placeholder="Type or paste into the open text field" autocomplete="off" autocapitalize="off" spellcheck="false">
+<button class="play" onclick="sendText()">Send</button>
+</div>
 </main>
 <script>
 let pin='';try{pin=localStorage.getItem('lc-pin')||''}catch(e){}
 const $=id=>document.getElementById(id);
+async function sendText(){const v=$('typ').value;if(!v)return;try{await api('/api/text?t='+encodeURIComponent(v),{method:'POST'});$('typ').value=''}catch(e){}}
 function savePin(){pin=$('pin').value.trim();try{localStorage.setItem('lc-pin',pin)}catch(e){}poll()}
 function lock(msg){document.body.classList.add('locked');$('err').textContent=msg||''}
 async function api(path,opt){const r=await fetch(path,Object.assign({headers:{'X-Lightcone-Pin':pin}},opt||{}));if(r.status==401){lock(pin?'Wrong PIN.':'');throw 0}if(r.status==429){lock('Too many tries. Wait half a minute.');throw 0}return r.json()}

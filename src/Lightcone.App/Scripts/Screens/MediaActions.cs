@@ -37,8 +37,28 @@ public static class MediaActions
             Main.Instance.Push(new RecapPage(item, previous));
             return;
         }
+        var host = Main.Instance.Host!;
+        if (item.Kind == MediaKind.Movie && item.SourceId != PlayerService.ExtraSource && host.Settings.PreShowTrailers > 0
+            && Lightcone.Host.Cinema.CinemaLogic.FromTheTop(host.Library, item, fromStart))
+        {
+            PreShow.Start(item, fromStart);
+            return;
+        }
+        PreShow.Cancel();
         PlayerService.Instance.Play(item, fromStart);
         Main.Instance.ShowPlayer();
+    }
+
+    /// <summary>A festival night: its films back to back, the first one with the pre-show.</summary>
+    public static void PlayProgramme(MediaItem festival)
+    {
+        var films = Main.Instance.Host!.Library.CollectionItems(festival.Id).Where(f => f.Playable).ToList();
+        if (films.Count == 0)
+        {
+            return;
+        }
+        Play(films[0], fromStart: true);
+        PlayerService.Instance.SetProgramme(festival.Title, films);
     }
 
     /// <summary>Plays a trailer or other extra of <paramref name="owner"/> (no progress or history kept).</summary>

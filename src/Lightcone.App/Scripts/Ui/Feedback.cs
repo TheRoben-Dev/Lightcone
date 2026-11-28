@@ -49,12 +49,8 @@ public partial class Feedback : Node
     /// <summary>The volume_db for a sound at <paramref name="gain"/> right now: level, gain and ducking.</summary>
     private float VolumeDbFor(float gain)
     {
-        var db = LevelDb(Volume) + Mathf.LinearToDb(gain);
-        if (Playback.PlayerService.Instance is { Active: true, Paused: false })
-        {
-            db += DuckDb;
-        }
-        return db;
+        // The duck glides in with Lights down (see CinemaSound), else it's all or nothing.
+        return LevelDb(Volume) + Mathf.LinearToDb(gain) + DuckDb * _duck;
     }
 
     public bool Haptics { get; set; } = true;

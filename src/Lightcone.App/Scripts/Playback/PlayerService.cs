@@ -495,7 +495,42 @@ public partial class PlayerService : Node
             var pool = fresh.Count > 0 && Random.Shared.Next(3) > 0 ? fresh : eps;
             return pool[Random.Shared.Next(pool.Count)];
         }
+        if (done != null && Programme is { } prog && prog.FindIndex(f => f.Id == done.Id) is >= 0 and var at)
+        {
+            return at + 1 < prog.Count ? prog[at + 1] : null;
+        }
         return done == null ? null : Host.Library.NextAfter(done);
+    }
+
+    /// <summary>A festival night's films, played back to back (null = none).</summary>
+    public List<MediaItem>? Programme { get; private set; }
+
+    public string? ProgrammeName { get; private set; }
+
+    /// <summary>Starts a programme: its films play one after another (the first may get the pre-show).</summary>
+    public void SetProgramme(string name, IReadOnlyList<MediaItem> films)
+    {
+        Programme = films.ToList();
+        ProgrammeName = name;
+        AppLog.Info($"programme '{name}': {string.Join(", ", films.Select(f => f.Id))}");
+    }
+
+    /// <summary>
+    /// When something stops: the item, where it got to, its length, and whether it ran to the end
+    /// (Lights down puts the room back, Ticket stubs and the Review card follow). Fires once per stop.
+    /// </summary>
+    public event Action<MediaItem, double, double?, bool>? Ended;
+
+    private string? _endedFor;
+
+    private void NoteEnded(MediaItem item, double position, double? duration, bool finished)
+    {
+        if (_endedFor == item.Id)
+        {
+            return;
+        }
+        _endedFor = item.Id;
+        Ended?.Invoke(item, position, duration, finished);
     }
 
     /// <summary>Episodes in a row that started by themselves (no button pressed since): for "Still watching?".</summary>
@@ -644,6 +679,16 @@ public partial class PlayerService : Node
         {
             _shufflePlayed.Add(item.Id);
         }
+        if (Current is { } before && before.Id != item.Id)
+        {
+            NoteEnded(before, Position, Duration, false);
+        }
+        if (Programme != null && item.SourceId != ExtraSource && Programme.All(f => f.Id != item.Id))
+        {
+            Programme = null;
+            ProgrammeName = null;
+        }
+        _endedFor = null;
         RestoreVolume();
         var start = startAt ?? (fromStart ? 0 : Host.Library.PositionOf(item) ?? 0);
         if (startAt == null && start > 0 && Host.Settings.SmartResume && item.Kind is MediaKind.Movie or MediaKind.Episode)
@@ -689,6 +734,15 @@ public partial class PlayerService : Node
         {
             _mpv.Paused = !_mpv.Paused;
             SaveProgress(_mpv.Paused ? PlaybackState.Paused : PlaybackState.Playing);
+        }
+    }
+
+    /// <summary>Pauses or resumes without a progress report (the pre-show's card).</summary>
+    public void Pause(bool on)
+    {
+        if (_mpv != null && Current != null)
+        {
+            _mpv.Paused = on;
         }
     }
 
@@ -840,7 +894,10 @@ public partial class PlayerService : Node
         SaveProgress(PlaybackState.Stopped);
         FlushHistory();
         AppLog.Info($"stop {Current.Id} at {Position:0}s");
+        NoteEnded(Current, Position, Duration, false);
         Current = null;
+        Programme = null;
+        ProgrammeName = null;
         ShuffleShow = null;
         SleepLeft = null;
         SleepAtEnd = false;
@@ -961,6 +1018,7 @@ public partial class PlayerService : Node
                         Host.Library.Report(done, Duration ?? Position, Duration, PlaybackState.Stopped);
                         NoteDownload(done);
                     }
+                    NoteEnded(done, Duration ?? Position, Duration, true);
                     Finished?.Invoke(done);
                     break;
             }
@@ -978,6 +1036,7 @@ public partial class PlayerService : Node
                     Host.Library.Report(item, Duration ?? Position, Duration, PlaybackState.Stopped);
                     NoteDownload(item);
                 }
+                NoteEnded(item, Duration ?? Position, Duration, true);
                 Finished?.Invoke(item);
             }
             ActiveMarker = Host.Library.MarkersOf(Current).FirstOrDefault(m => Position >= m.Start && Position < m.End - 1);

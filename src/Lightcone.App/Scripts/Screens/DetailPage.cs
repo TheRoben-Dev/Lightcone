@@ -553,6 +553,13 @@ public partial class DetailPage : Screen
             info.AddChild(line);
             info.MoveChild(line, info.GetChildCount() - 2);  // above the buttons
         }
+        if (MediaLibrary.IsFestival(_item.Id) && members.Any(m => m.Playable))
+        {
+            var minutes = members.Sum(m => m.Duration ?? 0) / 60;
+            var ends = DateTime.Now.AddMinutes(minutes + 5 * members.Count);
+            act($"▶  Play the programme ({members.Count} films, ends around {ends:HH:mm})", () => MediaActions.PlayProgramme(_item),
+                $"{_item.Title}: play every film back to back");
+        }
         // The first one not watched yet: a movie plays, a show plays its next episode.
         var next = members.FirstOrDefault(m => m.Playable && lib.PositionOf(m) != null)
             ?? members.FirstOrDefault(m => m.Kind == MediaKind.Movie ? m.Playable && !lib.IsWatched(m) : !lib.Matches(m, WatchFilter.Watched));

@@ -17,6 +17,7 @@ public partial class SettingsScreen : TwoPaneScreen
         ("Playback", "Decoding, languages, subtitles, seeking, sound and resume."),
         ("Library", "Music, collections, spoilers and your stats."),
         ("Home", "Which rows Home shows, and in what order."),
+        ("Cinema", "Pre-show, Lights down and room lights, ticket stubs, film grain."),
         ("Phone remote", "Control Lightcone from a phone's browser on the same network."),
         ("Appearance", "Theme, accent colour, CRT effect and animations."),
         ("Sound & feel", "Media and menu volume, speakers and controller rumble."),
@@ -41,6 +42,9 @@ public partial class SettingsScreen : TwoPaneScreen
                 break;
             case "Home":
                 BuildHome(col, Add);
+                break;
+            case "Cinema":
+                BuildCinema(col, Add);
                 break;
             case "Phone remote":
                 BuildRemote(col, Add);

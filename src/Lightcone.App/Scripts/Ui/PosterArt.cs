@@ -17,6 +17,7 @@ public partial class PosterArt : Control
     private ImageTexture? _tex;
     private float _texAlpha = 1;
     private readonly float _radius;
+    private readonly bool _festival;
     private double? _progress;
 
     /// <summary>Small corner label: "✓" (watched) or a show's unwatched episode count.</summary>
@@ -59,7 +60,8 @@ public partial class PosterArt : Control
         _glyph = spoiler ? "" : item.Id.StartsWith("person:", StringComparison.Ordinal) ? Initials(item.Title) : Glyph(item.Kind);
         _radius = radius;
         _progress = progress;
-        _tex = Load(item.Poster) ?? (item.PosterUrl is { } url ? RemoteImage.Cached(url) : null);
+        _festival = MediaLibrary.IsFestival(item.Id);
+        _tex = _festival ? null : Load(item.Poster) ?? (item.PosterUrl is { } url ? RemoteImage.Cached(url) : null);
         CustomMinimumSize = size;
         Material = RoundedMaterial(Math.Min(radius, UiTheme.Spec.Radius));
         MouseFilter = MouseFilterEnum.Ignore;
@@ -98,6 +100,12 @@ public partial class PosterArt : Control
 
     public override void _Ready()
     {
+        if (_festival)
+        {
+            _title?.GetParent()?.QueueFree();  // the generated poster carries the name
+            _title = null;
+            return;
+        }
         if (_tex == null && _item.PosterUrl is { } url)
         {
             LoadRemote(url);
@@ -234,8 +242,12 @@ public partial class PosterArt : Control
         var rect = new Rect2(Vector2.Zero, Size);
         var r = Math.Min(_radius, UiTheme.Spec.Radius);
         var tint = new Color(1, 1, 1, _texAlpha);
+        if (_festival)
+        {
+            FestivalPoster.Draw(this, Size, _item, r);
+        }
         // The generated card shows until artwork arrives (and under it while it fades in).
-        if (_tex == null || _texAlpha < 1)
+        if ((_tex == null || _texAlpha < 1) && !_festival)
         {
             var baseColor = UiTheme.TileColor(_item.Title);
             var top = baseColor.Lightened(0.18f);

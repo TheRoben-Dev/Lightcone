@@ -144,6 +144,21 @@ public sealed class JellyfinSource : IMediaSource
         }
     }
 
+    /// <summary>Jellyfin has likes, not stars: 4–5 stars like it, 1–2 dislike it, 3 or 0 clear it.</summary>
+    public Task RateAsync(MediaItem item, int stars, CancellationToken ct = default)
+    {
+        var path = $"/Users/{_entry.UserId}/Items/{ServerKey(item.Id)}/Rating";
+        if (stars is 0 or 3)
+        {
+            Fire(HttpMethod.Delete, path, null, "rating cleared");
+        }
+        else
+        {
+            Fire(HttpMethod.Post, path + (stars >= 4 ? "?Likes=true" : "?Likes=false"), null, $"rated {stars}");
+        }
+        return Task.CompletedTask;
+    }
+
     public void OnWatched(MediaItem item, bool watched)
     {
         if (!Mine(item))
@@ -587,7 +602,7 @@ public sealed class JellyfinSource : IMediaSource
         Changed?.Invoke();
     }
 
-    private const string Fields = "Overview,Genres,DateCreated,OfficialRating,CommunityRating,ProviderIds,RecursiveItemCount";
+    private const string Fields = "Overview,Genres,DateCreated,OfficialRating,CommunityRating,ProviderIds,RecursiveItemCount,ProductionLocations";
 
     private async Task<(IReadOnlyList<MediaItem>, Dictionary<string, PlexState>)> FetchAsync(CancellationToken ct)
     {
@@ -704,6 +719,9 @@ public sealed class JellyfinSource : IMediaSource
             ? gs.EnumerateArray().Select(g => g.GetString()).OfType<string>().Take(4).ToList()
             : [];
         var duration = JellyfinClient.Num(m, "RunTimeTicks") is { } rt and > 0 ? rt / Ticks : (double?)null;
+        var countries = m.TryGetProperty("ProductionLocations", out var pl) && pl.ValueKind == JsonValueKind.Array
+            ? pl.EnumerateArray().Select(c => c.GetString()).OfType<string>().Take(3).ToList()
+            : [];
         var added = JellyfinClient.Str(m, "DateCreated") is { } dc && DateTime.TryParse(dc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var a) ? a : DateTime.MinValue;
         int? index = JellyfinClient.Num(m, "IndexNumber") is { } ix ? (int)ix : null;
         int? season = null;
@@ -767,6 +785,7 @@ public sealed class JellyfinSource : IMediaSource
             Year = year,
             Overview = JellyfinClient.Str(m, "Overview") is { Length: > 0 } o ? o : null,
             Genres = genres,
+            Countries = countries,
             Duration = duration,
             Added = added,
             SourceId = Id,

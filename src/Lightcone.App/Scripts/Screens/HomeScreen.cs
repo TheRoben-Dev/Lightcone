@@ -40,6 +40,13 @@ public partial class HomeScreen : Screen
         var featured = lead.Items[0];
         var hero = BuildHero(featured, resume: lead.Id == "continue");
         col.AddChild(hero.Panel);
+        var heroButtons = hero.Buttons;
+        List<Control>? usherButtons = null;
+        if (Host.Settings.UsherPick && BuildUsher() is { } usher)
+        {
+            col.AddChild(usher.Panel);
+            usherButtons = usher.Buttons;
+        }
         var mediaRows = new List<MediaRow>();
         // Back on Home: pick up watchlist changes made in other Plex apps (at most once a minute).
         Host.Plex.SyncWatchlistIfStale(TimeSpan.FromMinutes(1));
@@ -51,6 +58,11 @@ public partial class HomeScreen : Screen
                 // The whole list (with titles your server doesn't have) is a page of its own.
                 var total = lib.Watchlist(notInLibrary: true).Count;
                 r = new MediaRow(row, lib, Desktop, MediaActions.Open, seeAll: () => App.Push(new WatchlistPage()), seeAllDetail: $"{total} {(total == 1 ? "title" : "titles")}");
+            }
+            else if (row.Id == "tickets")
+            {
+                var stubs = Host.Tickets.Count;
+                r = new MediaRow(row, lib, Desktop, MediaActions.Open, seeAll: () => App.Push(new TicketBoxPage()), seeAllDetail: $"{stubs} {(stubs == 1 ? "stub" : "stubs")}");
             }
             else
             {
@@ -66,8 +78,18 @@ public partial class HomeScreen : Screen
             {
                 return;
             }
-            MediaRow.LinkRows(mediaRows, hero.Play);
-            Focus.Row(hero.Buttons, below: mediaRows.FirstOrDefault()?.Tiles.FirstOrDefault());
+            var firstRow = mediaRows.FirstOrDefault()?.Tiles.FirstOrDefault();
+            if (usherButtons is { Count: > 0 })
+            {
+                MediaRow.LinkRows(mediaRows, usherButtons[0]);
+                Focus.Row(heroButtons, below: usherButtons[0]);
+                Focus.Row(usherButtons, above: heroButtons[0], below: firstRow);
+            }
+            else
+            {
+                MediaRow.LinkRows(mediaRows, hero.Play);
+                Focus.Row(heroButtons, below: firstRow);
+            }
         }).CallDeferred();
     }
 
@@ -152,6 +174,88 @@ public partial class HomeScreen : Screen
             list.Add(stats);
         }
         return (panel, play, list);
+    }
+
+    private static readonly List<string> UsherSkips = [];
+    private static Lightcone.Host.Cinema.UsherPick? _usher;
+    private static DateTime _usherAt;
+
+    /// <summary>
+    /// Usher's pick: one film tonight that ends before the time set here (and in Settings >
+    /// Cinema). "Another pick" rolls again; the pick holds for an hour so Home doesn't reshuffle.
+    /// </summary>
+    private (Control Panel, List<Control> Buttons)? BuildUsher()
+    {
+        var s = Host.Settings;
+        var endBy = Lightcone.Host.Cinema.CinemaLogic.ParseEndBy(s.UsherEndBy);
+        if (_usher == null || DateTime.Now - _usherAt > TimeSpan.FromHours(1) || Host.Library.Find(_usher.Film.Id) == null || Host.Library.IsWatched(_usher.Film))
+        {
+            _usher = Lightcone.Host.Cinema.CinemaLogic.Usher(Host.Library, DateTime.Now, endBy, new Random(), UsherSkips);
+            _usherAt = DateTime.Now;
+        }
+        if (_usher is not { } pick)
+        {
+            return null;
+        }
+        var film = pick.Film;
+        var panel = new PanelContainer();
+        var box = UiTheme.Box(UiTheme.Panel with { A = 0.6f }, 1, 16, UiTheme.Accent with { A = 0.45f });
+        box.ContentMarginLeft = box.ContentMarginRight = Desktop ? 16 : 22;
+        box.ContentMarginTop = box.ContentMarginBottom = Desktop ? 12 : 16;
+        panel.AddThemeStyleboxOverride("panel", box);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", Desktop ? 18 : 24);
+        panel.AddChild(row);
+        row.AddChild(new PosterArt(film, Desktop ? new Vector2(80, 120) : new Vector2(100, 150), PosterTile.ProgressOf(Host.Library, film), 10, showTitle: false));
+        var text = Column(Desktop ? 6 : 8);
+        text.Alignment = BoxContainer.AlignmentMode.Center;
+        text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(text);
+        text.AddChild(UiTheme.Label(pick.LateShow ? "USHER'S PICK  ·  THE LATE SHOW" : "USHER'S PICK  ·  WHAT'S ON TONIGHT", UiTheme.SmallSize, UiTheme.AccentText));
+        var title = UiTheme.Label(film.Title + (film.Year is { } y ? $" ({y})" : ""), Desktop ? UiTheme.FontSize + 4 : UiTheme.FontSize + 8, UiTheme.Text);
+        title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        text.AddChild(title);
+        var when = pick.LateShow
+            ? $"Short enough for tonight: {film.DurationText}. Ends around {pick.EndsAt:HH:mm}."
+            : $"Starts now, ends around {pick.EndsAt:HH:mm}: before your {endBy:HH:mm}.";
+        text.AddChild(UiTheme.Label(when + (film.Genres.Count > 0 ? "  ·  " + string.Join(", ", film.Genres.Take(2)) : ""), UiTheme.SmallSize + 1, UiTheme.Dim));
+        var buttons = new HBoxContainer();
+        buttons.AddThemeConstantOverride("separation", 12);
+        text.AddChild(buttons);
+        var h = Desktop ? 40 : 48;
+        var play = new ActionButton("▶  Play", () => MediaActions.Play(film), $"{film.Title}: play") { CustomMinimumSize = new Vector2(0, h) };
+        var details = new ActionButton("Details", () => App.Push(new DetailPage(film)), $"{film.Title}: details") { CustomMinimumSize = new Vector2(0, h) };
+        var another = new ActionButton("Another pick", () =>
+        {
+            UsherSkips.Add(film.Id);
+            _usher = null;
+            Rebuild();
+        }, "Another film that fits the evening") { CustomMinimumSize = new Vector2(0, h) };
+        var times = new List<(string, string)>();
+        for (var m = 20 * 60; m <= 26 * 60; m += 30)
+        {
+            var t = new TimeOnly(m / 60 % 24, m % 60);
+            times.Add((t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), "Ends by " + t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        var current = endBy.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        if (times.All(t => t.Item1 != current))
+        {
+            times.Add((current, "Ends by " + current));
+        }
+        var end = new Stepper("", times, current, "When the evening should be over: the pick has to end before it.") { Wrap = false, CustomMinimumSize = new Vector2(Desktop ? 240 : 280, 0) };
+        end.Changed += v =>
+        {
+            Host.SaveSettings(Host.Settings with { UsherEndBy = v });
+            _usher = null;
+            Callable.From(Rebuild).CallDeferred();
+        };
+        foreach (var b in new Control[] { play, details, another })
+        {
+            b.SetMeta(PosterTile.NoHelp, true);
+            buttons.AddChild(b);
+        }
+        buttons.AddChild(end);
+        return (panel, [play, details, another, end]);
     }
 
     private void BuildEmpty()

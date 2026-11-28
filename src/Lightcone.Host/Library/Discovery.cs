@@ -16,7 +16,9 @@ public sealed partial class MediaLibrary
         ("picks", "Top picks for you"),
         ("recent", "Recently added"),
         ("collections", "Collections"),
+        ("festivals", "Festival nights"),
         ("libraries", "Your libraries (one row per server)"),
+        ("tickets", "Ticket box"),
     ];
 
     /// <summary>Which section of <see cref="HomeSections"/> a Home row belongs to.</summary>

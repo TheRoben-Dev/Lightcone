@@ -473,6 +473,9 @@ public sealed partial class MediaLibrary
     }
 
     /// <summary>Seek bar thumbnails for an item, when its server has them (after <see cref="PrepareAsync"/>).</summary>
+    /// <summary>Saves a 1–5 star rating on the item's server (Plex user rating, Jellyfin like / dislike).</summary>
+    public Task RateAsync(MediaItem item, int stars, CancellationToken ct = default) => SourceOf(item)?.RateAsync(item, stars, ct) ?? Task.CompletedTask;
+
     public SeekPreview? PreviewOf(MediaItem item) => SourceOf(item)?.PreviewOf(item.Id);
 
     public IReadOnlyList<Marker> MarkersOf(MediaItem item) =>
@@ -486,7 +489,7 @@ public sealed partial class MediaLibrary
         {
             return [];
         }
-        var collections = Collections().Where(c => !c.Id.StartsWith(AutoPrefix, StringComparison.Ordinal));
+        var collections = Collections().Where(c => !c.Id.StartsWith(AutoPrefix, StringComparison.Ordinal) && !IsFestival(c.Id));
         return All.Where(i => (i.Kind is not MediaKind.Episode || i.ParentId == null) && Visible(i)).Concat(collections)
             .Select(i => (Item: i, Text: Fold($"{i.Title} {i.Subtitle} {i.ParentTitle} {string.Join(' ', i.Genres)} {i.Year}")))
             .Where(x => words.All(w => x.Text.Contains(w, StringComparison.Ordinal)))
@@ -532,10 +535,15 @@ public sealed partial class MediaLibrary
             rows.Add(new HomeRow("recent", "Recently added", recent));
         }
         // Collections from servers and ones made here (the automatic ones live in Movies / Shows).
-        var collections = Collections().Where(c => !c.Id.StartsWith(AutoPrefix, StringComparison.Ordinal)).Take(perRow).ToList();
+        var collections = Collections().Where(c => !c.Id.StartsWith(AutoPrefix, StringComparison.Ordinal) && !IsFestival(c.Id)).Take(perRow).ToList();
         if (collections.Count > 0)
         {
             rows.Add(new HomeRow("collections", "Collections", collections));
+        }
+        var festivals = _festivals ? FestivalNights() : [];
+        if (festivals.Count > 0)
+        {
+            rows.Add(new HomeRow("festivals", "Festival nights", festivals));
         }
         var kinds = _music ? new[] { MediaKind.Movie, MediaKind.Show, MediaKind.Album } : [MediaKind.Movie, MediaKind.Show];
         foreach (var s in _sources)
@@ -550,8 +558,16 @@ public sealed partial class MediaLibrary
                 }
             }
         }
+        var stubs = TicketFilms?.Invoke().Take(perRow).ToList() ?? [];
+        if (stubs.Count > 0)
+        {
+            rows.Add(new HomeRow("tickets", "Ticket box", stubs));
+        }
         return rows;
     }
+
+    /// <summary>Films with ticket stubs, newest first (set by the host; null = no Ticket box row).</summary>
+    public Func<IEnumerable<MediaItem>>? TicketFilms { get; set; }
 
     // ---- watchlist ----
 
@@ -747,6 +763,14 @@ public sealed partial class MediaLibrary
             serverSets.Add(list.Select(m => m.Id).ToHashSet());
             Add(ServerPrefix + Slug(name), name, list, string.Join(", ", sources), first?.Summary, keepOrder: keepOrder,
                 posterUrl: info.Select(m => m.Meta.PosterUrl).FirstOrDefault(p => p != null));
+        }
+
+        if (_festivals)
+        {
+            foreach (var f in FestivalNights(titles, IsWatched, FestivalSeed(DateTime.Now)))
+            {
+                Add(f.Id, f.Name, f.Films, "Festival nights", f.Overview, keepOrder: true);
+            }
         }
 
         // Automatic: franchises, directors, genres and decades with enough in them to be worth browsing.
