@@ -18,7 +18,9 @@ if (args is ["pair", ..])
 }
 if (args is ["version", ..] or ["--version", ..])
 {
-    Console.WriteLine(typeof(WebOptions).Assembly.GetName().Version?.ToString(3));
+    var info = typeof(WebOptions).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
+    Console.WriteLine((info ?? "0.1.0").Split('+')[0]);
     return 0;
 }
 
@@ -222,6 +224,7 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         children = item.Kind is MediaKind.Collection or MediaKind.Album or MediaKind.Artist
             ? map.Items(item.Kind == MediaKind.Collection ? host.Library.CollectionItems(item.Id) : host.Library.Children(item.Id))
             : null,
+        nextEpisode = item.Kind is MediaKind.Episode && host.Library.NextAfter(item) is { } ne ? map.Item(ne) : null,
         next = item.Kind is MediaKind.Show or MediaKind.Collection or MediaKind.Album && host.Library.NextToPlay(item) is { } n ? map.Item(n) : null,
         people = details?.People.Take(30).Select(map.Person),
         extras = details?.Extras.Take(12).Select(e => map.Extra(e, url => images.Link(url) ?? "")),

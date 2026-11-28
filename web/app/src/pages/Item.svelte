@@ -1,0 +1,433 @@
+<script lang="ts">
+  // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
+  // info; on phones everything stacks.
+  import { api, fmtTime, type ItemPage, type Item } from '../lib/api';
+  import Icon from '../components/Icon.svelte';
+  import Row from '../components/Row.svelte';
+  import Poster from '../components/Poster.svelte';
+  import { app, itemPath } from '../lib/store.svelte';
+  import { play, toggleWatched, toggleWatchlist } from '../lib/actions';
+  import { tileColor } from '../lib/themes';
+  import { longpress } from '../lib/gestures';
+  import { menu } from '../lib/menu.svelte';
+  import { sound } from '../lib/sound';
+
+  let { id }: { id: string } = $props();
+  let page = $state<ItemPage | null>(null);
+  let error = $state('');
+  let season = $state<number | null>(null);
+
+  $effect(() => {
+    void app.dirty;
+    const current = id;
+    api.item(current).then((p) => {
+      if (current !== id) return;
+      page = p;
+      error = '';
+      if (p.seasons?.length && (season === null || !p.seasons.some((s) => s.key === season))) {
+        // Open on the season of the next episode to watch.
+        const next = p.next;
+        season = p.seasons.find((s) => s.episodes.some((e) => e.id === next?.id))?.key ?? p.seasons[0].key;
+      }
+    }).catch((e) => (error = e.message));
+  });
+
+  const item = $derived(page?.item);
+  const title = $derived(item?.title ?? '');
+  const spoilers = $derived(!!app.settings?.hideSpoilers);
+  const current = $derived(page?.seasons?.find((s) => s.key === season) ?? null);
+  const target = $derived<Item | null>(item ? (item.playable ? item : page?.next ?? null) : null);
+  const resumable = $derived(!!target?.position && !target.watched);
+  const left = $derived(target?.position && target.duration ? target.duration - target.position : 0);
+  const meta = $derived(
+    item
+      ? [
+          item.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'}` : null,
+          item.year,
+          item.contentRating,
+          item.durationText,
+          item.rating ? `★ ${item.rating.toFixed(1)}` : null,
+          item.kind === 'show' && page?.seasons ? `${page.seasons.length} season${page.seasons.length === 1 ? '' : 's'}` : null,
+        ].filter(Boolean).join(' · ')
+      : '',
+  );
+  const director = $derived(page?.people?.filter((p) => p.job === 'Director').map((p) => p.name).join(', '));
+  const cast = $derived(page?.people?.filter((p) => p.job === 'Actor') ?? []);
+  const trivia = $derived(page?.trivia as { text: string; source: string; url: string } | null | undefined);
+
+  async function watched() {
+    if (!item) return;
+    const u = await toggleWatched(item);
+    if (u && page) page = { ...page, item: u };
+  }
+  async function watchlist() {
+    if (!item) return;
+    const u = await toggleWatchlist(item);
+    if (u && page) page = { ...page, item: u };
+  }
+  function pickSeason(k: number) {
+    sound.play('toggle');
+    season = k;
+  }
+  function episodeTap(e: Item) {
+    play(e);
+  }
+</script>
+
+{#if error}
+  <div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>
+  <p class="dim pad">{error}</p>
+{:else if !item}
+  <div class="loading">
+    <div class="skeleton bk"></div>
+  </div>
+{:else}
+  <article class="page" class:split={app.size === 'regular' && !!page?.seasons?.length} style="--tile: {tileColor(title, app.theme)}">
+    <div class="backdrop" aria-hidden="true">
+      {#if item.poster}<div class="bimg" style="background-image: url({item.poster})"></div>{/if}
+    </div>
+    <div class="top">
+      <button class="btn round glass" onclick={() => { sound.play('back'); app.back(); }} aria-label="Back"><Icon name="back" /></button>
+    </div>
+
+    <section class="info">
+      <div class="head">
+        <div class="poster chamfer">
+          {#if item.poster}<img src={item.poster} alt="" />{:else}<Poster {item} showTitle={false} />{/if}
+        </div>
+        <div class="titles">
+          {#if item.kind === 'episode' && page?.show}
+            <button class="kicker label" onclick={() => app.navigate(itemPath(page!.show!.id))}>{page.show.title} ›</button>
+          {:else if item.kind === 'collection'}
+            <span class="kicker label">Collection</span>
+          {/if}
+          <h1 class="label">{title}</h1>
+          <p class="meta dim">{meta}</p>
+          {#if item.genres?.length}<p class="genres dim">{item.genres.slice(0, 4).join(' · ')}</p>{/if}
+        </div>
+      </div>
+
+      <div class="actions">
+        {#if target && !item.notInLibrary}
+          <button class="btn primary big" onclick={() => play(target!)}>
+            <Icon name="play" size={18} />
+            {#if item.kind === 'show' || item.kind === 'collection'}
+              {resumable ? 'Resume' : 'Play'} {target.kind === 'episode' ? `S${target.season ?? '?'} E${target.index ?? '?'}` : ''}
+            {:else}
+              {resumable ? `Resume · ${fmtTime(left)} left` : 'Play'}
+            {/if}
+          </button>
+          {#if resumable}
+            <button class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
+          {/if}
+        {/if}
+        {#if item.kind === 'movie' || item.kind === 'show'}
+          <button class="btn round" class:on={item.onWatchlist} onclick={watchlist} aria-label={item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}>
+            <Icon name={item.onWatchlist ? 'bookmark-fill' : 'bookmark'} size={20} />
+          </button>
+        {/if}
+        {#if item.kind !== 'collection' && !item.notInLibrary}
+          <button class="btn round" class:on={item.watched} onclick={watched} aria-label={item.watched ? 'Mark unwatched' : 'Mark watched'}>
+            <Icon name="check" size={20} />
+          </button>
+        {/if}
+      </div>
+
+      {#if item.overview && !(spoilers && item.kind === 'episode' && !item.watched)}
+        <p class="overview">{item.overview}</p>
+      {/if}
+      {#if director}<p class="credit"><span class="dim">Directed by</span> {director}</p>{/if}
+
+      {#if trivia}
+        <aside class="trivia panel">
+          <span class="label kicker">Did you know?</span>
+          <p>{trivia.text}</p>
+          <a class="dim src" href={trivia.url} target="_blank" rel="noopener">{trivia.source}</a>
+        </aside>
+      {/if}
+    </section>
+
+    {#if page?.seasons?.length}
+      <section class="episodes">
+        {#if page.seasons.length > 1}
+          <div class="scroll-x seasons">
+            {#each page.seasons as s (s.key)}
+              <button class="chip" class:on={s.key === season} onclick={() => pickSeason(s.key)}>{s.title}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if current}
+          {#key current.key}
+            <ol class="eps">
+              {#each current.episodes as e, i (e.id)}
+                {@const prog = e.position && e.duration ? e.position / e.duration : 0}
+                <li style="animation-delay: {Math.min(i, 10) * 30}ms">
+                  <button class="ep" onclick={() => episodeTap(e)} use:longpress={() => menu.open(e)}>
+                    <div class="thumb chamfer" style="--tile: {tileColor(e.title, app.theme)}">
+                      {#if e.poster && !(spoilers && !e.watched)}<img src={e.poster} alt="" loading="lazy" />{/if}
+                      <span class="playicon"><Icon name="play" size={18} /></span>
+                      {#if prog > 0.01 && !e.watched}<span class="bar"><span style="width: {prog * 100}%"></span></span>{/if}
+                    </div>
+                    <div class="eptext">
+                      <span class="eptitle"><span class="num">{e.index ?? i + 1}</span>{e.title}</span>
+                      <span class="dim epmeta">{e.durationText ?? ''}{#if e.watched} · <span class="tick">✓ Watched</span>{/if}</span>
+                      {#if e.overview && !(spoilers && !e.watched) && app.size !== 'compact'}<span class="epov dim">{e.overview}</span>{/if}
+                    </div>
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          {/key}
+        {/if}
+      </section>
+    {/if}
+
+    <div class="rows">
+      {#if page?.children?.length}
+        <div class="grid">
+          {#each page.children as c, i (c.id)}<Poster item={c} delay={Math.min(i, 16) * 25} />{/each}
+        </div>
+      {/if}
+      {#if cast.length}
+        <section class="cast">
+          <h2 class="label">Cast</h2>
+          <div class="scroll-x people">
+            {#each cast.slice(0, 20) as p (p.key + p.name)}
+              <div class="person">
+                <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
+                  {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}<span>{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
+                </div>
+                <span class="pname">{p.name}</span>
+                <span class="prole dim">{p.role ?? ''}</span>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+      {#if page?.series?.length}<Row title="In the series" items={page.series} />{/if}
+      {#if page?.similar?.length}<Row title="More like this" items={page.similar} />{/if}
+    </div>
+  </article>
+{/if}
+
+<style>
+  .pad { padding: 0 var(--gutter); }
+  .loading { padding: var(--safe-top) var(--gutter); }
+  .bk { height: 50vh; border-radius: var(--radius-lg); margin-top: 60px; }
+  .page {
+    position: relative;
+    padding-bottom: 40px;
+  }
+  .backdrop {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: min(70vh, 640px);
+    overflow: hidden;
+    z-index: -1;
+    background: radial-gradient(100% 80% at 70% 0%, color-mix(in srgb, var(--tile) 70%, transparent), transparent 70%);
+    mask-image: linear-gradient(to bottom, #000 40%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent);
+  }
+  .bimg {
+    position: absolute;
+    inset: -10%;
+    background-size: cover;
+    background-position: center 25%;
+    filter: blur(34px) saturate(1.3) brightness(0.55);
+    animation: fade 0.8s var(--ease);
+  }
+  .top {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: calc(10px + var(--safe-top)) var(--gutter) 0;
+    pointer-events: none;
+  }
+  .top .btn { pointer-events: auto; }
+  .glass {
+    background: color-mix(in srgb, var(--bg) 45%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .info {
+    padding: 8px var(--gutter) 0;
+    max-width: 1100px;
+  }
+  .head {
+    display: flex;
+    gap: 20px;
+    align-items: flex-end;
+    animation: rise 0.55s var(--ease) both;
+  }
+  .poster {
+    flex: none;
+    width: clamp(110px, 22vw, 210px);
+    aspect-ratio: 2/3;
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: 0 26px 50px -18px rgba(0, 0, 0, 0.85);
+    border: var(--hairline) solid var(--line);
+  }
+  .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .titles { min-width: 0; padding-bottom: 4px; }
+  .kicker {
+    display: inline-block;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent-text);
+    margin-bottom: 4px;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(26px, 5vw, 46px);
+    line-height: 1.05;
+    font-weight: 800;
+  }
+  .meta { margin: 8px 0 0; font-size: 14.5px; }
+  .genres { margin: 4px 0 0; font-size: 13.5px; }
+  .actions {
+    display: flex;
+    gap: 10px;
+    margin: 20px 0 6px;
+    flex-wrap: wrap;
+    animation: rise 0.55s 0.08s var(--ease) both;
+  }
+  .btn.big { min-height: 48px; padding: 0 24px; font-size: 16px; }
+  .btn.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .overview {
+    max-width: 70ch;
+    line-height: 1.55;
+    font-size: 15.5px;
+    margin: 14px 0 6px;
+    animation: rise 0.55s 0.14s var(--ease) both;
+  }
+  .credit { font-size: 14.5px; margin: 6px 0; }
+  .trivia {
+    margin: 18px 0 4px;
+    padding: 14px 16px;
+    max-width: 70ch;
+    background: color-mix(in srgb, var(--panel) 75%, transparent);
+  }
+  .trivia p { margin: 6px 0; line-height: 1.5; font-size: 14.5px; }
+  .src { font-size: 12.5px; }
+
+  .episodes {
+    padding: 22px var(--gutter) 0;
+    animation: rise 0.55s 0.12s var(--ease) both;
+  }
+  .seasons {
+    display: flex;
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+  .chip {
+    flex: none;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 14px;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .chip.on { background: var(--accent); color: var(--bright); border-color: transparent; }
+  .eps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .eps li { animation: rise 0.45s var(--ease) both; }
+  .ep {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    width: 100%;
+    padding: 8px;
+    border-radius: var(--radius);
+    text-align: left;
+    transition: background-color 0.15s, transform 0.2s var(--ease);
+  }
+  .ep:active { background: var(--panel); transform: scale(0.985); }
+  .thumb {
+    position: relative;
+    flex: none;
+    width: clamp(128px, 30vw, 200px);
+    aspect-ratio: 16/9;
+    border-radius: calc(var(--radius) * 0.8);
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--tile), color-mix(in srgb, var(--tile) 60%, black));
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .playicon {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    opacity: 0.85;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6));
+  }
+  .bar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.3); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--accent); }
+  .eptext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .eptitle { font-weight: 600; font-size: 15px; line-height: 1.25; }
+  .num { color: var(--dim); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .epmeta { font-size: 13px; }
+  .tick { color: var(--accent-text); }
+  .epov {
+    font-size: 13.5px;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .rows { padding-top: 26px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 18px 12px;
+    padding: 0 var(--gutter) 24px;
+  }
+  .cast { margin-bottom: 26px; }
+  .cast h2 { margin: 0 0 10px; padding: 0 var(--gutter); font-size: 19px; }
+  .people { display: flex; gap: 14px; padding: 0 var(--gutter); }
+  .person { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; }
+  .face {
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--tile);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 6px;
+    box-shadow: 0 8px 18px -10px rgba(0,0,0,0.8);
+  }
+  .face img { width: 100%; height: 100%; object-fit: cover; }
+  .pname { font-size: 13px; font-weight: 600; line-height: 1.2; }
+  .prole { font-size: 12px; line-height: 1.2; }
+
+  /* iPad: info on the left, seasons and episodes on the right. */
+  .page.split {
+    display: grid;
+    grid-template-columns: minmax(340px, 44%) 1fr;
+    grid-template-areas: 'top top' 'info eps' 'rows rows';
+    column-gap: 8px;
+  }
+  .split .top { grid-area: top; }
+  .split .info { grid-area: info; align-self: start; position: sticky; top: calc(64px + var(--safe-top)); }
+  .split .head { flex-direction: column; align-items: flex-start; }
+  .split .episodes { grid-area: eps; padding-top: 8px; }
+  .split .rows { grid-area: rows; }
+</style>

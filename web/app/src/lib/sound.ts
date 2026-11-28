@@ -1,0 +1,123 @@
+// Menu sounds, synthesised exactly as on desktop (Feedback.cs): a palette per theme, no audio files.
+
+export type Cue = 'move' | 'confirm' | 'back' | 'tab' | 'toggle' | 'error' | 'success' | 'launch';
+type Wave = 'sine' | 'square' | 'triangle' | 'saw';
+interface Palette { wave: Wave; detune?: number; echo?: number; pitch?: number; decay?: number }
+interface Note { from: number; to: number; seconds: number; level?: number; delay?: number }
+
+const RATE = 22050;
+
+function paletteFor(theme: string): Palette {
+  switch (theme) {
+    case 'terminal': case 'brick': case 'pocket': return { wave: 'square', pitch: 1, decay: 0.8 };
+    case 'sixteen': return { wave: 'square', detune: 0.004, pitch: 1.12 };
+    case 'nightgrid': return { wave: 'saw', detune: 0.008, pitch: 0.9 };
+    case 'polygon': case 'cdera': return { wave: 'triangle', echo: 0.35, pitch: 0.95, decay: 1.3 };
+    default: return { wave: 'sine', pitch: 1 };
+  }
+}
+
+const notes: Record<Cue, Note[]> = {
+  move: [{ from: 1320, to: 1320, seconds: 0.022, level: 0.6 }],
+  toggle: [{ from: 990, to: 1100, seconds: 0.03, level: 0.7 }],
+  tab: [{ from: 880, to: 880, seconds: 0.03, level: 0.7 }, { from: 1175, to: 1175, seconds: 0.035, level: 0.6, delay: 0.035 }],
+  confirm: [{ from: 660, to: 660, seconds: 0.04 }, { from: 990, to: 990, seconds: 0.06, level: 0.9, delay: 0.045 }],
+  back: [{ from: 740, to: 740, seconds: 0.04 }, { from: 494, to: 494, seconds: 0.06, level: 0.9, delay: 0.045 }],
+  success: [{ from: 784, to: 784, seconds: 0.05 }, { from: 988, to: 988, seconds: 0.05, level: 0.9, delay: 0.06 }, { from: 1319, to: 1319, seconds: 0.09, level: 0.8, delay: 0.12 }],
+  error: [{ from: 220, to: 196, seconds: 0.09 }, { from: 165, to: 147, seconds: 0.12, level: 0.9, delay: 0.1 }],
+  launch: [{ from: 330, to: 990, seconds: 0.22, level: 0.8 }, { from: 1319, to: 1319, seconds: 0.16, level: 0.7, delay: 0.2 }],
+};
+
+const gains: Partial<Record<Cue, number>> = { move: 0.45, toggle: 0.6 };
+
+function osc(w: Wave, phase: number) {
+  const p = phase - Math.floor(phase);
+  switch (w) {
+    case 'square': return p < 0.5 ? 1 : -1;
+    case 'triangle': return 4 * Math.abs(p - 0.5) - 1;
+    case 'saw': return 2 * p - 1;
+    default: return Math.sin(p * Math.PI * 2);
+  }
+}
+
+function render(cue: Cue, pal: Palette): Float32Array {
+  const ns = notes[cue];
+  const decay = pal.decay ?? 1, pitch = pal.pitch ?? 1, detune = pal.detune ?? 0, echo = pal.echo ?? 0;
+  const length = Math.max(...ns.map((n) => (n.delay ?? 0) + n.seconds * decay)) + (echo > 0 ? 0.16 : 0) + 0.01;
+  const buf = new Float32Array(Math.floor(length * RATE));
+  for (const n of ns) {
+    const start = Math.floor((n.delay ?? 0) * RATE);
+    const count = Math.floor(n.seconds * decay * RATE);
+    let ph = 0, ph2 = 0;
+    for (let i = 0; i < count && start + i < buf.length; i++) {
+      const t = i / count;
+      const f = (n.from + (n.to - n.from) * t) * pitch;
+      ph += f / RATE;
+      ph2 += (f * (1 + detune)) / RATE;
+      let s = osc(pal.wave, ph);
+      if (detune > 0) s = (s + osc(pal.wave, ph2)) * 0.5;
+      const attack = Math.min(1, i / (RATE * 0.002));
+      buf[start + i] += s * attack * Math.exp(-4.5 * t) * (n.level ?? 1);
+    }
+  }
+  if (echo > 0) {
+    const d = Math.floor(0.07 * RATE);
+    for (let i = buf.length - 1; i >= d; i--) buf[i] += buf[i - d] * echo;
+  }
+  const level = pal.wave === 'square' ? 0.42 : pal.wave === 'saw' ? 0.55 : 0.6;
+  for (let i = 0; i < buf.length; i++) buf[i] = Math.max(-1, Math.min(1, buf[i] * level));
+  return buf;
+}
+
+class Sound {
+  private ctx: AudioContext | null = null;
+  private buffers = new Map<Cue, AudioBuffer>();
+  private theme = '';
+  private volume = 50;
+  private lastMove = 0;
+  duck = 0;
+
+  configure(theme: string, volume: number) {
+    this.volume = volume;
+    if (theme !== this.theme) {
+      this.theme = theme;
+      this.buffers.clear();
+    }
+  }
+
+  /** iOS only allows audio after a touch: called from the first pointerdown. */
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  play(cue: Cue) {
+    if (this.volume <= 0 || !this.ctx) return;
+    if (cue === 'move') {
+      const now = performance.now();
+      if (now - this.lastMove < 45) return;
+      this.lastMove = now;
+    }
+    let b = this.buffers.get(cue);
+    if (!b) {
+      const data = render(cue, paletteFor(this.theme));
+      b = this.ctx.createBuffer(1, data.length, RATE);
+      b.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+      this.buffers.set(cue, b);
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = b;
+    const g = this.ctx.createGain();
+    // Same levels as desktop: Full is -12 dB, each quarter of the scale 6 dB, ducked while playing.
+    const db = -36 + (24 * Math.min(100, Math.max(0, this.volume))) / 100 + 20 * Math.log10(gains[cue] ?? 0.85) - 12 * this.duck;
+    g.gain.value = Math.pow(10, db / 20);
+    src.connect(g).connect(this.ctx.destination);
+    src.start();
+  }
+}
+
+export const sound = new Sound();
