@@ -25,7 +25,18 @@ public partial class SmokeTest : Node
         // The animated background costs a lot under software rendering (CI); it would skew the
         // hold-to-repeat timing. It is switched on for the theme screenshots further down.
         // The run script starts the app with --demo: the sample library, played through libmpv's lavfi inputs.
-        Step("home", () => SetAnimatedBackground(false), wait: 2.0, tab: "Home");
+        // Usher's pick (0.12) is a row of buttons above the shelves; the controller steps below are
+        // about poster rows, so it's off until the v12 steps turn it on.
+        Step("home", () =>
+        {
+            SetAnimatedBackground(false);
+            Main.Instance.Host!.SaveSettings(Main.Instance.Host!.Settings with { UsherPick = false });
+            if (Main.Instance.TopOrNull is HomeScreen home)
+            {
+                home.Rebuild();
+                Callable.From(home.FocusDefault).CallDeferred();
+            }
+        }, wait: 2.0, tab: "Home");
         // Real joypad and keyboard events (not actions), through Pad's translation layer.
         Step("home-down", () => Tap(JoyButton.DpadDown), tab: "Home");
         Step("home-right", () => Tap(JoyButton.DpadRight), tab: "Home");
@@ -238,7 +249,7 @@ public partial class SmokeTest : Node
             }, wait: 2.5);
             Step("chapters-next", () => Tap(JoyButton.DpadDown), wait: 1.5);
             Step("chapters-options", () => Tap(JoyButton.Start), wait: 1.0);
-            Step("chapters-list", () => Tap(JoyButton.DpadDown, 7), wait: 1.0, expect: "Chapter: ");
+            Step("chapters-list", () => Tap(JoyButton.DpadDown, 8), wait: 1.0, expect: "Chapter: ");  // past Media volume (0.11.2)
             Step("chapters-pick", () =>
             {
                 Tap(JoyButton.DpadDown, 2);
@@ -304,6 +315,7 @@ public partial class SmokeTest : Node
         Step("playback-back", () => Press(Pad.Back), expect: "Playback");
         Step("settings-library-row", () => Press("ui_down"), expect: "Library");
         Step("settings-home", () => Press("ui_down"), expect: "Home");
+        Step("settings-cinema", () => Press("ui_down"), expect: "Cinema");
         Step("settings-remote", () => Press("ui_down"), expect: "Phone remote");
         Step("settings-appearance", () => Press("ui_down"), expect: "Appearance");
         Step("settings-sound", () => Press("ui_down"), expect: "Sound & feel");
@@ -435,8 +447,12 @@ public partial class SmokeTest : Node
         Step("v12-setup", () =>
         {
             Main.Instance.ApplyLayout("auto");
-            H().SaveSettings(H().Settings with { PreShowTrailers = 2, FilmGrain = "subtle", ScopeMatte = "curtain", ProjectorHum = true, UsherEndBy = "23:30" });
+            H().SaveSettings(H().Settings with { PreShowTrailers = 2, FilmGrain = "subtle", ScopeMatte = "curtain", ProjectorHum = true, UsherEndBy = "23:30", UsherPick = true });
             Main.Instance.SwitchTab("Home");
+            if (Main.Instance.TopOrNull is HomeScreen home)
+            {
+                home.Rebuild();
+            }
         }, wait: 1.5, tab: "Home");
         Step("v12-home-usher", () => FindFocusable(GetTree().Root, "Another film that fits")?.GrabFocus(), wait: 1.0, expect: "Another pick", tab: "Home");
         Step("v12-home-festivals", () => FindFocusable(GetTree().Root, "Swedish cinema")?.GrabFocus(), wait: 1.2, tab: "Home");
