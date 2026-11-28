@@ -275,6 +275,7 @@ public sealed class AppHost
         Trivia = new Trivia(Path.Combine(Paths.Data, "trivia-v2.json"));  // v2: stricter sentence picking
         Lights = new Lightcone.Host.Lights.RoomLights(Path.Combine(Paths.Config, "lights.json"), http ?? SharedHttp);
         Tickets = new Cinema.TicketBox(Path.Combine(Paths.Data, "tickets.json"));
+        Tickets.Changed += Library.Touch;  // the Tickets row on Home
         Library.TicketFilms = () => Settings.TicketStubs
             ? Tickets.All.Select(t => Library.Find(t.ItemId)).OfType<MediaItem>().DistinctBy(i => i.Id)
             : [];

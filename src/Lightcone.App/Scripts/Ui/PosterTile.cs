@@ -23,7 +23,7 @@ public partial class PosterTile : Button
     /// </summary>
     public override string _GetTooltip(Vector2 atPosition) => UiLayout.Desktop ? TooltipText : "";
 
-    public MediaItem Item { get; }
+    public MediaItem Item { get; private set; }
 
     public static Vector2 SizeFor(TileShape shape, bool desktop) => (shape, desktop) switch
     {
@@ -45,6 +45,7 @@ public partial class PosterTile : Button
 
     private readonly PosterArt _art;
     private readonly Label _title;
+    private readonly Label _sub;
 
     public PosterTile(MediaItem item, TileShape shape, double? progress, bool desktop, Action<MediaItem> open, float scale = 1)
     {
@@ -52,7 +53,6 @@ public partial class PosterTile : Button
         var size = (SizeFor(shape, desktop) * scale).Round();
         Flat = true;
         FocusMode = FocusModeEnum.All;
-        TooltipText = item.Title + (item.Subtitle != null ? "\n" + item.Subtitle : "");
         SetMeta(NoHelp, true);
         // The shared ring glides from card to card, framing just the artwork (set below).
         foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed", "focus", "disabled" })
@@ -65,6 +65,45 @@ public partial class PosterTile : Button
         AddChild(col);
         // The caption below names the item, so placeholder art shows only its kind.
         _art = new PosterArt(item, size, progress, showTitle: false);
+        col.AddChild(_art);
+        SetMeta(FocusHighlight.FrameChild, _art);
+        _title = UiTheme.Label(item.Title, desktop ? UiTheme.SmallSize + 1 : UiTheme.SmallSize + 3, UiTheme.Text);
+        _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _title.CustomMinimumSize = new Vector2(size.X, 0);
+        _title.MouseFilter = MouseFilterEnum.Ignore;
+        col.AddChild(_title);
+        _sub = UiTheme.Label("", UiTheme.SmallSize - (desktop ? 1 : 0), UiTheme.Dim);
+        _sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _sub.CustomMinimumSize = new Vector2(size.X, 0);
+        _sub.MouseFilter = MouseFilterEnum.Ignore;
+        col.AddChild(_sub);
+        Fill(item, progress);
+        // The button is as tall as art plus caption, whatever the fonts measure on this screen.
+        CustomMinimumSize = size;
+        col.MinimumSizeChanged += () => CustomMinimumSize = new Vector2(size.X, col.GetCombinedMinimumSize().Y);
+        Pressed += () => open(Item);
+        FocusEntered += () => SetFocused(true);
+        FocusExited += () => SetFocused(false);
+        Anim.FocusPop(this, 1.03f, press: false);
+    }
+
+    private bool _selected;
+
+    /// <summary>Height of art plus caption as laid out now (a grid's row height).</summary>
+    public float MeasuredHeight => Math.Max(CustomMinimumSize.Y, GetChild<Control>(0).GetCombinedMinimumSize().Y);
+
+    /// <summary>Shows another item in this tile (a recycled grid cell): art, badges, caption, tooltip.</summary>
+    public void Bind(MediaItem item, double? progress)
+    {
+        Item = item;
+        _art.Bind(item, progress);
+        _title.Text = item.Title;
+        Fill(item, progress);
+    }
+
+    private void Fill(MediaItem item, double? progress)
+    {
+        TooltipText = item.Title + (item.Subtitle != null ? "\n" + item.Subtitle : "");
         if (item.NotInLibrary)
         {
             _art.Badge = "Not on server";
@@ -75,33 +114,13 @@ public partial class PosterTile : Button
             _art.Badge = BadgeFor(lib, item);
             _art.OnWatchlist = item.Kind is MediaKind.Movie or MediaKind.Show && lib.OnWatchlist(item);
         }
-        col.AddChild(_art);
-        SetMeta(FocusHighlight.FrameChild, _art);
-        _title = UiTheme.Label(item.Title, desktop ? UiTheme.SmallSize + 1 : UiTheme.SmallSize + 3, UiTheme.Text);
-        _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _title.CustomMinimumSize = new Vector2(size.X, 0);
-        _title.MouseFilter = MouseFilterEnum.Ignore;
-        col.AddChild(_title);
         var detail = item.Subtitle ?? item.DurationText ?? "";
         if (progress is { } p && item.Duration is { } d)
         {
             detail = $"{MediaItem.FormatDuration(d * (1 - p))} left";
         }
-        var sub = UiTheme.Label(detail, UiTheme.SmallSize - (desktop ? 1 : 0), UiTheme.Dim);
-        sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        sub.CustomMinimumSize = new Vector2(size.X, 0);
-        sub.MouseFilter = MouseFilterEnum.Ignore;
-        col.AddChild(sub);
-        // The button is as tall as art plus caption, whatever the fonts measure on this screen.
-        CustomMinimumSize = size;
-        col.MinimumSizeChanged += () => CustomMinimumSize = new Vector2(size.X, col.GetCombinedMinimumSize().Y);
-        Pressed += () => open(item);
-        FocusEntered += () => SetFocused(true);
-        FocusExited += () => SetFocused(false);
-        Anim.FocusPop(this, 1.03f, press: false);
+        _sub.Text = detail;
     }
-
-    private bool _selected;
 
     /// <summary>Corner badge, for tiles whose badge isn't derived from the library (seasons).</summary>
     public string? Badge

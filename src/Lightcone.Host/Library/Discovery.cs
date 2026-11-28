@@ -33,6 +33,23 @@ public sealed partial class MediaLibrary
     /// </summary>
     public IReadOnlyList<HomeRow> HomeRows(IReadOnlyList<string>? order, IReadOnlyCollection<string>? hidden, int perRow = 20)
     {
+        // Remembered until the library or watched state changes: Home opens without recomputing
+        // recommendations over the whole library each time.
+        var key = $"{string.Join(',', order ?? [])}|{string.Join(',', hidden ?? [])}|{perRow}|{FestivalSeed(DateTime.Now)}";  // festivals change weekly
+        var version = StateVersion;
+        if (_homeCache is { } hit && hit.Version == version && hit.Key == key)
+        {
+            return hit.Rows;
+        }
+        var result = ComputeHomeRows(order, hidden, perRow);
+        _homeCache = (version, key, result);
+        return result;
+    }
+
+    private (long Version, string Key, IReadOnlyList<HomeRow> Rows)? _homeCache;
+
+    private IReadOnlyList<HomeRow> ComputeHomeRows(IReadOnlyList<string>? order, IReadOnlyCollection<string>? hidden, int perRow)
+    {
         var rows = HomeRows(perRow).ToList();
         var at = 0;
         foreach (var r in Recommended(perRow))

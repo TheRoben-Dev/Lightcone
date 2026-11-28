@@ -69,6 +69,23 @@ public partial class SmokeTest : Node
             Tap(JoyButton.DpadLeft);
             Tap(JoyButton.DpadRight);
         }, expect: "Afterglow", tab: "Home");
+        // Another app (or Steam's overlay) has focus: controller presses must do nothing, and a
+        // stick held as focus goes stops repeating. Focus coming back makes the pad work again.
+        Step("home-unfocused", () =>
+        {
+            Input.ParseInputEvent(new InputEventJoypadMotion { Device = 0, Axis = JoyAxis.LeftX, AxisValue = 1f });
+            Input.FlushBufferedEvents();
+            Main.Instance.Notification((int)NotificationApplicationFocusOut);
+            Tap(JoyButton.DpadLeft);
+            Tap(JoyButton.RightShoulder);
+            Tap(JoyButton.A);
+        }, wait: 1.0, expect: "Afterglow", tab: "Home");
+        Step("home-refocused", () =>
+        {
+            Main.Instance.Notification((int)NotificationApplicationFocusIn);
+            Tap(JoyButton.DpadLeft);
+            Tap(JoyButton.DpadRight);
+        }, expect: "Afterglow", tab: "Home");
         // Back up to the hero: the page scrolls all the way to the top again.
         Step("home-down-more", () => Tap(JoyButton.DpadDown, 2), wait: 0.8, tab: "Home");
         Step("home-up-top", () => Tap(JoyButton.DpadUp, 3), wait: 0.9, expect: "Play", tab: "Home");
@@ -954,8 +971,25 @@ public partial class SmokeTest : Node
     /// <summary>Clicks a column title of the desktop table (sorting by it).</summary>
     private void SortColumn(int column)
     {
-        var tree = FindTree(GetTree().Root) ?? throw new InvalidOperationException("no table");
-        tree.EmitSignal(Tree.SignalName.ColumnTitleClicked, column, (int)MouseButton.Left);
+        var name = new[] { "title", "year", "length", "added" }[column];
+        var header = FindButton(GetTree().Root, $"Sort by {name}") ?? throw new InvalidOperationException("no table header");
+        header.EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
+    private static Button? FindButton(Node root, string tooltip)
+    {
+        foreach (var c in root.GetChildren())
+        {
+            if (c is Button { Visible: true } b && b.TooltipText == tooltip)
+            {
+                return b;
+            }
+            if (FindButton(c, tooltip) is { } found)
+            {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static Tree? FindTree(Node root)

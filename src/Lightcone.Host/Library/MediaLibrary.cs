@@ -127,6 +127,8 @@ public sealed partial class MediaLibrary
     {
         _collections = null;
         _byParent = null;
+        _byId = null;
+        Interlocked.Increment(ref _version);
         Changed?.Invoke();
     }
 
@@ -140,11 +142,57 @@ public sealed partial class MediaLibrary
     public MediaItem? Find(string id) =>
         IsCollection(id) ? Collections().FirstOrDefault(c => c.Id == id)
         : id.StartsWith(WatchlistSourceId + ":", StringComparison.Ordinal) ? NotInLibrary().FirstOrDefault(i => i.Id == id)
-        : All.FirstOrDefault(i => i.Id == id);
+        : (_byId ??= BuildById()).GetValueOrDefault(id);
 
-    /// <summary>Top-level items of a section: movies, shows, albums (tracks and episodes live under their parent).</summary>
-    public IReadOnlyList<MediaItem> Section(MediaKind kind, SortKey sort = SortKey.Title, bool descending = false, WatchFilter filter = WatchFilter.All) =>
-        SortWithShows(All.Where(i => i.Kind == kind && Visible(i) && Matches(i, filter)), sort, descending);
+    // Every item by id, first source wins (rebuilt when sources change): Find is called per item
+    // in loops (an episode's show), which was a scan of the whole library each time.
+    private volatile Dictionary<string, MediaItem>? _byId;
+
+    private Dictionary<string, MediaItem> BuildById()
+    {
+        var map = new Dictionary<string, MediaItem>(StringComparer.Ordinal);
+        foreach (var i in All)
+        {
+            map.TryAdd(i.Id, i);
+        }
+        return map;
+    }
+
+    private int _version;
+
+    /// <summary>Goes up whenever the sources' items, lists or library settings change.</summary>
+    public int Version => _version;
+
+    /// <summary>
+    /// Goes up whenever anything a library query depends on changes: sources, lists, settings,
+    /// watched state and resume points (here or reported to a server).
+    /// </summary>
+    public long StateVersion => ((long)Volatile.Read(ref _version) << 32) | (uint)Progress.Version;
+
+    private readonly Dictionary<(MediaKind, SortKey, bool, WatchFilter), (long Version, IReadOnlyList<MediaItem> Items)> _sectionCache = new();
+
+    /// <summary>
+    /// Top-level items of a section: movies, shows, albums (tracks and episodes live under their
+    /// parent). Remembered until the library changes, so switching tabs doesn't sort again.
+    /// </summary>
+    public IReadOnlyList<MediaItem> Section(MediaKind kind, SortKey sort = SortKey.Title, bool descending = false, WatchFilter filter = WatchFilter.All)
+    {
+        var key = (kind, sort, descending, filter);
+        var version = StateVersion;
+        lock (_sectionCache)
+        {
+            if (_sectionCache.TryGetValue(key, out var hit) && hit.Version == version)
+            {
+                return hit.Items;
+            }
+        }
+        var items = SortWithShows(All.Where(i => i.Kind == kind && Visible(i) && Matches(i, filter)), sort, descending);
+        lock (_sectionCache)
+        {
+            _sectionCache[key] = (version, items);
+        }
+        return items;
+    }
 
     /// <summary>Whether a movie or show passes a watched-state filter (anything else always does).</summary>
     public bool Matches(MediaItem item, WatchFilter filter)
@@ -383,10 +431,14 @@ public sealed partial class MediaLibrary
 
     public bool IsWatched(string id) => Find(id) is { } item ? IsWatched(item) : Progress.IsWatched(id);
 
+    /// <summary>Something a Home row shows changed outside the library (a new ticket stub): remembered rows are worked out again.</summary>
+    public void Touch() => Interlocked.Increment(ref _version);
+
     public void SetWatched(MediaItem item, bool watched)
     {
         Progress.SetWatched(item.Id, watched);
         SourceOf(item)?.OnWatched(item, watched);
+        Interlocked.Increment(ref _version);
     }
 
     /// <summary>Records playback progress here and tells the item's server.</summary>
@@ -394,6 +446,7 @@ public sealed partial class MediaLibrary
     {
         Progress.Report(item.Id, position, duration);
         SourceOf(item)?.OnProgress(item, position, duration, state);
+        Interlocked.Increment(ref _version);
     }
 
     public Task PrepareAsync(MediaItem item, CancellationToken ct = default) => SourceOf(item)?.PrepareAsync(item, ct) ?? Task.CompletedTask;

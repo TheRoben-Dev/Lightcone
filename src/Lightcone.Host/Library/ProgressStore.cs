@@ -17,6 +17,10 @@ public sealed class ProgressStore
     private Dictionary<string, Progress> _items;
     private HashSet<string> _watched;
     private Dictionary<string, DateTime> _watchedAt;
+    private int _version;
+
+    /// <summary>Goes up on every change (caches of watched-state queries key on it).</summary>
+    public int Version => Volatile.Read(ref _version);
 
     private sealed record FileModel(Dictionary<string, Progress> Items, HashSet<string> Watched, Dictionary<string, DateTime>? WatchedAt = null);
 
@@ -86,6 +90,7 @@ public sealed class ProgressStore
             {
                 _items.Remove(id);
             }
+            _version++;
             Save();
         }
     }
@@ -105,6 +110,7 @@ public sealed class ProgressStore
                 _watched.Remove(id);
                 _watchedAt.Remove(id);
             }
+            _version++;
             Save();
         }
     }
