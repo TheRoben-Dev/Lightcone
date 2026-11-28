@@ -286,6 +286,9 @@
           <div class="group panel">
             <Choice label="Subtitles" value={s.subtitleLanguages?.[0] ?? ''} options={langOptions} onchange={(v) => app.save({ subtitleLanguages: v ? [v] : [] })} />
             <Choice label="Audio language" value={s.audioLanguages?.[0] ?? 'en'} options={langOptions.slice(1)} onchange={(v) => app.save({ audioLanguages: [v] })} />
+            <Toggle label="Night mode" hint="Loud scenes come down and quiet dialogue comes up, for late nights and thin walls." checked={!!s.nightMode} onchange={(v) => app.save({ nightMode: v })} />
+            <Toggle label="Clear voices" hint="Lifts the dialogue: the centre channel on surround tracks, speech frequencies on stereo." checked={!!s.clearVoices} onchange={(v) => app.save({ clearVoices: v })} />
+            <Choice label="Media volume" value={s.mediaGainDb ?? 0} options={[-12, -9, -6, -3, 0, 3, 6, 9, 12].map((v) => ({ value: v, label: v === 0 ? '0 dB, as mixed' : v > 0 ? `+${v} dB` : `−${-v} dB` }))} onchange={(v) => app.save({ mediaGainDb: v })} hint="For quiet or loud mixes, on top of the device volume." />
             <Choice label="Subtitle size" value={s.subtitleScale} options={[75, 90, 100, 115, 130, 150].map((v) => ({ value: v, label: `${v}%` }))} onchange={(v) => app.save({ subtitleScale: v })} />
           </div>
           <div class="group panel">

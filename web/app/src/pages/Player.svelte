@@ -18,6 +18,7 @@
   import Sheet from '../components/Sheet.svelte';
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
   import FeatureCard from '../components/FeatureCard.svelte';
+  import Toggle from '../components/Toggle.svelte';
 
   let { id, startAt }: { id: string; startAt: number | null } = $props();
 
@@ -422,6 +423,15 @@
     }
   }
 
+  /** Night mode / Clear voices: the server applies them, so the stream restarts where it is. */
+  async function soundFx(patch: { nightMode?: boolean; clearVoices?: boolean }) {
+    await app.save(patch);
+    const at = now;
+    const wasPaused = paused;
+    await startStream(at, res?.audio);
+    if (wasPaused) video.pause();
+  }
+
   /** A trailer ended or was skipped: the next one, else the card (or the film). */
   async function nextTrailer(all = false) {
     if (!trailer) return;
@@ -572,7 +582,7 @@
         <span class="time">−{fmtTime(Math.max(0, duration - now))}</span>
       </div>
       <div class="tools">
-        {#if (res?.audioTracks.length ?? 0) > 1}
+        {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
           <button class="btn ghost" onclick={() => { sheet = 'audio'; sound.play('confirm'); }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
         {#if res?.subtitles.length}
@@ -597,6 +607,10 @@
 </div>
 
 <Sheet open={sheet === 'audio'} onclose={() => (sheet = '')} title="Audio">
+  <div class="group panel afx">
+    <Toggle label="Night mode" hint="Loud scenes down, quiet dialogue up." checked={!!app.settings?.nightMode} onchange={(v) => soundFx({ nightMode: v })} />
+    <Toggle label="Clear voices" hint="Lifts the dialogue." checked={!!app.settings?.clearVoices} onchange={(v) => soundFx({ clearVoices: v })} />
+  </div>
   <div class="opts">
     {#each res?.audioTracks ?? [] as a}
       <button class="opt" class:on={a.index === res?.audio} onclick={() => { sheet = ''; void startStream(now, a.index); }}>
@@ -974,6 +988,7 @@
     flex-direction: column;
     gap: 2px;
   }
+  .afx { margin-bottom: 14px; overflow: hidden; }
   .opt {
     display: flex;
     justify-content: space-between;

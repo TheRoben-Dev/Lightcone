@@ -278,6 +278,11 @@ public sealed class Streams : IDisposable
         }
 
         var audio = PickAudio(probe, req.Audio, _host.Settings.AudioLanguages);
+        // Night mode, Clear voices and Media volume (desktop AudioFilters): applied while remuxing, so never direct play.
+        var st = _host.Settings;
+        var af = audio == null || item.Kind is not (MediaKind.Movie or MediaKind.Episode) || Extras.Is(item.Id)
+            ? ""
+            : FfmpegAf(Lightcone.Playback.AudioFilters.Build(st.NightMode, st.ClearVoices, audio.Channels, st.MediaGainDb));
         var videoOk = probe.VideoCodec == "" || VideoOk(probe, caps);
         var lavfi = Lavfi(url);
 
@@ -289,7 +294,7 @@ public sealed class Streams : IDisposable
         }
 
         var mp4 = probe.Container.Contains("mp4", StringComparison.Ordinal) || probe.Container.Contains("mov", StringComparison.Ordinal);
-        if (lavfi == null && videoOk && mp4 && (audio == null || (AudioOk(audio, caps) && (probe.Audio.Count == 1 || audio.Default))))
+        if (lavfi == null && af == "" && videoOk && mp4 && (audio == null || (AudioOk(audio, caps) && (probe.Audio.Count == 1 || audio.Default))))
         {
             var s = new Session { Id = id, Device = device, ItemId = item.Id, Mode = "direct", Dir = dir, Input = url, Subtitles = probe.Subtitles };
             return Register(s, $"/stream/{id}/direct", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, "Direct play: the file as it is.");
@@ -304,10 +309,14 @@ public sealed class Streams : IDisposable
 
         // Remux (or, for codecs nothing else converts, an ffmpeg conversion) to HLS.
         var session = new Session { Id = id, Device = device, ItemId = item.Id, Mode = videoOk ? "remux" : "transcode", Dir = dir, Input = url, Subtitles = probe.Subtitles };
-        var args = FfmpegArgs(url, lavfi, start, probe, audio, caps, videoOk, dir);
+        var args = FfmpegArgs(url, lavfi, start, probe, audio, caps, videoOk, dir, af);
         var reason = videoOk
             ? $"Repackaged for Safari, video untouched ({probe.VideoCodec.ToUpperInvariant()}{(probe.Hdr ? " HDR" : "")})" + (audio != null && !AudioOk(audio, caps) ? $", {audio.Codec.ToUpperInvariant()} audio converted." : ".")
             : $"Converted to H.264 by Lightcone ({probe.VideoCodec.ToUpperInvariant()} isn't playable here).";
+        if (af != "")
+        {
+            reason += " " + string.Join(" and ", new[] { st.NightMode ? "Night mode" : null, st.ClearVoices ? "Clear voices" : null, st.MediaGainDb != 0 ? "Media volume" : null }.OfType<string>()) + " on the sound.";
+        }
         if (!StartFfmpeg(session, args))
         {
             return null;
@@ -329,7 +338,7 @@ public sealed class Streams : IDisposable
         return new PlayResponse(s.Id, s.Mode, url, offset, duration, audio, tracks, subs, markers, reason);
     }
 
-    internal static List<string> FfmpegArgs(string url, string? lavfi, double start, ProbeInfo probe, AudioTrack? audio, DeviceCaps caps, bool videoOk, string dir)
+    internal static List<string> FfmpegArgs(string url, string? lavfi, double start, ProbeInfo probe, AudioTrack? audio, DeviceCaps caps, bool videoOk, string dir, string af = "")
     {
         var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-nostdin", "-y" };
         if (lavfi != null)
@@ -378,6 +387,10 @@ public sealed class Streams : IDisposable
         {
             a.Add("-an");
         }
+        else if (af != "")
+        {
+            a.AddRange(["-af", af, "-c:a", "aac", "-b:a", "192k", "-ac", "2"]);
+        }
         else if (audio != null && lavfi == null && AudioOk(audio, caps) && audio.Codec != "flac")
         {
             a.AddRange(["-c:a", "copy"]);
@@ -397,6 +410,10 @@ public sealed class Streams : IDisposable
             "-hls_segment_filename", Path.Combine(dir, "seg%05d.m4s"), Path.Combine(dir, "index.m3u8")]);
         return a;
     }
+
+    /// <summary>mpv's "lavfi=[graph]" as a plain ffmpeg -af graph.</summary>
+    internal static string FfmpegAf(string mpv) =>
+        mpv.StartsWith("lavfi=[", StringComparison.Ordinal) && mpv.EndsWith(']') ? mpv[7..^1] : mpv;
 
     private static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
