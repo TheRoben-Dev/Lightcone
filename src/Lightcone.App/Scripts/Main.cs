@@ -264,6 +264,12 @@ public partial class Main : Control
         {
             AddChild(new SmokeTest(args[smoke + 1]));
         }
+        else if (args.FirstOrDefault(a => a.StartsWith("--ui-bench", StringComparison.Ordinal)) is { } uiBench && Array.IndexOf(args, uiBench) + 1 < args.Length)
+        {
+            // `Lightcone -- --ui-bench[=movies] <dir>`: frame times with a large made-up library.
+            var n = uiBench.Contains('=') && int.TryParse(uiBench[(uiBench.IndexOf('=') + 1)..], out var m) ? m : 8000;
+            AddChild(new UiBench(args[Array.IndexOf(args, uiBench) + 1], n));
+        }
         else if (args.FirstOrDefault(a => a.StartsWith("--bench", StringComparison.Ordinal)) is { } bench)
         {
             AddChild(new Bench(bench.Contains('=') ? bench[(bench.IndexOf('=') + 1)..] : null));
@@ -579,7 +585,7 @@ public partial class Main : Control
         {
             if (s is HomeScreen or LibraryScreen or SourcesScreen)
             {
-                s.Rebuild();
+                s.Refresh();
             }
         }
     }
@@ -1103,9 +1109,12 @@ public partial class Main : Control
             }
         }
         _stack.Clear();
+        var built = System.Diagnostics.Stopwatch.StartNew();
         var screen = NewTab(index);
         _stack.Add(screen);
         _content.AddChild(screen);
+        // (The page builds as it enters the tree: this is what the switch cost on this machine.)
+        AppLog.Info($"tab {TabNames[index]} built in {built.ElapsedMilliseconds} ms");
         if (dir != 0 && !UiLayout.Desktop)
         {
             Anim.Enter(screen, dir);
@@ -1214,7 +1223,7 @@ public partial class Main : Control
         if (prev is HomeScreen or LibraryScreen or DetailPage)
         {
             // Progress may have changed while playing.
-            prev.Rebuild();
+            prev.Refresh();
         }
         ApplyFullScreen();
         UpdatePlaying();

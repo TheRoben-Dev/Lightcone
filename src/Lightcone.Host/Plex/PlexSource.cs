@@ -82,12 +82,32 @@ public sealed class PlexSource : IMediaSource
 
     // ---- server state ----
 
+    // Durations by id for the items as they are now (was a scan of the whole library per call,
+    // and this runs for every item when Home works out what's in progress).
+    private Dictionary<string, double?>? _durations;
+    private IReadOnlyList<MediaItem>? _durationsOf;
+
+    private double? DurationOf(string itemId)
+    {
+        if (!ReferenceEquals(_durationsOf, _items) || _durations == null)
+        {
+            var map = new Dictionary<string, double?>(StringComparer.Ordinal);
+            foreach (var i in _items)
+            {
+                map.TryAdd(i.Id, i.Duration);
+            }
+            _durations = map;
+            _durationsOf = _items;
+        }
+        return _durations.GetValueOrDefault(itemId);
+    }
+
     public Progress? ServerProgress(string itemId)
     {
         lock (_gate)
         {
             return _state.TryGetValue(itemId, out var s) && s.Offset is > 0 && !s.Watched
-                ? new Progress(s.Offset.Value, Items.FirstOrDefault(i => i.Id == itemId)?.Duration, s.LastViewed ?? DateTime.MinValue)
+                ? new Progress(s.Offset.Value, DurationOf(itemId), s.LastViewed ?? DateTime.MinValue)
                 : null;
         }
     }
@@ -604,8 +624,16 @@ public sealed class PlexSource : IMediaSource
 
     // ---- refresh ----
 
-    /// <summary>Reaches the server (last working address first), then reads every movie, show and music library.</summary>
-    public async Task RefreshAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Reaches the server (last working address first), then reads every movie, show and music
+    /// library. Runs on the thread pool: a large library's parsing never lands on the UI thread.
+    /// </summary>
+    public Task RefreshAsync(CancellationToken ct = default) => Task.Run(() => RefreshCoreAsync(ct), CancellationToken.None);
+
+    /// <summary>Titles per request when reading a library: big libraries come in pages, not one huge answer.</summary>
+    internal const int PageSize = 2000;
+
+    private async Task RefreshCoreAsync(CancellationToken ct)
     {
         try
         {
@@ -686,13 +714,24 @@ public sealed class PlexSource : IMediaSource
             int[] kinds = type switch { "movie" => [1], "show" => [2, 4], "artist" => [9, 10], _ => [] };
             foreach (var k in kinds)
             {
-                using var list = await _client.GetJsonAsync($"{uri}/library/sections/{key}/all?type={k}&includeGuids=0", token, ct, TimeSpan.FromMinutes(2));
-                foreach (var m in Metadata(list.RootElement))
+                for (var start = 0; ; start += PageSize)
                 {
-                    if (Map(m, uri, token) is { } item)
+                    using var list = await _client.GetJsonAsync(
+                        $"{uri}/library/sections/{key}/all?type={k}&includeGuids=0&X-Plex-Container-Start={start}&X-Plex-Container-Size={PageSize}",
+                        token, ct, TimeSpan.FromMinutes(2));
+                    var n = 0;
+                    foreach (var m in Metadata(list.RootElement))
                     {
-                        items.Add(item);
-                        state[item.Id] = StateOf(m);
+                        n++;
+                        if (Map(m, uri, token) is { } item)
+                        {
+                            items.Add(item);
+                            state[item.Id] = StateOf(m);
+                        }
+                    }
+                    if (!MorePages(list.RootElement, start, n))
+                    {
+                        break;
                     }
                 }
             }
@@ -776,6 +815,21 @@ public sealed class PlexSource : IMediaSource
         var thumb = PlexClient.Str(c, "thumb");
         return new ServerCollection(title, PlexClient.Str(c, "summary") is { Length: > 0 } sum ? sum : null,
             thumb == null ? null : PhotoUrl(uri, token, thumb, 400, 600), order, PlexClient.Bool(c, "smart"), null);
+    }
+
+    /// <summary>
+    /// Whether another page follows one of <paramref name="n"/> titles from <paramref name="start"/>:
+    /// a full page short of the total. (A server that ignores paging sends everything at once,
+    /// more than a page: that's the lot.)
+    /// </summary>
+    internal static bool MorePages(JsonElement root, int start, int n)
+    {
+        if (n != PageSize)
+        {
+            return false;
+        }
+        var total = root.TryGetProperty("MediaContainer", out var mc) ? PlexClient.Num(mc, "totalSize") : null;
+        return total == null || start + n < total;
     }
 
     internal static IEnumerable<JsonElement> Directories(JsonElement root) => Children(root, "Directory");

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
@@ -143,9 +144,9 @@ public class PlexTests : IDisposable
         {
             f.Routes[$"GET {origin}/identity"] = """{"MediaContainer":{"machineIdentifier":"srv1"}}""";
             f.Routes[$"GET {origin}/library/sections"] = Sections;
-            f.Routes[$"GET {origin}/library/sections/1/all?type=1&includeGuids=0"] = Movies;
-            f.Routes[$"GET {origin}/library/sections/2/all?type=2&includeGuids=0"] = Shows;
-            f.Routes[$"GET {origin}/library/sections/2/all?type=4&includeGuids=0"] = Episodes;
+            f.Routes[$"GET {origin}/library/sections/1/all?type=1&includeGuids=0&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Movies;
+            f.Routes[$"GET {origin}/library/sections/2/all?type=2&includeGuids=0&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Shows;
+            f.Routes[$"GET {origin}/library/sections/2/all?type=4&includeGuids=0&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Episodes;
             f.Routes[$"GET {origin}/library/metadata/212?includeMarkers=1"] = EpisodeMarkers;
             f.Routes[$"GET {origin}/library/sections/1/collections"] = """
                 {"MediaContainer":{"Metadata":[
@@ -165,6 +166,22 @@ public class PlexTests : IDisposable
     {
         var lib = new MediaLibrary(new ProgressStore(Path.Combine(_dir, "data", "progress.json")));
         return (lib, new PlexService(lib, Path.Combine(_dir, "config"), Path.Combine(_dir, "data"), new HttpClient(fake)));
+    }
+
+    [Fact]
+    public void ReadsLargeLibrariesInPages()
+    {
+        static JsonElement Root(string json) => JsonDocument.Parse(json).RootElement;
+        var full = PlexSource.PageSize;
+        // A full page short of the total: ask for the next one.
+        Assert.True(PlexSource.MorePages(Root($$$"""{"MediaContainer":{"totalSize":{{{full + 10}}}}}"""), 0, full));
+        // The last (short) page, or a full one that reaches the total: done.
+        Assert.False(PlexSource.MorePages(Root($$$"""{"MediaContainer":{"totalSize":{{{full + 10}}}}}"""), full, 10));
+        Assert.False(PlexSource.MorePages(Root($$$"""{"MediaContainer":{"totalSize":{{{full}}}}}"""), 0, full));
+        // A server that ignores paging sends everything at once: no second request.
+        Assert.False(PlexSource.MorePages(Root("""{"MediaContainer":{}}"""), 0, full + 500));
+        // No total given: keep going while pages come back full.
+        Assert.True(PlexSource.MorePages(Root("""{"MediaContainer":{}}"""), 0, full));
     }
 
     [Fact]

@@ -23,6 +23,22 @@ public class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void RememberedSectionsAndHomeRowsFollowWatchedStateAndSources()
+    {
+        var lib = Demo();
+        var unwatched = lib.Section(MediaKind.Movie, filter: WatchFilter.Unwatched);
+        Assert.Same(unwatched, lib.Section(MediaKind.Movie, filter: WatchFilter.Unwatched));  // remembered
+        lib.SetWatched(unwatched[0], true);
+        Assert.Equal(unwatched.Count - 1, lib.Section(MediaKind.Movie, filter: WatchFilter.Unwatched).Count);
+        lib.Report(unwatched[1], 600, unwatched[1].Duration);
+        Assert.Contains(lib.HomeRows(null, null), r => r.Id == "continue" && r.Items.Any(i => i.Id == unwatched[1].Id));
+        lib.Remove(DemoSource.SourceId);
+        Assert.Empty(lib.Section(MediaKind.Movie, filter: WatchFilter.Unwatched));
+        Assert.Empty(lib.HomeRows(null, null));
+        Assert.Null(lib.Find(unwatched[1].Id));
+    }
+
+    [Fact]
     public void SectionsHoldTopLevelItemsSorted()
     {
         var lib = Demo();

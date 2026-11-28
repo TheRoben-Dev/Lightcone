@@ -255,7 +255,7 @@ public partial class SmokeTest : Node
             }, wait: 2.5);
             Step("chapters-next", () => Tap(JoyButton.DpadDown), wait: 1.5);
             Step("chapters-options", () => Tap(JoyButton.Start), wait: 1.0);
-            Step("chapters-list", () => Tap(JoyButton.DpadDown, 7), wait: 1.0, expect: "Chapter: ");
+            Step("chapters-list", () => Tap(JoyButton.DpadDown, 8), wait: 1.0, expect: "Chapter: ");
             Step("chapters-pick", () =>
             {
                 Tap(JoyButton.DpadDown, 2);
@@ -857,8 +857,25 @@ public partial class SmokeTest : Node
     /// <summary>Clicks a column title of the desktop table (sorting by it).</summary>
     private void SortColumn(int column)
     {
-        var tree = FindTree(GetTree().Root) ?? throw new InvalidOperationException("no table");
-        tree.EmitSignal(Tree.SignalName.ColumnTitleClicked, column, (int)MouseButton.Left);
+        var name = new[] { "title", "year", "length", "added" }[column];
+        var header = FindButton(GetTree().Root, $"Sort by {name}") ?? throw new InvalidOperationException("no table header");
+        header.EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
+    private static Button? FindButton(Node root, string tooltip)
+    {
+        foreach (var c in root.GetChildren())
+        {
+            if (c is Button { Visible: true } b && b.TooltipText == tooltip)
+            {
+                return b;
+            }
+            if (FindButton(c, tooltip) is { } found)
+            {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static Tree? FindTree(Node root)
