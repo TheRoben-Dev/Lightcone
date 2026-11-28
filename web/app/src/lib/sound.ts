@@ -69,7 +69,63 @@ function render(cue: Cue, pal: Palette): Float32Array {
   return buf;
 }
 
+/** The projector intro: reel click, latch, sprocket whirr, gate (Ui/ProjectorSound.cs), ~1.55 s. */
+function renderProjector(): Float32Array {
+  const length = 1.55;
+  const buf = new Float32Array(Math.floor(length * RATE));
+  // Seeded, so it sounds the same every time (like desktop's Random(24)).
+  let seed = 24;
+  const noise = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 4294967296) * 2 - 1;
+  };
+  const click = (at: number, level: number, ping: number) => {
+    const start = Math.floor(at * RATE), n = Math.floor(0.035 * RATE);
+    let prev = 0;
+    for (let i = 0; i < n && start + i < buf.length; i++) {
+      const t = i / RATE, raw = noise(), hp = raw - prev;
+      prev = raw;
+      buf[start + i] += (hp * Math.exp(-t * 260) * 0.8 + Math.sin(2 * Math.PI * ping * t) * Math.exp(-t * 90) * 0.35) * level;
+    }
+  };
+  const thunk = (at: number, level: number, pitch: number) => {
+    const start = Math.floor(at * RATE), n = Math.floor(0.12 * RATE);
+    let lp = 0;
+    for (let i = 0; i < n && start + i < buf.length; i++) {
+      const t = i / RATE;
+      lp += (noise() - lp) * 0.08;
+      const f = pitch * (1 + 0.6 * Math.exp(-t * 40));
+      buf[start + i] += (Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 32) + lp * 2.2 * Math.exp(-t * 55)) * level;
+    }
+  };
+  click(0.33, 0.55, 2600);
+  click(0.37, 0.35, 3100);
+  thunk(0.46, 0.55, 140);
+  click(0.47, 0.4, 1900);
+  const whirrFrom = 0.6;
+  let next = whirrFrom, hp2 = 0;
+  for (let i = Math.floor(whirrFrom * RATE); i < buf.length; i++) {
+    const t = i / RATE;
+    const run = Math.min(1, (t - whirrFrom) / 0.45);
+    const fade = Math.max(0, Math.min(1, (length - t) / 0.35));
+    const hum = Math.sin(2 * Math.PI * (55 + 45 * run) * t) * 0.18 + Math.sin(2 * Math.PI * (110 + 90 * run) * t) * 0.08;
+    hp2 += (noise() - hp2) * 0.25;
+    buf[i] += (hum + hp2 * 0.06) * run * fade * 0.7;
+    if (t >= next) {
+      click(t, 0.12 * run * fade + 0.03, 4200);
+      next = t + 1 / (10 + 14 * run);
+    }
+  }
+  thunk(1.08, 0.45, 95);
+  click(1.09, 0.3, 1500);
+  for (let i = 0; i < buf.length; i++) buf[i] = Math.max(-1, Math.min(1, buf[i] * 0.7));
+  return buf;
+}
+
 class Sound {
+  private projector: AudioBuffer | null = null;
+  private projectorNode: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+
   private ctx: AudioContext | null = null;
   private buffers = new Map<Cue, AudioBuffer>();
   private theme = '';
@@ -93,6 +149,39 @@ class Sound {
       this.ctx = new AC();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  private db(gain: number) {
+    return -36 + (24 * Math.min(100, Math.max(0, this.volume))) / 100 + 20 * Math.log10(gain);
+  }
+
+  /** The projector intro's mechanical sounds, at the menu-sound volume. */
+  playProjector() {
+    if (this.volume <= 0 || !this.ctx) return;
+    if (!this.projector) {
+      const data = renderProjector();
+      this.projector = this.ctx.createBuffer(1, data.length, RATE);
+      this.projector.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+    }
+    this.stopProjector(0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.projector;
+    const gain = this.ctx.createGain();
+    gain.gain.value = Math.pow(10, this.db(0.8) / 20);
+    src.connect(gain).connect(this.ctx.destination);
+    src.start();
+    this.projectorNode = { src, gain };
+  }
+
+  /** Cuts it short with a quick fade (the picture is there). */
+  stopProjector(fade = 0.25) {
+    const n = this.projectorNode;
+    if (!n || !this.ctx) return;
+    this.projectorNode = null;
+    const now = this.ctx.currentTime;
+    n.gain.gain.setValueAtTime(n.gain.gain.value, now);
+    n.gain.gain.linearRampToValueAtTime(0.0001, now + fade);
+    try { n.src.stop(now + fade + 0.02); } catch { /* already ended */ }
   }
 
   play(cue: Cue) {

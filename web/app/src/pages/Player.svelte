@@ -16,6 +16,7 @@
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
+  import ProjectorIntro from '../components/ProjectorIntro.svelte';
 
   let { id, startAt }: { id: string; startAt: number | null } = $props();
 
@@ -38,6 +39,9 @@
   let upNext = $state<number | null>(null);
   let airplay = $state(false);
   let pipOk = $state(false);
+  // The projector intro runs while the stream starts (Settings > Playback; off with reduce motion).
+  let intro = $state(app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
+  let firstFrame = $state(false);
 
   let hls: Hls | null = null;
   let subs: JASSUB | null = null;
@@ -82,6 +86,7 @@
     try {
       const page = await api.item(id);
       item = page.item;
+      if (item.kind !== 'movie' && item.kind !== 'episode') intro = false;
       nextEp = page.nextEpisode ?? null;
       let start = startAt ?? (item.watched ? 0 : item.position ?? 0);
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
@@ -90,6 +95,7 @@
     } catch (e) {
       error = (e as Error).message;
       loading = false;
+      intro = false;
     }
   }
 
@@ -383,7 +389,7 @@
 
 <div
   class="player"
-  class:hide-ui={!controls}
+  class:hide-ui={!controls || intro}
   bind:this={stage}
   onpointermove={(e) => { if (e.pointerType === 'mouse') poke(); }}
   role="application"
@@ -399,7 +405,7 @@
     onplay={() => { paused = false; poke(); report('playing'); }}
     onpause={() => { paused = true; controls = true; report('paused'); }}
     onwaiting={() => (loading = true)}
-    onplaying={() => (loading = false)}
+    onplaying={() => { loading = false; firstFrame = true; }}
     oncanplay={() => (loading = false)}
     ontimeupdate={onTime}
     onended={onEnded}
@@ -413,7 +419,11 @@
     {/key}
   {/if}
 
-  {#if loading && !error}
+  {#if intro}
+    <ProjectorIntro {video} {title} ready={firstFrame} ondone={() => { intro = false; controls = false; }} />
+  {/if}
+
+  {#if loading && !error && !intro}
     <div class="spinner" aria-label="Loading"><span></span></div>
   {/if}
 

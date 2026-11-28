@@ -275,6 +275,7 @@
           <div class="group panel">
             <Choice label="Skip back" value={s.seekBack} options={seekOptions} onchange={(v) => app.save({ seekBack: v })} hint="Double-tap the left side of the picture." />
             <Choice label="Skip forward" value={s.seekForward} options={seekOptions} onchange={(v) => app.save({ seekForward: v })} hint="Double-tap the right side." />
+            <Toggle label="Projector intro" hint="The lamp strikes and the film goes up on the screen while it loads." checked={s.projectorIntro !== false} onchange={(v) => app.save({ projectorIntro: v })} />
             <Toggle label="Skip intros automatically" checked={s.autoSkipIntro} onchange={(v) => app.save({ autoSkipIntro: v })} />
             <Choice label="Up next countdown" value={s.upNextSeconds} options={[0, 5, 10, 15, 20, 30].map((v) => ({ value: v, label: v ? `${v} seconds` : 'Off' }))} onchange={(v) => app.save({ upNextSeconds: v })} />
             <Toggle label="Smart resume" hint="Starts a few seconds early to catch the last line again." checked={s.smartResume} onchange={(v) => app.save({ smartResume: v })} />

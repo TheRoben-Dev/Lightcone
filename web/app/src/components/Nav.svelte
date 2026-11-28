@@ -36,10 +36,13 @@
   </nav>
 {:else}
   <nav class="side" class:rail={app.size === 'medium'} aria-label="Main">
-    <button class="brand" onclick={() => go('/', 'home')} aria-label="Home">
-      <span class="logo"></span>
-      {#if app.size === 'regular'}<span class="word label">{app.theme.wordmark}</span>{/if}
-    </button>
+    {#if app.size === 'regular'}
+      <button class="brand" onclick={() => go('/', 'home')} aria-label="Home">
+        <span class="word label">{app.theme.wordmark}</span>
+      </button>
+    {:else}
+      <div class="brand-gap"></div>
+    {/if}
     <div class="items">
       {#each tabs as t (t.id)}
         <button class="item" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label} title={t.label}>
@@ -123,14 +126,7 @@
     gap: 12px;
     padding: 6px 10px 22px;
   }
-  .logo {
-    width: 30px;
-    height: 30px;
-    flex: none;
-    border-radius: 8px;
-    background: url('/icons/icon.svg') center / cover;
-    box-shadow: 0 0 24px rgba(var(--accent-rgb), calc(var(--glow) * 3));
-  }
+  .brand-gap { height: 16px; }
   .word {
     font-weight: 800;
     letter-spacing: 0.18em;

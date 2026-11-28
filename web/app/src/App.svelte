@@ -61,12 +61,12 @@
 
 {#if failed}
   <div class="boot">
-    <div class="logo"></div>
+    <div class="word label">{app.theme.wordmark}</div>
     <p>{failed}</p>
     <button class="btn" onclick={boot}>Try again</button>
   </div>
 {:else if !hello}
-  <div class="boot"><div class="logo pulse"></div></div>
+  <div class="boot"><div class="word label pulse">{app.theme.wordmark}</div></div>
 {:else if !hello.paired}
   <Pair firstDevice={hello.firstDevice} onpaired={boot} />
 {:else if app.settings}
@@ -151,10 +151,11 @@
     padding: 24px;
     text-align: center;
   }
-  .logo {
-    width: 72px;
-    height: 72px;
-    background: url('/icons/icon.svg') center / contain no-repeat;
+  .word {
+    font-weight: 800;
+    letter-spacing: 0.32em;
+    font-size: 15px;
+    color: var(--dim);
   }
   .pulse {
     animation: pulse 1.6s var(--ease-in-out) infinite;

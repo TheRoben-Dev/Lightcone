@@ -55,7 +55,6 @@
 
 <main class="pair">
   <div class="card panel">
-    <div class="logo"></div>
     <h1 class="label">Lightcone</h1>
     <p class="dim">
       {#if firstDevice}
@@ -104,14 +103,6 @@
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     animation: rise 0.7s var(--ease) both;
-  }
-  .logo {
-    width: 72px;
-    height: 72px;
-    margin: 0 auto 14px;
-    border-radius: 18px;
-    background: url('/icons/icon.svg') center / cover;
-    box-shadow: 0 0 60px rgba(255, 179, 71, 0.25);
   }
   h1 {
     margin: 0 0 8px;
