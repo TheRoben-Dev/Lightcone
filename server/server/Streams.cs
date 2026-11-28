@@ -81,6 +81,9 @@ public sealed class Streams : IDisposable
         public IReadOnlyList<SubtitleTrack> Subtitles { get; init; } = [];
     }
 
+    /// <summary>True while someone streamed in the last few minutes (updates wait).</summary>
+    public bool Busy => _sessions.Values.Any(s => DateTime.UtcNow - s.LastUsed < TimeSpan.FromMinutes(5));
+
     public Session? Get(string id)
     {
         if (_sessions.TryGetValue(id, out var s))

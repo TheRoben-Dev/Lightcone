@@ -83,7 +83,15 @@ public sealed class Households
             InstallKind = _base.InstallKind,
             InstallDir = _base.InstallDir,
         };
-        var host = new AppHost(opts.AppPaths(), _http);
+        var paths = opts.AppPaths();
+        var fresh = !File.Exists(paths.SettingsFile);
+        var host = new AppHost(paths, _http);
+        if (fresh)
+        {
+            // A server account starts on the server's library, not the desktop app's sample one.
+            host.SaveSettings(host.Settings with { DemoLibrary = false });
+            host.ApplyDemo(false);
+        }
         var h = new Household
         {
             Account = account,

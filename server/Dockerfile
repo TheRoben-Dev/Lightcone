@@ -1,12 +1,12 @@
-# Lightcone Web container. Build from the repository root:
-#   docker build -f web/Dockerfile -t lightcone-web .
-# Or use the published image (see web/docker-compose.yml).
+# Lightcone Server companion image. Build from the repository root:
+#   docker build -f server/Dockerfile -t lightcone-server .
+# It runs next to a headless Jellyfin; server/deploy/compose.yml puts the two together.
 
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS app
-WORKDIR /src/web/app
-COPY web/app/package.json web/app/package-lock.json ./
+WORKDIR /src/server/app
+COPY server/app/package.json server/app/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY web/app/ ./
+COPY server/app/ ./
 RUN npm run build
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:8.0 AS server
@@ -16,21 +16,21 @@ WORKDIR /src
 COPY src/Lightcone.Core/ src/Lightcone.Core/
 COPY src/Lightcone.Playback/ src/Lightcone.Playback/
 COPY src/Lightcone.Host/ src/Lightcone.Host/
-COPY web/server/ web/server/
+COPY server/server/ server/server/
 COPY Directory.Build.props* CHANGELOG.md ./
 # Cross-compiled on the build machine (fast arm64 images without emulation).
 RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
- && dotnet publish web/server/Lightcone.Web.csproj -c Release -r linux-$arch --self-contained false -o /out -p:Version=${VERSION}
+ && dotnet publish server/server/Lightcone.Server.csproj -c Release -r linux-$arch --self-contained false -o /out -p:Version=${VERSION}
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim
-# ffmpeg converts what an iPhone/iPad can't play directly. The Intel/AMD VA-API drivers are there so
-# hardware conversion works once /dev/dri is passed in (see docker-compose.yml).
+# ffmpeg is for the browser apps (Jellyfin does the transcoding for the native app). The Intel/AMD
+# VA-API drivers are there so hardware conversion works once /dev/dri is passed in.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl mesa-va-drivers \
  && if [ "$(dpkg --print-architecture)" = amd64 ]; then apt-get install -y --no-install-recommends intel-media-va-driver; fi \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=server /out /app
-COPY --from=app /src/web/app/dist /app/wwwroot
+COPY --from=app /src/server/app/dist /app/wwwroot
 ENV LIGHTCONE_DATA=/data \
     LIGHTCONE_PORT=8650 \
     LIGHTCONE_INSTALL=docker \
@@ -39,4 +39,4 @@ VOLUME /data
 EXPOSE 8650
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD curl -fs http://127.0.0.1:8650/api/hello || exit 1
 WORKDIR /data
-ENTRYPOINT ["/app/lightcone-web"]
+ENTRYPOINT ["/app/lightcone-server"]

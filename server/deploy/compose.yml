@@ -1,0 +1,64 @@
+# Lightcone Server: a headless Jellyfin plus the Lightcone companion, one stack.
+# install.sh puts this in /opt/lightcone-server next to a generated .env; manage it with the
+# `lightcone-server` command rather than by hand. Only the companion's port is published:
+# Jellyfin is reachable for apps through it (/jellyfin), never directly.
+name: lightcone
+
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:10.11.3
+    container_name: lightcone-jellyfin
+    restart: unless-stopped
+    user: "${LIGHTCONE_UID:-1000}:${LIGHTCONE_GID:-1000}"
+    group_add:
+      - "${LIGHTCONE_MEDIA_GID:-1001}"
+      - "${LIGHTCONE_RENDER_GID:-44}"
+    environment:
+      - JELLYFIN_hostwebclient=false
+      - TZ=${TZ:-UTC}
+    volumes:
+      - ${LIGHTCONE_STATE:-/var/lib/lightcone-server}/jellyfin/config:/config
+      - ${LIGHTCONE_STATE:-/var/lib/lightcone-server}/jellyfin/cache:/cache
+      - /srv:/srv:rslave
+      - /mnt:/mnt:rslave
+      - /media:/media:rslave
+    networks: [lightcone]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:8096/System/Ping"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  server:
+    image: ${LIGHTCONE_IMAGE:-ghcr.io/theroben-dev/lightcone-server}:${LIGHTCONE_TAG:-latest}
+    container_name: lightcone-server
+    restart: unless-stopped
+    user: "${LIGHTCONE_UID:-1000}:${LIGHTCONE_GID:-1000}"
+    group_add:
+      - "${LIGHTCONE_MEDIA_GID:-1001}"
+      - "${LIGHTCONE_RENDER_GID:-44}"
+    depends_on: [jellyfin]
+    ports:
+      - "${LIGHTCONE_PORT:-8650}:8650"
+    environment:
+      - TZ=${TZ:-UTC}
+      - LIGHTCONE_JELLYFIN_URL=http://jellyfin:8096
+      - LIGHTCONE_HWACCEL=${LIGHTCONE_HWACCEL:-none}
+      - LIGHTCONE_GPU=${LIGHTCONE_GPU:-}
+      - LIGHTCONE_MEDIA_GID=${LIGHTCONE_MEDIA_GID:-}
+      - LIGHTCONE_METADATA_LANGUAGE=${LIGHTCONE_METADATA_LANGUAGE:-en}
+      - LIGHTCONE_METADATA_COUNTRY=${LIGHTCONE_METADATA_COUNTRY:-US}
+      - LIGHTCONE_INBOX=/srv/lightcone/inbox
+      - LIGHTCONE_MEDIA=/srv/lightcone/media
+      - LIGHTCONE_BROWSE_ROOTS=/srv:/mnt:/media
+    volumes:
+      - ${LIGHTCONE_STATE:-/var/lib/lightcone-server}/data:/data
+      - /run/lightcone:/run/lightcone
+      - /srv:/srv:rslave
+      - /mnt:/mnt:rslave
+      - /media:/media:rslave
+    networks: [lightcone]
+
+networks:
+  lightcone:
+    name: lightcone

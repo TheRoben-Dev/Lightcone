@@ -80,8 +80,9 @@ public sealed class JellyfinAdmin
                 }
                 return;
             }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException && !ct.IsCancellationRequested)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
+                // Anything while Jellyfin starts (refused, reset, half-sent replies, 503s): wait and try again.
                 Error = e.Message;
                 if (delay > TimeSpan.FromSeconds(10))
                 {
@@ -105,7 +106,7 @@ public sealed class JellyfinAdmin
         {
             AppLog.Info("server: running Jellyfin's first-start setup");
             var password = AccountStore.NewSecret();
-            await SendAnonAsync(HttpMethod.Post, "/Startup/Configuration", new { UICulture = "en-US", MetadataCountryCode = country, PreferredMetadataLanguage = language }, ct);
+            await SendAnonAsync(HttpMethod.Post, "/Startup/Configuration", new { ServerName = "Lightcone", UICulture = "en-US", MetadataCountryCode = country, PreferredMetadataLanguage = language }, ct);
             // Jellyfin needs the GET before the first user can be renamed.
             using (await GetAsync("/Startup/User", ct, anonymous: true))
             {
@@ -392,8 +393,6 @@ public sealed class JellyfinAdmin
                 "Overview" => "Overview",
                 "Genres" => "Genres",
                 "OfficialRating" => "OfficialRating",
-                "ProductionYear" or "PremiereDate" => "ProductionYear",
-                "SortName" => "SortName",
                 "Tags" => "Tags",
                 _ => null,
             };

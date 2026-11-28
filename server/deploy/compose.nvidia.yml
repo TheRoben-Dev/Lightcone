@@ -1,0 +1,10 @@
+# NVIDIA: NVENC through the NVIDIA Container Toolkit (added by install.sh when a test encode works).
+services:
+  jellyfin:
+    environment:
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - NVIDIA_VISIBLE_DEVICES=all
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu, video] }]

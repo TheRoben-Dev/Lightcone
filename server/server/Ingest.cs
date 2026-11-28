@@ -21,7 +21,7 @@ public static partial class NameParser
         "hybrid", "amzn", "nf", "dsnp", "hmax", "atvp", "criterion",
     ];
 
-    [GeneratedRegex(@"[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})(?:[-_ ]?[Ee]?(\d{1,3}))?")]
+    [GeneratedRegex(@"[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})(?:[-_ ]?[Ee](\d{1,3})|-(\d{1,3})(?![\dpPiI]))?")]
     private static partial Regex SxxEyy();
 
     [GeneratedRegex(@"\b(\d{1,2})x(\d{2,3})\b")]
@@ -59,7 +59,8 @@ public static partial class NameParser
             {
                 show = Tidy(YearRx().Replace(show, " "));
             }
-            var end = ep.Success && ep.Groups[3].Success ? int.Parse(ep.Groups[3].Value, CultureInfo.InvariantCulture) : (int?)null;
+            var endGroup = ep.Success ? (ep.Groups[3].Success ? ep.Groups[3] : ep.Groups[4].Success ? ep.Groups[4] : null) : null;
+            var end = endGroup != null ? int.Parse(endGroup.Value, CultureInfo.InvariantCulture) : (int?)null;
             return new NameGuess("episode", show, year, int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), end, quality);
         }
 
@@ -588,6 +589,9 @@ public sealed class Ingest
             var label = g.Quality ?? "copy";
             target = Unique(Path.Combine(dir, $"{baseName} - {label}{ext}"));
         }
+        // Jellyfin skips (and doesn't watch) a library folder that was empty when it last scanned, so the
+        // first file in a library needs a full scan; after that a targeted "this folder changed" is enough.
+        var firstInLibrary = !Directory.Exists(library) || !Directory.EnumerateFileSystemEntries(library).Any();
         try
         {
             Directory.CreateDirectory(dir);
@@ -620,7 +624,14 @@ public sealed class Ingest
         AppLog.Info($"server: filed {Path.GetFileName(e.Path)} as {target}");
         try
         {
-            await _jellyfin.MediaUpdatedAsync([dir], ct);
+            if (firstInLibrary)
+            {
+                await _jellyfin.ScanAllAsync(ct);
+            }
+            else
+            {
+                await _jellyfin.MediaUpdatedAsync([dir], ct);
+            }
         }
         catch (HttpRequestException ex)
         {
@@ -628,7 +639,8 @@ public sealed class Ingest
         }
         _ = Task.Run(async () =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(25));
+            // Jellyfin batches folder changes for about a minute before it scans them.
+            await Task.Delay(TimeSpan.FromSeconds(firstInLibrary ? 20 : 75));
             _households.RefreshAll();
         });
         return e with { Status = InboxStatus.Filed, Path = target, Target = target, Duplicate = false, Message = null };

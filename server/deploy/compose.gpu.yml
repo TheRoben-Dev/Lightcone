@@ -1,0 +1,6 @@
+# Intel / AMD: Quick Sync or VA-API through /dev/dri (added by install.sh when a test encode works).
+services:
+  jellyfin:
+    devices: ["/dev/dri:/dev/dri"]
+  server:
+    devices: ["/dev/dri:/dev/dri"]

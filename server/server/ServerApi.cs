@@ -19,7 +19,7 @@ public sealed record ServerContext(
     HttpClient Http)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
-    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/native/pair";
+    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair";
 
     /// <summary>Allowed for a paired device nobody has picked an account on yet.</summary>
     public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile";
@@ -35,6 +35,7 @@ public sealed record SelectBody(string? Id, string? Pin, string? Password);
 public sealed record MeBody(string? DisplayName, int? Color);
 public sealed record PasswordBody(string? Current, string? Password);
 public sealed record PinBody(string? Pin);
+public sealed record ResetBody(string? Username);
 public sealed record AccountBody(string? Username, string? DisplayName, string? Password, string? Role, int? MaxRating, string? Pin, int? Color, bool? MayUpload);
 public sealed record LibraryBody(string? Name, string? Type, List<string>? Paths);
 public sealed record PathBody(string? Path);
@@ -46,7 +47,7 @@ public sealed record ServerSettingsBody(string? Language, string? Country);
 public sealed record UploadStartBody(string? Name, long Size);
 public sealed record ResolveBody(string? Kind, string? Title, int? Year, int? Season, int? Episode, MatchCandidate? Pick, string? Mode);
 public sealed record WatchedBody(List<string>? Folders, bool? AutoFile);
-public sealed record MountBody(string? Name, string? Kind, string? Server, string? Share, string? Username, string? Password, string? Options);
+public sealed record MountBody(string? Name, string? Kind, string? Server, string? Share, string? Username, string? Password, bool ReadOnly = false);
 public sealed record SambaBody(bool? Enabled, string? Username, string? Password);
 
 public static class ServerApi
@@ -195,6 +196,23 @@ public static class ServerApi
             ctx.Request.Headers["X-Admin-Key"] == Pairing.AdminKey(Path.Combine(c.Options.DataDir, "admin.key"))
                 ? Results.Ok(new { code = c.Pairing.CurrentCode ?? c.Pairing.NewCode(), minutes = c.Accounts.Any ? 15 : 0, setup = !c.Accounts.Any })
                 : Results.StatusCode(403));
+
+        // `lightcone-server reset-password <name>` on the server itself (the admin key never leaves the box).
+        app.MapPost("/api/reset/admin", (HttpContext ctx, ResetBody b) =>
+        {
+            if (ctx.Request.Headers["X-Admin-Key"] != Pairing.AdminKey(Path.Combine(c.Options.DataDir, "admin.key")))
+            {
+                return Results.StatusCode(403);
+            }
+            if (c.Accounts.ByName(b.Username ?? "") is not { } a)
+            {
+                return Results.NotFound();
+            }
+            var password = AccountStore.NewSecret()[..12];
+            c.Accounts.Update(a.Id, x => x with { PasswordHash = AccountStore.HashSecret(password) });
+            AppLog.Info($"server: password for {a.Username} reset from the command line");
+            return Results.Ok(new { password });
+        });
 
         app.MapPost("/api/pair/code", () => Results.Ok(new { code = c.Pairing.NewCode(), minutes = 15 }));
 
@@ -837,7 +855,7 @@ public static class ServerApi
             {
                 try
                 {
-                    helper = (await c.Helper.CallAsync("status", timeout: TimeSpan.FromSeconds(5), ct: ct)).ToJsonString();
+                    helper = await c.Helper.CallAsync("status", timeout: TimeSpan.FromSeconds(5), ct: ct);
                 }
                 catch (HostHelperException e)
                 {
@@ -880,11 +898,11 @@ public static class ServerApi
 
         // ---- NAS shares and the Samba Inbox (through the host helper)
         app.MapGet("/api/admin/mounts", async (CancellationToken ct) => await Helper(c, "mounts.list", null, ct));
-        app.MapPost("/api/admin/mounts", async (MountBody b, CancellationToken ct) => await Helper(c, "mounts.add", b, ct, TimeSpan.FromSeconds(60)));
+        app.MapPost("/api/admin/mounts", async (MountBody b, CancellationToken ct) => await Helper(c, "mounts.add", b, ct, TimeSpan.FromMinutes(10)));
         app.MapDelete("/api/admin/mounts/{name}", async (string name, CancellationToken ct) => await Helper(c, "mounts.remove", new { name }, ct));
         app.MapGet("/api/admin/samba", async (CancellationToken ct) => await Helper(c, "samba.status", null, ct));
         app.MapPost("/api/admin/samba", async (SambaBody b, CancellationToken ct) =>
-            await Helper(c, b.Enabled == false ? "samba.disable" : "samba.enable", new { username = b.Username, password = b.Password, path = c.Server.InboxDir }, ct, TimeSpan.FromSeconds(240)));
+            await Helper(c, b.Enabled == false ? "samba.disable" : "samba.enable", new { password = b.Password }, ct, TimeSpan.FromMinutes(10)));
     }
 
     private static async Task<IResult> Helper(ServerContext c, string cmd, object? args, CancellationToken ct, TimeSpan? timeout = null)

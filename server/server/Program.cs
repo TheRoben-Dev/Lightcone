@@ -7,6 +7,7 @@ using Lightcone.Host.Library;
 using Lightcone.Host.Lights;
 using Lightcone.Host.Plex;
 using Lightcone.Web;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Http.Json;
 
 var opts = WebOptions.FromEnvironment();
@@ -17,6 +18,10 @@ var adminKeyFile = Path.Combine(opts.DataDir, "admin.key");
 if (args is ["pair", ..])
 {
     return await Cli.PairAsync(opts, adminKeyFile);
+}
+if (args is ["reset-password", var resetUser, ..])
+{
+    return await Cli.ResetPasswordAsync(opts, adminKeyFile, resetUser);
 }
 if (args is ["version", ..] or ["--version", ..])
 {
@@ -69,11 +74,60 @@ var app = builder.Build();
 
 jellyfin.BecameReady += () =>
 {
-    _ = Task.Run(households.EnsureAllSignedInAsync);
+    _ = Task.Run(async () =>
+    {
+        await EnsureDefaultLibrariesAsync();
+        await households.EnsureAllSignedInAsync();
+    });
     ingest.Start();
 };
+
+// First start: Movies and Shows libraries on the folders the installer made (once; removing them later sticks).
+async Task EnsureDefaultLibrariesAsync()
+{
+    var marker = Path.Combine(opts.DataDir, "libraries.created");
+    if (File.Exists(marker))
+    {
+        return;
+    }
+    try
+    {
+        var existing = await jellyfin.LibrariesAsync(CancellationToken.None);
+        if (existing.GetArrayLength() == 0)
+        {
+            foreach (var (name, type, folder) in new[] { ("Movies", "movies", "Movies"), ("Shows", "tvshows", "Shows") })
+            {
+                var dir = Path.Combine(server.MediaDir, folder);
+                Directory.CreateDirectory(dir);
+                await jellyfin.AddLibraryAsync(name, type, [dir], CancellationToken.None);
+            }
+            AppLog.Info("server: made the Movies and Shows libraries");
+        }
+        File.WriteAllText(marker, DateTime.UtcNow.ToString("O"));
+    }
+    catch (Exception e)
+    {
+        AppLog.Warn($"server: couldn't make the default libraries: {e.GetType().Name}: {e.Message}");
+    }
+}
 _ = Task.Run(() => jellyfin.RunAsync(server.MetadataLanguage, server.MetadataCountry, server.HwAccel, CancellationToken.None));
-_ = Task.Run(() => updater.LoopAsync(() => false, CancellationToken.None));
+if (hostHelper.Available)
+{
+    // Docker installs: the host helper pulls the new images and recreates the stack (it outlives this container).
+    updater.External = async (version, channel) =>
+    {
+        try
+        {
+            await hostHelper.CallAsync("update", new { version, channel }, TimeSpan.FromMinutes(10));
+            return null;
+        }
+        catch (HostHelperException e)
+        {
+            return e.Message;
+        }
+    };
+}
+_ = Task.Run(() => updater.LoopAsync(() => households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
 
 // ---------------- security ----------------
 
@@ -123,7 +177,17 @@ app.Use(async (ctx, next) =>
     }
     ctx.Items["account"] = account;
     Cur.Value = households.Get(account);
-    await next();
+    try
+    {
+        await next();
+    }
+    catch (Exception e) when (e is HttpRequestException or HostHelperException && !ctx.Response.HasStarted)
+    {
+        // Jellyfin or the host helper said no: tell the page why instead of a bare 500.
+        AppLog.Warn($"server: {ctx.Request.Method} {path}: {e.Message}");
+        ctx.Response.StatusCode = 502;
+        await ctx.Response.WriteAsJsonAsync(new { error = e.Message });
+    }
 });
 
 static string? BearerOf(HttpContext ctx) =>
@@ -444,7 +508,7 @@ app.MapPut("/api/settings", (SettingsBody b) =>
         Cur.Host.SaveSettings(b.App);
         Cur.Host.ApplyDemo(b.App.DemoLibrary);
     }
-    if (b.Web != null)
+    if (b.Web != null && Cur.Account.IsAdmin)
     {
         webSettings = b.Web;
         webSettings.Save(webSettingsFile);
@@ -811,7 +875,44 @@ internal static class Cli
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
             var code = doc.RootElement.GetProperty("code").GetString();
             var minutes = doc.RootElement.GetProperty("minutes").GetInt32();
-            Console.WriteLine($"Pairing code: {code}" + (minutes > 0 ? $"  (valid {minutes} minutes)" : ""));
+            var setup = doc.RootElement.TryGetProperty("setup", out var su) && su.GetBoolean();
+            Console.WriteLine(setup
+                ? $"Setup code: {code}  (enter it on the setup page to create the owner account)"
+                : $"Pairing code: {code}" + (minutes > 0 ? $"  (valid {minutes} minutes)" : ""));
+            return 0;
+        }
+        catch (HttpRequestException e)
+        {
+            Console.Error.WriteLine($"Lightcone Server isn't answering on port {opts.Port}: {e.Message}");
+            return 1;
+        }
+    }
+
+    public static async Task<int> ResetPasswordAsync(WebOptions opts, string keyFile, string username)
+    {
+        if (!File.Exists(keyFile))
+        {
+            Console.Error.WriteLine($"No admin key at {keyFile}.");
+            return 1;
+        }
+        using var http = new HttpClient();
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{opts.Port}/api/reset/admin")
+        {
+            Content = JsonContent.Create(new { username }),
+        };
+        req.Headers.Add("X-Admin-Key", File.ReadAllText(keyFile).Trim());
+        try
+        {
+            using var res = await http.SendAsync(req);
+            var text = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+            {
+                Console.Error.WriteLine(res.StatusCode == System.Net.HttpStatusCode.NotFound ? $"No account called {username}." : $"The server said {(int)res.StatusCode}.");
+                return 1;
+            }
+            using var doc = JsonDocument.Parse(text);
+            Console.WriteLine($"New password for {username}: {doc.RootElement.GetProperty("password").GetString()}");
+            Console.WriteLine("Sign in with it and change it under Account.");
             return 0;
         }
         catch (HttpRequestException e)
