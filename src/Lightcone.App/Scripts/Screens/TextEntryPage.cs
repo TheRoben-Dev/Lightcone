@@ -86,6 +86,13 @@ public partial class TextEntryPage : Screen
         }
     }
 
+    /// <summary>Text sent from the phone remote: replaces what's there.</summary>
+    public void Receive(string text)
+    {
+        SetText(text.Length <= 400 ? text : text[..400]);
+        Feedback.Play(Cue.Confirm);
+    }
+
     private void SetText(string s)
     {
         _text = s;

@@ -21,6 +21,9 @@ public sealed class RemoteServer : IDisposable
 {
     public const int DefaultPort = 8642;
 
+    /// <summary>Queued text from the phone starts with this (see /api/text).</summary>
+    public const string TextPrefix = "text:";
+
     public static readonly string[] Commands =
     [
         "up", "down", "left", "right", "accept", "back", "menu", "options", "playpause", "skipback", "skipforward",
@@ -243,6 +246,13 @@ public sealed class RemoteServer : IDisposable
                 if (_commands.Count < 50)
                 {
                     _commands.Enqueue(c);
+                }
+                return ("200 OK", "application/json", "{\"ok\":true}");
+            case "/api/text" when method == "POST" && q.GetValueOrDefault("t") is { Length: > 0 and <= 1000 } t:
+                // Typed on the phone for the text field that's open (a long Home Assistant token, a server address).
+                if (_commands.Count < 50)
+                {
+                    _commands.Enqueue(TextPrefix + t);
                 }
                 return ("200 OK", "application/json", "{\"ok\":true}");
             default:

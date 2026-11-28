@@ -17,6 +17,17 @@ public sealed class DemoSource : IMediaSource
 
     public IReadOnlyList<MediaItem> Items { get; }
 
+    /// <summary>End credits on every sample movie (the last six minutes); every other one has a scene after them.</summary>
+    public IReadOnlyList<Marker> MarkersOf(string itemId)
+    {
+        if (Items.FirstOrDefault(i => i.Id == itemId) is not { Kind: MediaKind.Movie, Duration: { } d } item)
+        {
+            return [];
+        }
+        var n = int.Parse(item.Id.Split(':')[^1], CultureInfo.InvariantCulture);
+        return [new Marker(Marker.Credits, d - 360, n % 2 == 0 ? d - 75 : d, Final: true)];
+    }
+
     private static readonly string[] Patterns = ["testsrc2", "smptehdbars", "rgbtestsrc", "testsrc", "pal100bars", "yuvtestsrc"];
 
     public DemoSource(DateTime? now = null)
@@ -53,6 +64,7 @@ public sealed class DemoSource : IMediaSource
                 Genres = [m.Genre],
                 Collections = i is 1 or 6 or 8 ? ["After Dark Collection"] : [],
                 Directors = [directors[i % directors.Length]],
+                Countries = i is 0 or 3 or 7 or 9 ? ["Sweden"] : ["United States of America"],
                 Overview = m.Overview,
                 Duration = m.Minutes * 60,
                 Added = t0.AddDays(-i * 3),

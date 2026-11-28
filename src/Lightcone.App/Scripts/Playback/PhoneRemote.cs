@@ -111,6 +111,18 @@ public partial class PhoneRemote : Node
 
     private static void Run(string c)
     {
+        if (c.StartsWith(RemoteServer.TextPrefix, StringComparison.Ordinal))
+        {
+            if (Main.Instance.TopOrNull is Screens.TextEntryPage page)
+            {
+                page.Receive(c[RemoteServer.TextPrefix.Length..]);
+            }
+            else
+            {
+                Main.Instance.Toast("Open a text field first, then send the text from your phone.");
+            }
+            return;
+        }
         var svc = PlayerService.Instance;
         var playing = svc.Current != null;
         switch (c)

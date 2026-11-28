@@ -102,7 +102,7 @@ public partial class ProjectorIntro : Control
         if (cur != _for)
         {
             _for = cur;
-            var video = cur != null && cur.Kind is MediaKind.Movie or MediaKind.Episode;
+            var video = cur != null && cur.Kind is MediaKind.Movie or MediaKind.Episode && !(PreShow.Active && cur.SourceId == PlayerService.ExtraSource);
             if (video && Enabled && (!Svc.FrameShown || Hold))
             {
                 _t = 0;

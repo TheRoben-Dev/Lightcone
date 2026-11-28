@@ -76,6 +76,9 @@ public sealed record MediaItem
     /// <summary>Directors of a movie, when the source lists them (used for automatic collections).</summary>
     public IReadOnlyList<string> Directors { get; init; } = [];
 
+    /// <summary>Countries of production (Plex country tags, Jellyfin production locations); festival nights use them.</summary>
+    public IReadOnlyList<string> Countries { get; init; } = [];
+
     /// <summary>
     /// On the online watchlist but not in any library (a Plex watchlist title your server doesn't
     /// have): it can be looked at and taken off the watchlist, not played.

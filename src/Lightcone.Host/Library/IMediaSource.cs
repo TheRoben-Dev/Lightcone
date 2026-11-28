@@ -71,6 +71,9 @@ public interface IMediaSource
     Task<ItemDetails?> DetailsAsync(MediaItem item, CancellationToken ct = default) => Task.FromResult<ItemDetails?>(null);
 
     /// <summary>Ids of this source's movies and shows a person is in (as cast or crew).</summary>
+    /// <summary>Saves the person's 1–5 star rating of a title on the server (0 clears it).</summary>
+    Task RateAsync(MediaItem item, int stars, CancellationToken ct = default) => Task.CompletedTask;
+
     Task<IReadOnlyList<string>> TitlesWithAsync(Person person, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>>([]);
 
     /// <summary>Whether the server is reached away from home (remote address or relay): picks the away quality.</summary>
@@ -128,7 +131,7 @@ public enum PlaybackState
 }
 
 /// <summary>A skippable section of a video (seconds).</summary>
-public sealed record Marker(string Kind, double Start, double End)
+public sealed record Marker(string Kind, double Start, double End, bool Final = false)
 {
     public const string Intro = "intro", Credits = "credits";
 

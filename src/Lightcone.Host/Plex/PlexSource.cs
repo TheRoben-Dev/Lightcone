@@ -182,6 +182,26 @@ public sealed class PlexSource : IMediaSource
         }
     }
 
+    /// <summary>Plex keeps user ratings out of 10: one star is 2.</summary>
+    public async Task RateAsync(MediaItem item, int stars, CancellationToken ct = default)
+    {
+        if (Base is not { } b)
+        {
+            return;
+        }
+        var url = string.Create(CultureInfo.InvariantCulture,
+            $"{b}/:/rate?key={RatingKey(item.Id)}&identifier=com.plexapp.plugins.library&rating={(stars <= 0 ? -1 : stars * 2)}");
+        try
+        {
+            await _client.SendAsync(HttpMethod.Put, url, _entry.AccessToken, ct);
+            AppLog.Info($"plex {Name}: rated {item.Id} {stars}/5");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or PlexAuthException)
+        {
+            AppLog.Warn($"plex {Name}: rating not sent: {e.Message}");
+        }
+    }
+
     public void OnWatched(MediaItem item, bool watched)
     {
         if (Base is not { } b)
@@ -616,7 +636,7 @@ public sealed class PlexSource : IMediaSource
                 {
                     continue;
                 }
-                list.Add(new Marker(kind, s / 1000, e / 1000));
+                list.Add(new Marker(kind, s / 1000, e / 1000, x.TryGetProperty("final", out var f) && f.ValueKind == JsonValueKind.True));
             }
         }
         return list;
@@ -896,6 +916,11 @@ public sealed class PlexSource : IMediaSource
         {
             directors.AddRange(ds.EnumerateArray().Select(d => PlexClient.Str(d, "tag")).OfType<string>().Take(3));
         }
+        var countries = new List<string>();
+        if (m.TryGetProperty("Country", out var cty) && cty.ValueKind == JsonValueKind.Array)
+        {
+            countries.AddRange(cty.EnumerateArray().Select(c => PlexClient.Str(c, "tag")).OfType<string>().Take(3));
+        }
         var rating = PlexClient.Num(m, "audienceRating") ?? PlexClient.Num(m, "rating");
         var duration = PlexClient.Num(m, "duration") is { } ms ? ms / 1000 : (double?)null;
         var added = PlexClient.Num(m, "addedAt") is { } a ? DateTimeOffset.FromUnixTimeSeconds((long)a).UtcDateTime : DateTime.MinValue;
@@ -964,6 +989,7 @@ public sealed class PlexSource : IMediaSource
             Guid = PlexClient.Str(m, "guid"),
             Collections = collections,
             Directors = directors,
+            Countries = countries,
             ContentRating = PlexClient.Str(m, "contentRating") is { Length: > 0 } cr ? cr : null,
             Rating = rating is > 0 and <= 10 ? Math.Round(rating.Value, 1) : null,
         };

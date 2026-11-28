@@ -3,6 +3,24 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.12.0
+
+The cinema round. Everything here is optional: Settings → Cinema turns each part on or off.
+
+- Pre-show trailers: before a movie you start from the beginning, up to three trailers of films in your library you haven't seen (ones that share a genre first). A skips a trailer, Start (S on the desktop) skips them all. Then a "Feature presentation" card, and the film.
+- Lights down: the menus fade out and the picture fades in as the film starts. With room lights linked, your lights dim to the level you pick over a few seconds, and come back up when you pause for a while, stop, or the credits start. Episodes can dim the room too.
+- Room lights: Philips Hue (rooms and zones, press the bridge button to pair), IKEA Dirigera, LIFX, WiZ, Govee (LAN Control on), Nanoleaf and Home Assistant, which also covers HomeKit, Zigbee, Z-Wave and Matter lights. On a Mac, Apple Home works through two Shortcuts you name. Everything talks over your own network, with no accounts or cloud. Link more than one system if your home mixes brands, and pick which rooms or lights follow the film.
+- Credits: the lights come up when the final credits start, and if there's a scene after the credits, a note tells you to stay.
+- Ticket stubs: every film you finish prints a cinema ticket with the date, time and a seat. The Ticket box (Stats, or See all on Home's Tickets row) keeps them all; films you watched before 0.12 get theirs too.
+- Review card: after a film, rate it 1 to 5 stars. The stars go on the stub and to your Plex rating (or a Jellyfin like for 4 stars and up). Then the usher stamps it ADMITTED and tears it, in 3D: the poster half rips off along the perforation and falls away.
+- Usher's pick: a "What's on tonight" card on Home with one film that ends before the time you set (23:00 by default; left and right change it). Another pick shows a different one. After that time, it suggests something short.
+- Festival nights: themed programmes made from your library each week (an 80s night, a director's retrospective, Swedish cinema...), three films each, with their own poster. Play the programme runs them back to back.
+- Projector hum: a quiet projector sound on pause and in the menus, never during the film, under the menu sound levels from 0.11.2.
+- Film grain (subtle or film) and, for scope films with bars, a velvet curtain lit by the picture or a soft vignette instead of black bars.
+- The phone remote can type into Lightcone's text boxes.
+- Ambient mode no longer comes up right after a film: its idle clock now only runs on the menus, not while you watch, and it never starts while something is playing.
+- A stream that drops before the end (the computer slept, Wi-Fi blinked, the server timed out) no longer counts as finishing the movie: Lightcone opens it again where it stopped, and if it drops again it stops with your place saved. No watched mark, ticket or review for a film you didn't finish.
+
 ## 0.11.4
 
 - Big libraries stay smooth: Movies and Shows only build the posters on screen and reuse them as you scroll, instead of one for every title. With 8,000 movies, switching tabs went from several seconds to a tenth of a second, and holding down through the grid no longer stutters.

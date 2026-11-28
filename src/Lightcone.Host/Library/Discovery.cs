@@ -16,7 +16,9 @@ public sealed partial class MediaLibrary
         ("picks", "Top picks for you"),
         ("recent", "Recently added"),
         ("collections", "Collections"),
+        ("festivals", "Festival nights"),
         ("libraries", "Your libraries (one row per server)"),
+        ("tickets", "Ticket box"),
     ];
 
     /// <summary>Which section of <see cref="HomeSections"/> a Home row belongs to.</summary>
@@ -33,7 +35,7 @@ public sealed partial class MediaLibrary
     {
         // Remembered until the library or watched state changes: Home opens without recomputing
         // recommendations over the whole library each time.
-        var key = $"{string.Join(',', order ?? [])}|{string.Join(',', hidden ?? [])}|{perRow}";
+        var key = $"{string.Join(',', order ?? [])}|{string.Join(',', hidden ?? [])}|{perRow}|{FestivalSeed(DateTime.Now)}";  // festivals change weekly
         var version = StateVersion;
         if (_homeCache is { } hit && hit.Version == version && hit.Key == key)
         {

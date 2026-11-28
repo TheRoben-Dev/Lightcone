@@ -51,6 +51,10 @@ public partial class PlayerScreen : Screen
     private Image? _tileImage;
     private Button? _prevChapter;
     private Button? _nextChapter;
+    private ColorRect _curtain = null!;
+    private Control _featureCard = null!;
+    private string? _fadeFor;
+    private float _fade;
 
     public override bool FullScreen => true;
 
@@ -82,6 +86,13 @@ public partial class PlayerScreen : Screen
         _pausedIcon.GrowHorizontal = GrowDirection.Both;
         _pausedIcon.GrowVertical = GrowDirection.Both;
         root.AddChild(_pausedIcon);
+
+        // Lights down without the intro: the picture fades up out of black.
+        _curtain = new ColorRect { Color = Colors.Black, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        _curtain.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        root.AddChild(_curtain);
+        _featureCard = new FeatureCard();
+        root.AddChild(_featureCard);
 
         _intro = new ProjectorIntro();
         root.AddChild(_intro);
@@ -130,7 +141,17 @@ public partial class PlayerScreen : Screen
         timeRow.AddChild(_status);
         timeRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
         _skip = new Button { Text = "Skip intro", Visible = false, FocusMode = FocusModeEnum.None, TooltipText = "Skip" };
-        _skip.Pressed += Svc.SkipMarker;
+        _skip.Pressed += () =>
+        {
+            if (InPreShow)
+            {
+                PreShow.Next();
+            }
+            else
+            {
+                Svc.SkipMarker();
+            }
+        };
         timeRow.AddChild(_skip);
         _bar = new SeekBar { CustomMinimumSize = new Vector2(0, 26) };
         _bar.Seek += f =>
@@ -197,6 +218,7 @@ public partial class PlayerScreen : Screen
         B("Full screen", "Full screen (F)", ToggleFullscreen);
         B("✕", "Stop (Esc)", () =>
         {
+            PreShow.Cancel();
             Svc.Stop();
             App.Pop();
         });
@@ -274,6 +296,17 @@ public partial class PlayerScreen : Screen
 
     private void OnFinished(MediaItem done)
     {
+        if (PreShow.Active && done.SourceId == PlayerService.ExtraSource)
+        {
+            PreShow.Next();
+            return;
+        }
+        if (done.Kind == MediaKind.Movie && Svc.Programme != null && Svc.UpNextFor(done) is { } film)
+        {
+            App.Toast($"Next in {Svc.ProgrammeName}: {film.Title}");
+            Svc.PlayNext(auto: false);
+            return;
+        }
         // The sleep timer set to "end of this episode" stops here.
         if (Svc.SleepEndsHere())
         {
@@ -527,6 +560,30 @@ public partial class PlayerScreen : Screen
     /// <summary>Shows the controls for a few seconds.</summary>
     private void Poke() => _osdLeft = OsdSeconds;
 
+    /// <summary>A pre-show trailer is playing.</summary>
+    private static bool InPreShow => PreShow.Active && Svc.Current?.SourceId == PlayerService.ExtraSource && PreShow.CardLeft <= 0;
+
+    /// <summary>
+    /// Lights down (with the projector intro off): a film starts in black and fades up over the
+    /// Lights down time once its first frame is there. The intro has its own reveal.
+    /// </summary>
+    private void UpdateCurtain(double delta)
+    {
+        var cur = Svc.Current;
+        if (cur?.Id != _fadeFor)
+        {
+            _fadeFor = cur?.Id;
+            var feature = cur != null && cur.Kind is MediaKind.Movie or MediaKind.Episode && cur.SourceId != PlayerService.ExtraSource;
+            _fade = feature && Host.Settings.LightsDown && !ProjectorIntro.Enabled && Anim.Enabled ? 1 : 0;
+        }
+        if (_fade > 0 && Svc.FrameShown)
+        {
+            _fade = Mathf.MoveToward(_fade, 0, (float)delta / Math.Max(1, Host.Settings.LightsDownSeconds));
+        }
+        _curtain.Visible = _fade > 0.001f;
+        _curtain.Color = new Color(0, 0, 0, _fade);
+    }
+
     public override void _Process(double delta)
     {
         var paused = Svc.Paused;
@@ -534,7 +591,9 @@ public partial class PlayerScreen : Screen
         {
             _osdLeft -= delta;
         }
-        var show = (_osdLeft > 0 || paused || !Svc.HasVideo || _showInfo || (_card.Visible && _askStill)) && !_intro.Visible;
+        UpdateCurtain(delta);
+        _featureCard.Visible = PreShow.CardLeft > 0;
+        var show = (_osdLeft > 0 || (paused && !_featureCard.Visible) || !Svc.HasVideo || _showInfo || (_card.Visible && _askStill)) && !_intro.Visible && !_featureCard.Visible;
         var target = show ? 1f : 0f;
         _osd.Modulate = _osd.Modulate with { A = Mathf.MoveToward(_osd.Modulate.A, target, (float)delta * 5f) };
         // VRR: match the video's rate only while nothing is on screen and nobody is pressing anything;
@@ -556,7 +615,7 @@ public partial class PlayerScreen : Screen
         UpdatePreview(d);
         UpdateCard(delta);
         var marker = Svc.ActiveMarker;
-        _skip.Visible = marker != null && !(_card.Visible && Svc.NextInsteadOfCredits != null);
+        _skip.Visible = marker != null && !(_card.Visible && Svc.NextInsteadOfCredits != null) || InPreShow;
         var status = new List<string>();
         if (Math.Abs(Svc.Speed - 1) > 0.001)
         {
@@ -579,7 +638,12 @@ public partial class PlayerScreen : Screen
             status.Add("Clear voices");
         }
         _status.Text = status.Count > 0 ? "    " + string.Join("  ·  ", status) : "";
-        if (marker != null)
+        if (InPreShow)
+        {
+            var label = PreShow.TrailersLeft > 0 ? "Skip trailer" : "Skip pre-show";
+            _skip.Text = Desktop ? label : $"{Pad.Glyph(Pad.Accept)}  {label}    {Pad.Glyph(Pad.Menu)}  Skip pre-show";
+        }
+        else if (marker != null)
         {
             var label = Svc.SkipLabel ?? marker.Label;
             _skip.Text = Desktop ? label : $"{Pad.Glyph(Pad.Secondary)}  {label}";
@@ -603,6 +667,26 @@ public partial class PlayerScreen : Screen
             return;
         }
         Svc.NoteInput();
+        if (_featureCard.Visible && (e.IsAction(Pad.Accept) || e.IsAction(Pad.Menu)) && !e.IsEcho())
+        {
+            PreShow.Begin();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (InPreShow && (e.IsAction(Pad.Accept) || e.IsAction(Pad.Menu) || e is InputEventKey { Keycode: Key.S or Key.Enter }) && !e.IsEcho())
+        {
+            if (e.IsAction(Pad.Menu) || e is InputEventKey { Keycode: Key.S })
+            {
+                PreShow.SkipAll();
+            }
+            else
+            {
+                PreShow.Next();
+            }
+            Poke();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (_card.Visible && e.IsAction(Pad.Accept) && !e.IsEcho())
         {
             PlayNextNow();
@@ -689,6 +773,7 @@ public partial class PlayerScreen : Screen
     public override bool OnBack()
     {
         Svc.NoteInput();
+        PreShow.Cancel();
         if (_card.Visible)
         {
             DismissCard();

@@ -495,7 +495,104 @@ public partial class PlayerService : Node
             var pool = fresh.Count > 0 && Random.Shared.Next(3) > 0 ? fresh : eps;
             return pool[Random.Shared.Next(pool.Count)];
         }
+        if (done != null && Programme is { } prog && prog.FindIndex(f => f.Id == done.Id) is >= 0 and var at)
+        {
+            return at + 1 < prog.Count ? prog[at + 1] : null;
+        }
         return done == null ? null : Host.Library.NextAfter(done);
+    }
+
+    /// <summary>A festival night's films, played back to back (null = none).</summary>
+    public List<MediaItem>? Programme { get; private set; }
+
+    public string? ProgrammeName { get; private set; }
+
+    /// <summary>Starts a programme: its films play one after another (the first may get the pre-show).</summary>
+    public void SetProgramme(string name, IReadOnlyList<MediaItem> films)
+    {
+        Programme = films.ToList();
+        ProgrammeName = name;
+        AppLog.Info($"programme '{name}': {string.Join(", ", films.Select(f => f.Id))}");
+    }
+
+    /// <summary>
+    /// When something stops: the item, where it got to, its length, and whether it ran to the end
+    /// (Lights down puts the room back, Ticket stubs and the Review card follow). Fires once per stop.
+    /// </summary>
+    public event Action<MediaItem, double, double?, bool>? Ended;
+
+    private string? _endedFor;
+    private (string Id, DateTime At)? _reconnected;
+
+    /// <summary>
+    /// The stream stopped well before the film's end: the server or network dropped it (the
+    /// computer slept, the screen went off, Wi-Fi blinked, a Plex session timed out). That is not
+    /// the end of the movie, so it's never marked watched or reviewed. The first time, the same
+    /// spot is opened again; if it drops again within a minute, playback stops with the place
+    /// saved and says so.
+    /// </summary>
+    private bool EndedEarly(MediaItem item)
+    {
+        var full = item.Duration ?? Duration;
+        if (full is not { } d || d < 120 || item.PlayUrl?.StartsWith("av://", StringComparison.Ordinal) == true)
+        {
+            return false;  // unknown length, a clip, or a generated sample: trust the end
+        }
+        var at = _mpv?.Position ?? Position;
+        if (at >= d - Math.Max(90, d * 0.05))
+        {
+            return false;  // the end, or the credits
+        }
+        _ending = true;  // until the reload below starts (Play clears it)
+        // What gets saved on the way out (the reload or the stop) is the place in the whole film,
+        // not the end of the broken stream, whose own length may be all that arrived.
+        Position = at;
+        Duration = d;
+        var again = _reconnected is { } r && r.Id == item.Id && DateTime.UtcNow - r.At < TimeSpan.FromMinutes(1);
+        AppLog.Warn($"stream of {item.Id} ended early at {at:0}s of {d:0}s{(again ? ", again: stopping" : ", opening it again")}");
+        if (again || item.SourceId == ExtraSource)
+        {
+            _reconnected = null;
+            Callable.From(() =>
+            {
+                if (Current?.Id != item.Id)
+                {
+                    return;
+                }
+                Position = at;
+                Stop();  // saves the place; not finished
+                if (item.SourceId != ExtraSource)
+                {
+                    Main.Instance.Error($"Lost the stream from the server at {MediaItem.FormatDuration(at, true)}. Your place is saved: Resume carries on from there.");
+                }
+            }).CallDeferred();
+            return true;
+        }
+        _reconnected = (item.Id, DateTime.UtcNow);
+        var paused = _mpv?.Paused ?? false;
+        Callable.From(() =>
+        {
+            if (Current?.Id == item.Id)
+            {
+                Play(item, startAt: at);
+                if (paused)
+                {
+                    Pause(true);
+                }
+                Main.Instance.Toast("The stream dropped: picking up where it stopped");
+            }
+        }).CallDeferred();
+        return true;
+    }
+
+    private void NoteEnded(MediaItem item, double position, double? duration, bool finished)
+    {
+        if (_endedFor == item.Id)
+        {
+            return;
+        }
+        _endedFor = item.Id;
+        Ended?.Invoke(item, position, duration, finished);
     }
 
     /// <summary>Episodes in a row that started by themselves (no button pressed since): for "Still watching?".</summary>
@@ -644,6 +741,16 @@ public partial class PlayerService : Node
         {
             _shufflePlayed.Add(item.Id);
         }
+        if (Current is { } before && before.Id != item.Id)
+        {
+            NoteEnded(before, Position, Duration, false);
+        }
+        if (Programme != null && item.SourceId != ExtraSource && Programme.All(f => f.Id != item.Id))
+        {
+            Programme = null;
+            ProgrammeName = null;
+        }
+        _endedFor = null;
         RestoreVolume();
         var start = startAt ?? (fromStart ? 0 : Host.Library.PositionOf(item) ?? 0);
         if (startAt == null && start > 0 && Host.Settings.SmartResume && item.Kind is MediaKind.Movie or MediaKind.Episode)
@@ -689,6 +796,15 @@ public partial class PlayerService : Node
         {
             _mpv.Paused = !_mpv.Paused;
             SaveProgress(_mpv.Paused ? PlaybackState.Paused : PlaybackState.Playing);
+        }
+    }
+
+    /// <summary>Pauses or resumes without a progress report (the pre-show's card).</summary>
+    public void Pause(bool on)
+    {
+        if (_mpv != null && Current != null)
+        {
+            _mpv.Paused = on;
         }
     }
 
@@ -840,7 +956,10 @@ public partial class PlayerService : Node
         SaveProgress(PlaybackState.Stopped);
         FlushHistory();
         AppLog.Info($"stop {Current.Id} at {Position:0}s");
+        NoteEnded(Current, Position, Duration, false);
         Current = null;
+        Programme = null;
+        ProgrammeName = null;
         ShuffleShow = null;
         SleepLeft = null;
         SleepAtEnd = false;
@@ -954,6 +1073,10 @@ public partial class PlayerService : Node
                     Changed?.Invoke();
                     break;
                 case MpvEventId.EndFile when e.EndReason == 0 && Current is { } done && !_ending:
+                    if (EndedEarly(done))
+                    {
+                        break;
+                    }
                     _ending = true;
                     FlushHistory(finished: true);
                     if (done.SourceId != ExtraSource)
@@ -961,6 +1084,7 @@ public partial class PlayerService : Node
                         Host.Library.Report(done, Duration ?? Position, Duration, PlaybackState.Stopped);
                         NoteDownload(done);
                     }
+                    NoteEnded(done, Duration ?? Position, Duration, true);
                     Finished?.Invoke(done);
                     break;
             }
@@ -968,7 +1092,7 @@ public partial class PlayerService : Node
         if (Current != null)
         {
             Position = _mpv.Position ?? Position;
-            if (_mpv.GetString("eof-reached") == "yes" && !_ending && Current is { } item)
+            if (_mpv.GetString("eof-reached") == "yes" && !_ending && Current is { } item && !EndedEarly(item))
             {
                 // keep-open=yes: the end shows as eof-reached, not end-file.
                 _ending = true;
@@ -978,6 +1102,7 @@ public partial class PlayerService : Node
                     Host.Library.Report(item, Duration ?? Position, Duration, PlaybackState.Stopped);
                     NoteDownload(item);
                 }
+                NoteEnded(item, Duration ?? Position, Duration, true);
                 Finished?.Invoke(item);
             }
             ActiveMarker = Host.Library.MarkersOf(Current).FirstOrDefault(m => Position >= m.Start && Position < m.End - 1);

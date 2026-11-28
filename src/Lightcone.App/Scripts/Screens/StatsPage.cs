@@ -112,6 +112,12 @@ public partial class StatsPage : Screen
                 focusables.Add(row);
             }
         }
+        if (Host.Settings.TicketStubs)
+        {
+            var box = new ActionButton("Ticket box", () => App.Push(new TicketBoxPage()), "Every film you've finished, as ticket stubs with your ratings.");
+            col.AddChild(box);
+            focusables.Add(box);
+        }
         if (focusables.Count == 0)
         {
             var back = new ActionButton("Back", () => App.Pop(), "Back");

@@ -25,7 +25,18 @@ public partial class SmokeTest : Node
         // The animated background costs a lot under software rendering (CI); it would skew the
         // hold-to-repeat timing. It is switched on for the theme screenshots further down.
         // The run script starts the app with --demo: the sample library, played through libmpv's lavfi inputs.
-        Step("home", () => SetAnimatedBackground(false), wait: 2.0, tab: "Home");
+        // Usher's pick (0.12) is a row of buttons above the shelves; the controller steps below are
+        // about poster rows, so it's off until the v12 steps turn it on.
+        Step("home", () =>
+        {
+            SetAnimatedBackground(false);
+            Main.Instance.Host!.SaveSettings(Main.Instance.Host!.Settings with { UsherPick = false });
+            if (Main.Instance.TopOrNull is HomeScreen home)
+            {
+                home.Rebuild();
+                Callable.From(home.FocusDefault).CallDeferred();
+            }
+        }, wait: 2.0, tab: "Home");
         // Real joypad and keyboard events (not actions), through Pad's translation layer.
         Step("home-down", () => Tap(JoyButton.DpadDown), tab: "Home");
         Step("home-right", () => Tap(JoyButton.DpadRight), tab: "Home");
@@ -255,7 +266,7 @@ public partial class SmokeTest : Node
             }, wait: 2.5);
             Step("chapters-next", () => Tap(JoyButton.DpadDown), wait: 1.5);
             Step("chapters-options", () => Tap(JoyButton.Start), wait: 1.0);
-            Step("chapters-list", () => Tap(JoyButton.DpadDown, 8), wait: 1.0, expect: "Chapter: ");
+            Step("chapters-list", () => Tap(JoyButton.DpadDown, 8), wait: 1.0, expect: "Chapter: ");  // past Media volume (0.11.2)
             Step("chapters-pick", () =>
             {
                 Tap(JoyButton.DpadDown, 2);
@@ -321,6 +332,7 @@ public partial class SmokeTest : Node
         Step("playback-back", () => Press(Pad.Back), expect: "Playback");
         Step("settings-library-row", () => Press("ui_down"), expect: "Library");
         Step("settings-home", () => Press("ui_down"), expect: "Home");
+        Step("settings-cinema", () => Press("ui_down"), expect: "Cinema");
         Step("settings-remote", () => Press("ui_down"), expect: "Phone remote");
         Step("settings-appearance", () => Press("ui_down"), expect: "Appearance");
         Step("settings-sound", () => Press("ui_down"), expect: "Sound & feel");
@@ -418,6 +430,7 @@ public partial class SmokeTest : Node
         AddRelease09Steps();
         AddRelease10Steps();
         AddRelease11Steps();
+        AddRelease12Steps();
     }
 
     /// <summary>Stands in for a signed-in Plex watchlist: two titles the sample library doesn't have.</summary>
@@ -441,6 +454,162 @@ public partial class SmokeTest : Node
             }
             Main.Instance.Host!.Library.NotifyChanged();
         }
+    }
+
+    /// <summary>0.12.0 Cinema night: Usher's pick, festival nights, pre-show and Feature presentation, grain and curtain, Review card, Ticket box, Settings > Cinema, linking lights.</summary>
+    private void AddRelease12Steps()
+    {
+        Lightcone.Host.AppHost H() => Main.Instance.Host!;
+        Lightcone.Host.Library.MediaItem Movie(string title) => H().Library.Section(Lightcone.Host.Library.MediaKind.Movie).First(m => m.Title == title);
+        Step("v12-setup", () =>
+        {
+            Main.Instance.ApplyLayout("auto");
+            H().SaveSettings(H().Settings with { PreShowTrailers = 2, FilmGrain = "subtle", ScopeMatte = "curtain", ProjectorHum = true, UsherEndBy = "23:30", UsherPick = true });
+            Main.Instance.SwitchTab("Home");
+            if (Main.Instance.TopOrNull is HomeScreen home)
+            {
+                home.Rebuild();
+            }
+        }, wait: 1.5, tab: "Home");
+        Step("v12-home-usher", () => FindFocusable(GetTree().Root, "Another film that fits")?.GrabFocus(), wait: 1.0, expect: "Another pick", tab: "Home");
+        Step("v12-home-festivals", () => FindFocusable(GetTree().Root, "Swedish cinema")?.GrabFocus(), wait: 1.2, tab: "Home");
+        Step("v12-festival", () => Tap(JoyButton.A), wait: 1.5, expect: "Play the programme", tab: "Home");
+        Step("v12-festival-back", () => Tap(JoyButton.B), wait: 1.0, tab: "Home");
+        // The pre-show: two trailers from the sample library's extras, then the card, then the film.
+        Step("v12-preshow", () => MediaActions.Play(Movie("Signal & Noise"), fromStart: true), wait: 3.0);
+        Step("v12-preshow-next", () => Tap(JoyButton.A), wait: 2.5);
+        Step("v12-feature-card", () => Tap(JoyButton.Start), wait: 1.6);
+        Step("v12-feature", () => { }, wait: 5.0);
+        Step("v12-feature-stop", () =>
+        {
+            PreShow.Cancel();
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+        }, wait: 1.2, tab: "Home");
+        // A scope (2.39:1) picture on a 16:10 screen: grain on the picture, the curtain in the bars.
+        Step("v12-scope", () =>
+        {
+            PlayerService.Instance.Play(new Lightcone.Host.Library.MediaItem
+            {
+                Id = "file:scope", Title = "Scope test", Kind = Lightcone.Host.Library.MediaKind.Movie, SourceId = "file", SourceName = "File",
+                PlayUrl = "av://lavfi:smptehdbars=size=1280x536:rate=24:duration=60",
+            });
+            Main.Instance.ShowPlayer();
+        }, wait: 4.5);
+        Step("v12-scope-stop", () =>
+        {
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+        }, wait: 1.2, tab: "Home");
+        // After a film: the stub prints and five stars ask for a rating; the Ticket box keeps them.
+        Step("v12-review", () =>
+        {
+            var film = Movie("Harbor Lights");
+            var ticket = H().Tickets.Add(film, DateTime.Now);
+            Main.Instance.Push(new ReviewPage(film, ticket, true));
+        }, wait: 2.0, expect: "★");
+        Step("v12-review-five", () => Tap(JoyButton.DpadRight, 4), wait: 1.0, expect: "★");
+        // A rates it, and the usher tears the ticket (3D) before the page closes.
+        Step("v12-review-stamp", () => Tap(JoyButton.A), wait: 0.4);
+        Step("v12-review-tear", () => { }, wait: 0.45);
+        Step("v12-review-fall", () => { }, wait: 0.35);
+        Step("v12-review-rated", () => { }, wait: 1.2, tab: "Home");
+        Step("v12-ticket-box", () =>
+        {
+            var lib = H().Library;
+            lib.SetWatched(Movie("Undertow"), true);
+            lib.SetWatched(Movie("Paper Tigers"), true);
+            Main.Instance.Push(new TicketBoxPage());
+        }, wait: 1.5);
+        Step("v12-ticket-box-flip", () => Tap(JoyButton.DpadRight), wait: 1.0);
+        Step("v12-ticket-box-back", () => Tap(JoyButton.B), wait: 1.0, tab: "Home");
+        Step("v12-home-tickets", () => FindFocusable(GetTree().Root, "Ticket box: see all")?.GrabFocus(), wait: 1.0, tab: "Home");
+        // Settings > Cinema and linking lights (nothing to find on the CI network).
+        Step("v12-settings", () => Main.Instance.SwitchTab("Settings"), wait: 1.2, tab: "Settings");
+        Step("v12-settings-cinema", () =>
+        {
+            FindFocusable(GetTree().Root, "Pre-show, Lights down")?.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.2, tab: "Settings");
+        Step("v12-settings-cinema-lights", () => Tap(JoyButton.DpadDown, 6), wait: 1.0, tab: "Settings");
+        Step("v12-settings-cinema-more", () => Tap(JoyButton.DpadDown, 8), wait: 1.0, tab: "Settings");
+        Step("v12-lights-setup", () => Main.Instance.Push(new LightsSetupPage()), wait: 1.2, expect: "Hue Bridge");
+        Step("v12-lights-hue", () => Tap(JoyButton.A), wait: 9.0);
+        Step("v12-lights-back", () => { Tap(JoyButton.B); Tap(JoyButton.B); }, wait: 1.2, tab: "Settings");
+        // Desktop parity.
+        Step("v12-desktop-home", () =>
+        {
+            Main.Instance.ApplyLayout("desktop");
+            Main.Instance.SwitchTab("Home");
+        }, wait: 1.5, tab: "Home");
+        Step("v12-desktop-ticket-box", () => Main.Instance.Push(new TicketBoxPage()), wait: 1.5);
+        Step("v12-desktop-ticket-box-back", () => Key(Godot.Key.Escape), wait: 1.0, tab: "Home");
+        Step("v12-desktop-settings", () =>
+        {
+            Main.Instance.SwitchTab("Settings");
+        }, wait: 1.2, tab: "Settings");
+        Step("v12-desktop-cinema", () => Click(FindFocusable(GetTree().Root, "Pre-show, Lights down")), wait: 1.2, tab: "Settings");
+        // The screensaver never comes up over a film, and the idle clock doesn't run while one plays.
+        Step("v12-ambient-blocked", () =>
+        {
+            H().SaveSettings(H().Settings with { PreShowTrailers = 0 });
+            MediaActions.Play(Movie("Signal & Noise"), fromStart: true);
+            Main.Instance.ShowAmbient();
+            if (Main.Instance.AmbientShowing)
+            {
+                throw new InvalidOperationException("ambient mode started over a playing film");
+            }
+        }, wait: 2.0);
+        Step("v12-ambient-idle", () =>
+        {
+            if (Main.Instance.IdleSeconds > 0.5)
+            {
+                throw new InvalidOperationException($"idle clock ran during playback: {Main.Instance.IdleSeconds:0.0}s");
+            }
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+        }, wait: 1.2);
+        // A stream that drops before the end (sleep, Wi-Fi, a server timeout) isn't the end of the
+        // film: it's opened again once, then stops with the place saved. Never watched, never reviewed.
+        if (System.Environment.GetEnvironmentVariable("SMOKE_CHAPTERS") is { Length: > 0 } clip)
+        {
+            var dropped = new Lightcone.Host.Library.MediaItem
+            {
+                Id = "file:dropped", Title = "Dropped stream", Kind = Lightcone.Host.Library.MediaKind.Movie, SourceId = "file", SourceName = "File",
+                PlayUrl = clip, Duration = 6000,  // the server says 100 minutes; the stream gives out after one
+            };
+            Step("v12-stream-drop", () =>
+            {
+                PlayerService.Instance.Play(dropped, fromStart: true);
+                Main.Instance.ShowPlayer();
+            }, wait: 1.5);
+            Step("v12-stream-drop-near", () => PlayerService.Instance.SeekTo(55), wait: 9.0);
+            Step("v12-stream-drop-saved", () =>
+            {
+                if (PlayerService.Instance.Current != null)
+                {
+                    throw new InvalidOperationException("still playing after the stream dropped twice");
+                }
+                if (H().Library.IsWatched(dropped.Id))
+                {
+                    throw new InvalidOperationException("a dropped stream was marked watched");
+                }
+                if (Main.Instance.TopOrNull is ReviewPage)
+                {
+                    throw new InvalidOperationException("a dropped stream asked for a review");
+                }
+                if (Main.Instance.TopOrNull is PlayerScreen)
+                {
+                    Main.Instance.Pop();
+                }
+            }, wait: 1.2);
+        }
+        Step("v12-done", () =>
+        {
+            Main.Instance.ApplyLayout("auto");
+            H().SaveSettings(H().Settings with { PreShowTrailers = 0, FilmGrain = "off", ScopeMatte = "black", ProjectorHum = false });
+            Main.Instance.SwitchTab("Home");
+        }, wait: 1.0, tab: "Home");
     }
 
     /// <summary>0.11.0: collection shelves, franchise / director collections, the watchlist page with titles not on the server.</summary>
