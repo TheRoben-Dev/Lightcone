@@ -1,5 +1,5 @@
 // App-wide state: route, layout size class, settings and theme, toasts.
-import { api, type AppSettings, type WebSettings } from './api';
+import { api, type Account, type AppSettings, type WebSettings } from './api';
 import { applyTheme, findTheme, withSwatch, type Theme } from './themes';
 import { sound } from './sound';
 
@@ -25,6 +25,10 @@ class AppState {
   theme = $state<Theme>(findTheme('lightcone'));
   toast = $state<{ text: string; kind: 'info' | 'error' | 'good'; id: number } | null>(null);
   version = $state('');
+  /** Who's signed in on this device. */
+  account = $state<Account | null>(null);
+  /** Showing Who's watching? over the app (switching profiles). */
+  switching = $state(false);
   /** Bumped when library state changes (watched, watchlist), so open pages refetch. */
   dirty = $state(0);
   playing = $state(false);
@@ -91,6 +95,10 @@ class AppState {
     if (!this.web) return;
     this.web = { ...this.web, ...patch };
     await api.saveSettings(undefined, this.web);
+  }
+
+  get isAdmin() {
+    return this.account?.role === 'owner' || this.account?.role === 'admin';
   }
 
   notify(text: string, kind: 'info' | 'error' | 'good' = 'info') {

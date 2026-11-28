@@ -325,16 +325,29 @@ public static class ServerApi
     }
 
     /// <summary>Switching to an account on a paired device: its PIN when it has one, else its password when it has one.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Fails, DateTime Until)> PinFails = new();
+
     private static bool MaySwitch(ServerContext c, Account a, string? pin, string? password, out string? why)
     {
         why = null;
         if (a.HasPin)
         {
-            if (!AccountStore.VerifySecret(pin ?? "", a.PinHash))
+            // Four digits are quick to guess: five tries, then a minute's wait.
+            var now = DateTime.UtcNow;
+            var (fails, until) = PinFails.GetValueOrDefault(a.Id);
+            if (until > now)
             {
-                why = "Wrong PIN.";
+                why = "Too many wrong PINs. Wait a minute.";
                 return false;
             }
+            if (!AccountStore.VerifySecret(pin ?? "", a.PinHash))
+            {
+                fails++;
+                PinFails[a.Id] = (fails >= 5 ? 0 : fails, fails >= 5 ? now.AddMinutes(1) : DateTime.MinValue);
+                why = fails >= 5 ? "Too many wrong PINs. Wait a minute." : "Wrong PIN.";
+                return false;
+            }
+            PinFails.TryRemove(a.Id, out _);
             return true;
         }
         if (a.PasswordHash.Length > 0 && a.IsAdmin)
@@ -483,6 +496,10 @@ public static class ServerApi
             {
                 return Error("There is one owner. Make this account an admin instead.");
             }
+            if (role == Role.Admin && Me(ctx).Role != Role.Owner)
+            {
+                return Error("Only the owner can add admins.", 403);
+            }
             var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, role, b.MaxRating, b.Pin, b.Color ?? c.Accounts.All.Count % Colors.Length, b.MayUpload ?? true, ctx.RequestAborted);
             return r.Error != null ? Error(r.Error) : Results.Ok(Public(r.Account!, true));
         });
@@ -497,6 +514,10 @@ public static class ServerApi
             if (a.Role == Role.Owner && role != Role.Owner || role == Role.Owner && a.Role != Role.Owner)
             {
                 return Error("The owner stays the owner.");
+            }
+            if (!MayManage(Me(ctx), a, role))
+            {
+                return Error("Only the owner can change admins.", 403);
             }
             if (b.Password is { Length: > 0 } && AccountStore.CheckPassword(b.Password) is { } pe)
             {
@@ -536,6 +557,10 @@ public static class ServerApi
             if (a.Role == Role.Owner)
             {
                 return Error("The owner's account can't be deleted.");
+            }
+            if (!MayManage(Me(ctx), a, a.Role))
+            {
+                return Error("Only the owner can remove admins.", 403);
             }
             await c.Jellyfin.DeleteUserAsync(a.JellyfinUserId, ctx.RequestAborted);
             c.Accounts.Remove(id);
@@ -841,7 +866,7 @@ public static class ServerApi
                 try
                 {
                     var d = new DriveInfo(root);
-                    if (seen.Add(d.Name + d.TotalSize))
+                    if (seen.Add($"{d.TotalSize}:{d.AvailableFreeSpace / (64 * 1024 * 1024)}"))
                     {
                         disks.Add(new { path = root, total = d.TotalSize, free = d.AvailableFreeSpace, network = IsNetwork(root) });
                     }
@@ -917,6 +942,10 @@ public static class ServerApi
             return Error(e.Message, 502);
         }
     }
+
+    /// <summary>Admins look after members and kids; the owner and other admins are the owner's to change (themselves excepted).</summary>
+    private static bool MayManage(Account me, Account target, Role newRole) =>
+        me.Role == Role.Owner || target.Id == me.Id && newRole == target.Role || target.Role is Role.Member or Role.Kids && newRole is Role.Member or Role.Kids;
 
     private static Role? ParseRole(string? r) => r?.ToLowerInvariant() switch
     {

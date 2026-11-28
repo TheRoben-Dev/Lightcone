@@ -2,6 +2,7 @@
   // Navigation that follows the window's size class: a bottom tab bar on phones in portrait, an icon
   // rail in between, and the desktop's full sidebar on iPad.
   import Icon from './Icon.svelte';
+  import Avatar from './Avatar.svelte';
   import { app } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
 
@@ -52,11 +53,24 @@
         </button>
       {/each}
     </div>
+    {#if app.account?.mayUpload}
+      <button class="item" class:on={current === 'add'} onclick={() => go('/add', 'add')} aria-label="Add media" title="Add media">
+        <span class="glow"></span>
+        <Icon name="upload" />
+        {#if app.size === 'regular'}<span class="label">Add media</span>{/if}
+      </button>
+    {/if}
     <button class="item" class:on={current === 'settings'} onclick={() => go('/settings', 'settings')} aria-label="Settings" title="Settings">
       <span class="glow"></span>
       <Icon name="settings" />
       {#if app.size === 'regular'}<span class="label">Settings</span>{/if}
     </button>
+    {#if app.account}
+      <button class="item who" onclick={() => (app.switching = true)} aria-label="Switch profile" title="Switch profile">
+        <Avatar account={app.account} size={app.size === 'regular' ? 28 : 30} />
+        {#if app.size === 'regular'}<span class="label">{app.account.name}</span>{/if}
+      </button>
+    {/if}
   </nav>
 {/if}
 

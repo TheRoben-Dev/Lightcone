@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, whenUnpaired, type Hello } from './lib/api';
+  import { api, whenUnpaired, type Account, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
   import { edgeSwipe } from './lib/gestures';
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
   import ItemMenu from './components/ItemMenu.svelte';
   import Toast from './components/Toast.svelte';
-  import Pair from './pages/Pair.svelte';
+  import Welcome from './pages/Welcome.svelte';
+  import Profiles from './pages/Profiles.svelte';
+  import AddMedia from './pages/AddMedia.svelte';
   import Home from './pages/Home.svelte';
   import Library from './pages/Library.svelte';
   import Item from './pages/Item.svelte';
@@ -20,6 +22,8 @@
   const loadPlayer = () => import('./pages/Player.svelte');
 
   let hello = $state<Hello | null>(null);
+  /** Profiles handed back by pairing a shared device, before anyone is picked. */
+  let pairedProfiles = $state<Account[] | null>(null);
   let failed = $state('');
   let main = $state<HTMLElement | null>(null);
 
@@ -37,15 +41,19 @@
     try {
       hello = await api.hello();
       app.version = hello.version;
-      if (hello.paired) await app.loadSettings();
+      app.account = hello.account ?? null;
+      app.switching = false;
+      if (hello.paired && hello.account) await app.loadSettings();
     } catch (e) {
       failed = (e as Error).message || 'Can’t reach the Lightcone server.';
     }
   }
 
   onMount(() => {
-    whenUnpaired(() => {
-      if (hello) hello = { ...hello, paired: false, firstDevice: false };
+    whenUnpaired((why) => {
+      if (!hello) return;
+      hello = why === 'no-account' ? { ...hello, account: null } : { ...hello, paired: false, account: null };
+      app.account = null;
     });
     boot();
     const off = edgeSwipe(() => main, () => app.back(), () => canSwipe);
@@ -53,7 +61,7 @@
   });
 </script>
 
-{#if hello?.paired && app.settings}
+{#if hello?.account && app.settings}
   {#key app.theme.id}
     <Background theme={app.theme} animate={app.settings.animatedBackground && !app.settings.reduceMotion} paused={playing} />
   {/key}
@@ -69,8 +77,12 @@
   </div>
 {:else if !hello}
   <div class="boot"><div class="word label pulse">{app.theme.wordmark}</div></div>
-{:else if !hello.paired}
-  <Pair firstDevice={hello.firstDevice} onpaired={boot} />
+{:else if hello.setup || (!hello.paired && !pairedProfiles)}
+  <Welcome {hello} ondone={boot} onprofiles={(p) => (pairedProfiles = p)} />
+{:else if !hello.account || pairedProfiles}
+  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); pairedProfiles = null; boot(); }} />
+{:else if app.switching}
+  <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} />
 {:else if app.settings}
   {#if playing}
     {#key r.params.id}
@@ -98,6 +110,8 @@
           <Watchlist />
         {:else if r.name === 'tickets'}
           <Tickets />
+        {:else if r.name === 'add' && app.account?.mayUpload}
+          <AddMedia />
         {:else if r.name === 'settings'}
           <Settings pane={r.params.pane} />
         {:else}

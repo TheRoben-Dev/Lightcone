@@ -10,19 +10,34 @@
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import LightsSetup from '../components/LightsSetup.svelte';
+  import AccountPane from '../components/panes/AccountPane.svelte';
+  import PeoplePane from '../components/panes/PeoplePane.svelte';
+  import LibrariesPane from '../components/panes/LibrariesPane.svelte';
+  import StoragePane from '../components/panes/StoragePane.svelte';
+  import ServerPane from '../components/panes/ServerPane.svelte';
 
   let { pane = '' }: { pane?: string } = $props();
-  const panes = [
+  // Your own settings first; the server's (owner and admins) in their own group below.
+  const panes = $derived([
+    { id: 'account', label: 'Account', icon: 'user' },
     { id: 'appearance', label: 'Appearance', icon: 'sparkle' },
     { id: 'playback', label: 'Playback', icon: 'play' },
     { id: 'cinema', label: 'Cinema', icon: 'ticket' },
     { id: 'library', label: 'Library', icon: 'film' },
-    { id: 'sources', label: 'Servers', icon: 'server' },
+    { id: 'sources', label: 'Other servers', icon: 'collection' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
-    { id: 'updates', label: 'Updates', icon: 'update' },
+    ...(app.isAdmin
+      ? [
+          { id: 'server', label: 'Server', icon: 'server', admin: true },
+          { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
+          { id: 'storage', label: 'Storage', icon: 'disk', admin: true },
+          { id: 'people', label: 'People', icon: 'people', admin: true },
+          { id: 'updates', label: 'Updates', icon: 'update', admin: true },
+        ]
+      : []),
     { id: 'about', label: 'About', icon: 'info' },
-  ];
-  const active = $derived(pane || (app.size === 'regular' ? 'appearance' : ''));
+  ] as { id: string; label: string; icon: string; admin?: boolean }[]);
+  const active = $derived(pane || (app.size === 'regular' ? 'account' : ''));
   const s = $derived(app.settings);
 
   function open(id: string) {
@@ -163,7 +178,7 @@
   });
   async function checkNow() {
     upd = await api.update(true);
-    if (!upd.available) app.notify('Lightcone Web is up to date.', 'good');
+    if (!upd.available) app.notify('Lightcone Server is up to date.', 'good');
   }
   async function install() {
     updating = true;
@@ -226,7 +241,8 @@
 <div class="wrap" class:split={app.size === 'regular'}>
   {#if app.size === 'regular' || !active}
     <nav class="list panel">
-      {#each panes as p}
+      {#each panes as p, i}
+        {#if p.admin && !panes[i - 1]?.admin}<span class="sect label dim">This server</span>{/if}
         <button class="item" class:on={active === p.id} onclick={() => open(p.id)}>
           <span class="ico"><Icon name={p.icon} size={19} /></span>
           <span class="label">{p.label}</span>
@@ -241,7 +257,17 @@
       <section class="pane">
         {#if app.size !== 'regular'}<h1 class="label">{panes.find((p) => p.id === active)?.label}</h1>{/if}
 
-        {#if active === 'appearance'}
+        {#if active === 'account'}
+          <AccountPane />
+        {:else if active === 'server' && app.isAdmin}
+          <ServerPane />
+        {:else if active === 'libraries' && app.isAdmin}
+          <LibrariesPane />
+        {:else if active === 'storage' && app.isAdmin}
+          <StoragePane />
+        {:else if active === 'people' && app.isAdmin}
+          <PeoplePane />
+        {:else if active === 'appearance'}
           <h3 class="label dim">Theme</h3>
           <div class="themes">
             {#each themes as t}
@@ -335,14 +361,14 @@
         {:else if active === 'sources'}
           <h3 class="label dim">Connected</h3>
           <div class="group panel">
-            {#each srv?.sources.filter((x) => x.type !== 'Demo') ?? [] as src}
+            {#each srv?.sources.filter((x) => x.type !== 'Demo' && x.name !== 'Lightcone Server') ?? [] as src}
               <div class="srow">
                 <span class="ico"><Icon name="server" size={19} /></span>
                 <span class="stext"><span>{src.name}</span><span class="dim small">{src.type} · {src.items} items · {src.status}</span></span>
                 <button class="btn ghost small" onclick={() => removeSource(src.id, src.name)}>Remove</button>
               </div>
             {:else}
-              <p class="dim pad">No servers yet.</p>
+              <p class="dim pad">Only this server’s library. You can add a Plex or another Jellyfin server alongside it.</p>
             {/each}
           </div>
 
@@ -357,7 +383,7 @@
               <a class="btn primary" href="https://plex.tv/link" target="_blank" rel="noopener">Open plex.tv/link</a>
               <p class="dim small">{plexStatus === 'waiting' ? 'Waiting for the code…' : plexStatus === 'linked' ? 'Linked. Loading servers…' : plexStatus === 'expired' ? 'The code expired. Try again.' : ''}</p>
             {:else}
-              <p class="dim">Signs in once on the server. Your phone never sees the Plex token.</p>
+              <p class="dim">Your own Plex library next to this server’s, for your account only. Signs in on the server; your devices never see the Plex token.</p>
               <button class="btn primary" disabled={busy} onclick={plexSignIn}>Sign in with Plex</button>
             {/if}
           </div>
@@ -384,24 +410,33 @@
             {/if}
           </div>
         {:else if active === 'devices'}
+          <div class="group panel padded app">
+            <p><b>The Lightcone app is the best way to watch.</b> On a Steam Deck, ROG Ally, gaming PC, Mac or TV box it plays everything in full quality straight from the server, with the controller-first interface and every cinema feature.</p>
+            <p class="dim">In the app: Settings › Servers › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
+            <a class="btn" href="https://github.com/TheRoben-Dev/Lightcone/releases" target="_blank" rel="noopener">Get the Lightcone app</a>
+          </div>
           <div class="group panel">
             {#each devices as d}
               <div class="srow">
-                <span class="ico"><Icon name="devices" size={19} /></span>
-                <span class="stext"><span>{d.name}{#if d.current} <span class="tag">This device</span>{/if}</span><span class="dim small">Paired {new Date(d.paired).toLocaleDateString()} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
+                <span class="ico"><Icon name={d.kind === 'app' ? 'tv' : 'devices'} size={19} /></span>
+                <span class="stext"><span>{d.name}{#if d.current} <span class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
                 <button class="btn ghost small" onclick={() => revoke(d.id, d.name, d.current)}>Unpair</button>
               </div>
             {/each}
           </div>
+          {#if app.isAdmin}
           <div class="group panel padded">
-            <p class="dim">Pair another phone, tablet or computer: open this server’s address there and enter a code.</p>
+            <p class="dim">Pair the Lightcone app, a shared TV or a family tablet: enter this code there. People with a password can also just sign in.</p>
             {#if newCode}<div class="bigcode">{newCode}</div><p class="dim small">Valid for 15 minutes.</p>{/if}
             <button class="btn primary" onclick={makeCode}>New pairing code</button>
           </div>
+          {:else}
+            <p class="dim small">To use the Lightcone app or another device, sign in there with your user name and password, or ask {'the server’s owner'} for a pairing code.</p>
+          {/if}
         {:else if active === 'updates'}
           <div class="group panel padded">
             {#if upd}
-              <p>Lightcone Web <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : ', up to date'}.</p>
+              <p>Lightcone Server <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : ', up to date'}.</p>
               {#if upd.available && upd.latest?.notes}<pre class="notes">{upd.latest.notes}</pre>{/if}
               <div class="btns">
                 {#if upd.available && upd.canSelfUpdate}
@@ -410,7 +445,7 @@
                 <button class="btn" onclick={checkNow}>Check now</button>
               </div>
               {#if upd.available && !upd.canSelfUpdate}
-                <p class="dim small">{upd.install === 'docker' ? 'Docker install: update with “docker compose pull && docker compose up -d”, or re-pull the stack in Portainer.' : 'Run “sudo lightcone-web update” on the server.'}</p>
+                <p class="dim small">Run <code>sudo lightcone-server update</code> on the server.</p>
               {/if}
               {#if upd.error}<p class="dim small">Last check failed: {upd.error}</p>{/if}
             {/if}
@@ -423,8 +458,8 @@
           {/if}
         {:else if active === 'about'}
           <div class="group panel padded">
-            <p><b>Lightcone Web</b> {app.version}</p>
-            <p class="dim">Your Plex and Jellyfin library with the lights down, served from your own server.</p>
+            <p><b>Lightcone Server</b> {app.version}</p>
+            <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this page is the browser version of Lightcone for phones, tablets and anything without the app.</p>
             <p class="dim small">Away from home? Install Tailscale on the server and your devices, then run <code>sudo tailscale serve --bg 8650</code> on the server. You get an https address that works everywhere, with nothing opened on your router.</p>
             <div class="btns">
               <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
@@ -473,6 +508,8 @@
     flex: none;
   }
   .chev { margin-left: auto; display: flex; }
+  .sect { display: block; padding: 14px 12px 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+  .app p { font-size: 15px; }
   .pane { animation: rise 0.4s var(--ease) both; max-width: 760px; }
   .pane h1 { margin: 6px 0 16px; font-size: 30px; }
   h3 { margin: 22px 4px 10px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }

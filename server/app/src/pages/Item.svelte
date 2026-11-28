@@ -11,11 +11,13 @@
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
   import { sound } from '../lib/sound';
+  import FixSheet from '../components/FixSheet.svelte';
 
   let { id }: { id: string } = $props();
   let page = $state<ItemPage | null>(null);
   let error = $state('');
   let season = $state<number | null>(null);
+  let fixing = $state(false);
 
   $effect(() => {
     void app.dirty;
@@ -131,7 +133,13 @@
             <Icon name="check" size={20} />
           </button>
         {/if}
+        {#if app.isAdmin && item.sourceName === 'Lightcone Server' && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
+          <button class="btn round" onclick={() => { sound.play('confirm'); fixing = true; }} aria-label="Edit" title="Fix match, details, artwork">
+            <Icon name="edit" size={19} />
+          </button>
+        {/if}
       </div>
+      {#if fixing}<FixSheet {item} open={fixing} onclose={() => (fixing = false)} />{/if}
 
       {#if item.overview && !(spoilers && item.kind === 'episode' && !item.watched)}
         <p class="overview">{item.overview}</p>

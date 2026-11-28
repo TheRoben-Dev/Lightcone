@@ -1,5 +1,5 @@
 {
-  "name": "lightcone-web-app",
+  "name": "lightcone-server-app",
   "private": true,
   "version": "0.1.0",
   "type": "module",

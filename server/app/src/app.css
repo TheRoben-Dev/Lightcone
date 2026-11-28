@@ -243,3 +243,34 @@ html.reduce-motion *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
+
+/* Shared look for the account and server settings panes (components/panes). */
+.sp h3 { margin: 22px 4px 10px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
+.sp h3:first-child { margin-top: 4px; }
+.sp .group { margin-bottom: 16px; overflow: hidden; }
+.sp .group > * + * { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.sp .group.padded { padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.sp .group.padded > * + * { border-top: 0; }
+.sp .group.padded p { margin: 0; line-height: 1.45; }
+.sp .srow { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 8px 12px 8px 16px; width: 100%; text-align: left; }
+.sp button.srow:active { background: var(--panel-hi); }
+.sp .stext { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.sp .stext > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp .ico { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--panel-hi); color: var(--accent-text); flex: none; }
+.sp .small { font-size: 13px; }
+.sp .btn.small { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.sp .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.sp .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(var(--accent-rgb), 0.2); color: var(--accent-text); margin-left: 6px; font-weight: 600; }
+.sp .tag.warn { background: rgba(232, 163, 61, 0.2); color: #e8a33d; }
+.sp .tag.bad { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--bad); }
+.sp .field { display: grid; gap: 6px; width: 100%; font-size: 13px; }
+.sp .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.sp .err { color: var(--bad); margin: 0; }
+.sp .bigcode { font-size: 38px; font-weight: 800; letter-spacing: 0.24em; font-variant-numeric: tabular-nums; color: var(--accent-text); }
+.sp code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; background: var(--panel-hi); padding: 1px 6px; border-radius: 5px; color: var(--text); }
+.sp .meter { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--panel-hi); overflow: hidden; }
+.sp .meter i { display: block; height: 100%; background: var(--accent); }
+.sp .seg { display: flex; background: var(--panel-hi); border-radius: var(--radius); padding: 3px; width: 100%; }
+.sp .seg button { flex: 1; min-height: 36px; border-radius: calc(var(--radius) - 2px); font-weight: 600; font-size: 14px; transition: background-color 0.2s; }
+.sp .seg button.on { background: var(--accent); color: var(--bright); }
+@media (max-width: 520px) { .sp .row2 { grid-template-columns: 1fr; } }

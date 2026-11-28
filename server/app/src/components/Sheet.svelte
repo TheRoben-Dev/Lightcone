@@ -3,8 +3,14 @@
   import type { Snippet } from 'svelte';
   import { app } from '../lib/store.svelte';
 
-  let { open, onclose, title, children }: { open: boolean; onclose: () => void; title?: string; children: Snippet } = $props();
+  let { open, onclose, title, wide = false, children }: { open: boolean; onclose: () => void; title?: string; wide?: boolean; children: Snippet } = $props();
   let dy = $state(0);
+  // Rendered at the end of <body>: a parent with a transform (the pages' rise-in animation) would
+  // otherwise turn position: fixed into "fixed to that parent".
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
   let startY = 0;
   let dragging = $state(false);
 
@@ -24,10 +30,12 @@
 </script>
 
 {#if open}
+  <div class="portal" use:portal>
   <div class="scrim" onclick={onclose} role="presentation"></div>
   <div
     class="sheet panel"
     class:card={app.size !== 'compact'}
+    class:wide
     style="transform: translateY({dy}px); transition: {dragging ? 'none' : ''}"
     role="dialog"
     aria-label={title}
@@ -38,6 +46,7 @@
     {#if title}<h3 class="label">{title}</h3>{/if}
     {@render children()}
   </div>
+</div>
 {/if}
 
 <style>
@@ -76,6 +85,9 @@
     padding: 18px;
     translate: -50% -50%;
     animation: pop 0.32s var(--ease);
+  }
+  .sheet.card.wide {
+    width: min(640px, calc(100vw - 48px));
   }
   @keyframes up {
     from { transform: translateY(100%); }

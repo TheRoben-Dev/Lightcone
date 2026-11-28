@@ -1,5 +1,5 @@
-// Talks to the Lightcone Web server. The device holds only an HttpOnly pairing cookie; every
-// media-server URL and token stays on the server.
+// Talks to Lightcone Server. The device holds only an HttpOnly pairing cookie; every media-server
+// URL and token stays on the server.
 
 export type Kind = 'movie' | 'show' | 'episode' | 'album' | 'track' | 'artist' | 'collection';
 
@@ -72,7 +72,23 @@ export interface PlayResponse {
   reason: string;
 }
 
-export interface Hello { name: string; version: string; paired: boolean; device?: string | null; firstDevice: boolean; secure: boolean }
+export type Role = 'owner' | 'admin' | 'member' | 'kids';
+export interface Account {
+  id: string;
+  username: string;
+  name: string;
+  role: Role;
+  color: number;
+  hasPin: boolean;
+  hasPassword: boolean;
+  maxRating?: number | null;
+  mayUpload: boolean;
+  created?: string | null;
+}
+export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean }
+
+/** Avatar colours by Account.color: amber, teal, rose, violet, lime, sky, orange, slate (as on the server and in the app). */
+export const avatarColors = ['#e8a33d', '#2fb7a4', '#e5546b', '#a46cf0', '#9bcf3a', '#4f9cff', '#f07a3c', '#8494a8'];
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -80,8 +96,9 @@ export class ApiError extends Error {
   }
 }
 
-let onUnpaired: (() => void) | null = null;
-export function whenUnpaired(fn: () => void) {
+let onUnpaired: ((why: 'not-paired' | 'no-account') => void) | null = null;
+/** Called when the server says this device isn't paired any more, or no one is signed in on it. */
+export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
   onUnpaired = fn;
 }
 
@@ -92,12 +109,18 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 401) {
-    onUnpaired?.();
-    throw new ApiError(401, 'This device isn’t paired.');
-  }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (res.status === 401) {
+    const why = data?.error === 'no-account' ? 'no-account' : 'not-paired';
+    onUnpaired?.(why);
+    throw new ApiError(401, why === 'no-account' ? 'Pick who’s watching first.' : 'This device isn’t paired.');
+  }
   if (!res.ok) {
     throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
   }
@@ -108,10 +131,20 @@ export const get = <T>(path: string) => call<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
 export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body);
 export const del = <T>(path: string) => call<T>('DELETE', path);
+export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, body);
 
 export const api = {
   hello: () => get<Hello>('/api/hello'),
-  pair: (code: string, name: string) => post<{ device: string }>('/api/pair', { code, name }),
+  pair: (code: string, name: string) => post<{ device: string; profiles: Account[] }>('/api/pair', { code, name }),
+  setup: (b: { code: string; username: string; password: string; displayName: string; deviceName: string }) => post<{ account: Account }>('/api/setup', b),
+  login: (username: string, password: string, deviceName: string) => post<{ account: Account }>('/api/login', { username, password, deviceName }),
+  profiles: () => get<Account[]>('/api/profiles'),
+  selectProfile: (id: string, pin?: string, password?: string) => post<{ account: Account }>('/api/profiles/select', { id, pin, password }),
+  logout: (forget = false) => post(`/api/logout${forget ? '?forget=true' : ''}`),
+  me: () => get<Account>('/api/me'),
+  saveMe: (b: { displayName?: string; color?: number }) => put<Account>('/api/me', b),
+  setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),
+  setPin: (pin: string) => post('/api/me/pin', { pin }),
   state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; music: boolean; libraryVersion: number }>('/api/state'),
   home: () => get<Row[]>('/api/home'),
   library: (kind: string, sort = 'Title', desc = false, filter = 'All') =>
@@ -140,7 +173,7 @@ export const api = {
   stop: (session: string) => del(`/api/play/${session}`),
   settings: () => get<{ app: AppSettings; web: WebSettings }>('/api/settings'),
   saveSettings: (app?: AppSettings, web?: WebSettings) => put<{ app: AppSettings; web: WebSettings }>('/api/settings', { app, web }),
-  devices: () => get<{ id: string; name: string; paired: string; lastSeen: string; current: boolean }[]>('/api/devices'),
+  devices: () => get<{ id: string; name: string; paired: string; lastSeen: string; current: boolean; kind: string; account?: string | null }[]>('/api/devices'),
   pairCode: () => post<{ code: string; minutes: number }>('/api/pair/code'),
   update: (check = false) => get<UpdateInfo>(`/api/update${check ? '?check=true' : ''}`),
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
