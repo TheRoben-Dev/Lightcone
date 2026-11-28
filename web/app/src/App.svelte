@@ -22,6 +22,8 @@
   import NowPlaying from './components/NowPlaying.svelte';
   import Ambient from './components/Ambient.svelte';
   import { music } from './lib/music.svelte';
+  import { pad } from './lib/pad.svelte';
+  import PadKeyboard from './components/PadKeyboard.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
@@ -54,6 +56,7 @@
       if (hello) hello = { ...hello, paired: false, firstDevice: false };
     });
     boot();
+    pad.init();
     const off = edgeSwipe(() => main, () => app.back(), () => canSwipe);
     return off;
   });
@@ -125,6 +128,7 @@
   <ItemMenu />
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
+{#if pad.enabled}<PadKeyboard />{/if}
 <Toast />
 
 <style>

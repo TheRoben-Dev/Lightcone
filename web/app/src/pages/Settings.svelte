@@ -2,6 +2,7 @@
   // Settings live on the server, so every paired device shares them (theme included; it's the
   // same Lightcone everywhere).
   import { api, get, post, del, type UpdateInfo } from '../lib/api';
+  import { pad } from '../lib/pad.svelte';
   import { app } from '../lib/store.svelte';
   import { themes, swatchesFor, findTheme, withSwatch } from '../lib/themes';
   import { sound } from '../lib/sound';
@@ -403,6 +404,9 @@
             <p class="dim">Pair another phone, tablet or computer: open this server’s address there and enter a code.</p>
             {#if newCode}<div class="bigcode">{newCode}</div><p class="dim small">Valid for 15 minutes.</p>{/if}
             <button class="btn primary" onclick={makeCode}>New pairing code</button>
+          </div>
+          <div class="group panel">
+            <Toggle label="Controller mode on this device" hint={pad.connected ? 'A controller is connected. D-pad moves, A selects, B goes back, LB / RB switch tabs, X opens a tile’s menu.' : 'Play with a game controller: D-pad moves, A selects, B goes back. Press a button on the controller once it’s paired. Most browsers only share controllers over https.'} checked={pad.enabled} onchange={(v) => pad.set(v)} />
           </div>
           <div class="group panel">
             <button class="linkrow" onclick={() => app.navigate('/remote')}><span style="display: flex; align-items: center; gap: 10px"><Icon name="remote" size={18} />Phone remote for desktop Lightcone</span><Icon name="forward" size={16} /></button>

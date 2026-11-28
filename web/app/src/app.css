@@ -243,3 +243,25 @@ html.reduce-motion *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
+
+/* Controller mode: the focus ring (lib/pad). */
+.pad-focus {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgba(var(--accent-rgb), 0.18), 0 10px 30px -8px rgba(var(--accent-rgb), 0.6);
+  transition: outline-offset 0.18s var(--ease), box-shadow 0.25s var(--ease);
+  animation: pad-focus 0.28s var(--ease);
+  position: relative;
+  z-index: 2;
+}
+@keyframes pad-focus {
+  from { outline-offset: 8px; outline-color: transparent; }
+}
+/* Room for the ring inside shelves, without moving anything. */
+html.pad-on .scroll-x {
+  padding-block: 10px;
+  margin-block: -10px;
+}
+.pad-round {
+  border-radius: 12px;
+}
