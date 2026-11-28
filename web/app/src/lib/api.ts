@@ -123,7 +123,18 @@ export const api = {
   setWatched: (id: string, on: boolean) => post<Item>('/api/watched', { id, on }),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
-    post('/api/progress', { id, position, duration, state }),
+    post<ProgressResult>('/api/progress', { id, position, duration, state }),
+  tickets: () => get<Ticket[]>('/api/tickets'),
+  rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
+  usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
+  lights: () => get<LightsState>('/api/lights'),
+  lightsDiscover: (provider: string) => post<{ provider: string; address: string; name: string; id?: string | null }[]>('/api/lights/discover', { provider }),
+  lightsPair: (b: { provider: string; address: string; name?: string; deviceId?: string | null; token?: string }) =>
+    post<{ status: 'linked' | 'pending'; key?: string; message?: string; targets?: LightTarget[] }>('/api/lights/pair', b),
+  lightsTargets: (key: string) => get<{ targets: LightTarget[]; chosen: string[] }>(`/api/lights/targets?key=${encodeURIComponent(key)}`),
+  setLightsTargets: (key: string, targets: string[]) => put('/api/lights/targets', { key, targets }),
+  unlinkLights: (key: string) => del(`/api/lights?key=${encodeURIComponent(key)}`),
+  testLights: (key: string) => post('/api/lights/test', { key }),
   surprise: (maxMinutes?: number) => post<Item>('/api/surprise', { movies: true, shows: true, maxMinutes }),
   play: (id: string, start: number, caps: DeviceCaps, audio?: number | null) => post<PlayResponse>('/api/play', { id, start, caps, audio }),
   stop: (session: string) => del(`/api/play/${session}`),
@@ -134,6 +145,18 @@ export const api = {
   update: (check = false) => get<UpdateInfo>(`/api/update${check ? '?check=true' : ''}`),
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
 };
+
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null }
+export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
+export interface UsherPick { item: Item; endsAt: string; minutesFree: number; lateShow: boolean; endBy: string }
+export interface LightTarget { id: string; name: string; kind: string }
+export interface LightsState {
+  any: boolean;
+  down: boolean;
+  error?: string | null;
+  providers: { id: string; name: string; summary: string; pairing: 'button' | 'token' | 'none' | 'shortcuts'; pairHint: string }[];
+  links: { key: string; provider: string; address: string; name: string; targets: string[]; providerName: string }[];
+}
 
 export interface UpdateInfo {
   current: string;

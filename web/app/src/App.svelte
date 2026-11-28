@@ -14,6 +14,8 @@
   import Search from './pages/Search.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
+  import Tickets from './pages/Tickets.svelte';
+  import ReviewCard from './components/ReviewCard.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
@@ -24,7 +26,7 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -94,6 +96,8 @@
           <Search />
         {:else if r.name === 'watchlist'}
           <Watchlist />
+        {:else if r.name === 'tickets'}
+          <Tickets />
         {:else if r.name === 'settings'}
           <Settings pane={r.params.pane} />
         {:else}
@@ -106,6 +110,7 @@
     </div>
   {/if}
   <ItemMenu />
+  {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
 <Toast />
 

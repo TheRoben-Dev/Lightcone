@@ -22,4 +22,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
 }
 
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = { app, sound };
+
 export default mount(App, { target: document.getElementById('app')! });

@@ -1,0 +1,208 @@
+using Lightcone.Host;
+using Lightcone.Host.Cinema;
+using Lightcone.Host.Library;
+using Lightcone.Host.Lights;
+using Lightcone.Playback;
+
+namespace Lightcone.Web;
+
+/// <summary>
+/// The cinema around playback, run on the server (the desktop's CinemaDirector): room lights go
+/// down as a film starts (halfway for the pre-show), come up over the end credits and dip again
+/// for a scene after them, and are put back whenever playback stops or the device goes quiet.
+/// "Stay seated" when the markers show a post-credits scene; a ticket stub for each finished movie.
+/// Driven by the player's progress reports, so it works the same from every device.
+/// </summary>
+public sealed class Cinema
+{
+    private readonly AppHost _host;
+    private readonly object _gate = new();
+    private string _lights = "up";            // "up", "preshow", "down", "credits"
+    private string? _device;                  // the device the lights follow (the last to start a film)
+    private string? _for;                     // item the lights were last set for
+    private string? _hintFor;
+    private DateTime _lastReport = DateTime.MinValue;
+    private readonly Timer _watchdog;
+
+    public string? LastError { get; private set; }
+
+    public Cinema(AppHost host)
+    {
+        _host = host;
+        host.Lights.Failed += msg => LastError = msg;
+        // A phone locked mid-film stops reporting: bring the lights back up after a while.
+        _watchdog = new Timer(_ =>
+        {
+            lock (_gate)
+            {
+                if (_lights != "up" && DateTime.UtcNow - _lastReport > TimeSpan.FromMinutes(3))
+                {
+                    SetLights("up", 3);
+                    _for = null;
+                }
+            }
+        }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    private AppSettings S => _host.Settings;
+    private bool LightsOn => S is { LightsDown: true, RoomLights: true } && _host.Lights.Any;
+    private double DimLevel => Math.Clamp(S.RoomDimLevel, 0, 100) / 100.0;
+    private double FadeSeconds => Math.Clamp(S.LightsDownSeconds, 1, 30);
+    private bool IsFeature(MediaItem item) => item.Kind == MediaKind.Movie || item.Kind == MediaKind.Episode && S.RoomLightsEpisodes;
+
+    public string Lights => _lights;
+
+    private void SetLights(string state, double seconds)
+    {
+        if (state == _lights)
+        {
+            return;
+        }
+        var was = _lights;
+        _lights = state;
+        if (!LightsOn && state != "up")
+        {
+            return;
+        }
+        AppLog.Info($"web lights: {was} -> {state}");
+        _ = state switch
+        {
+            "preshow" => _host.Lights.DimAsync(Math.Max(DimLevel, 0.35), seconds),
+            "down" => _host.Lights.DimAsync(DimLevel, seconds),
+            _ => _host.Lights.RestoreAsync(seconds),
+        };
+    }
+
+    /// <summary>What the player should show after a report.</summary>
+    public sealed record ReportResult(string? Hint, Ticket? Ticket, bool Review);
+
+    /// <summary>A progress report from a player: drives the lights, the credits and the stubs.</summary>
+    public ReportResult Report(string device, MediaItem item, double position, double? duration, string state, bool trailer = false)
+    {
+        lock (_gate)
+        {
+            _lastReport = DateTime.UtcNow;
+            if (state == "stopped")
+            {
+                if (_device == device || _device == null)
+                {
+                    SetLights("up", 3);
+                    _for = null;
+                }
+                return Ended(item, position, duration);
+            }
+            if (item.Id != _for || _device != device)
+            {
+                _device = device;
+                _for = item.Id;
+                if (trailer)
+                {
+                    SetLights("preshow", FadeSeconds);
+                }
+                else if (IsFeature(item))
+                {
+                    SetLights("down", FadeSeconds);
+                }
+                else
+                {
+                    SetLights("up", 3);
+                }
+            }
+            if (trailer || !IsFeature(item) || duration is not { } d || d < 600)
+            {
+                return new(null, null, false);
+            }
+            string? hint = null;
+            if (CinemaLogic.Credits(_host.Library.MarkersOf(item), d) is { } credits && credits.Credits.Start >= d * 0.6)
+            {
+                var inCredits = position >= credits.Credits.Start && (credits.SceneAt is not { } at || position < at);
+                if (inCredits)
+                {
+                    if (S.CreditsLightsUp && _lights == "down")
+                    {
+                        SetLights("credits", Math.Clamp(credits.Credits.End - credits.Credits.Start, 8, 30));
+                    }
+                    if (credits.SceneAfter && S.PostCreditsHint && _hintFor != item.Id)
+                    {
+                        _hintFor = item.Id;
+                        hint = "Stay seated: there's a scene after the credits";
+                    }
+                }
+                else if (_lights == "credits" && (position < credits.Credits.Start - 5 || credits.SceneAt is { } scene && position >= scene))
+                {
+                    SetLights("down", 2);
+                }
+            }
+            return new(hint, null, false);
+        }
+    }
+
+    private ReportResult Ended(MediaItem item, double position, double? duration)
+    {
+        if (item.Kind != MediaKind.Movie)
+        {
+            return new(null, null, false);
+        }
+        var watched = ResumePolicy.IsWatched(position, duration) ||
+                      duration is { } d && d > 600 && CinemaLogic.Credits(_host.Library.MarkersOf(item), d) is { } c && position >= c.Credits.Start;
+        if (!watched)
+        {
+            return new(null, null, false);
+        }
+        Ticket? ticket = null;
+        if (S.TicketStubs)
+        {
+            // One stub per film per evening, however many times the player reports the end.
+            var last = _host.Tickets.Of(item.Id);
+            if (last != null && DateTime.Now - last.When < TimeSpan.FromHours(6))
+            {
+                return new(null, null, false);
+            }
+            if (!_host.Tickets.Backfilled)
+            {
+                _host.Tickets.Backfill(_host.Library);
+            }
+            ticket = _host.Tickets.Add(item, DateTime.Now);
+        }
+        return new(null, ticket, S.ReviewCard);
+    }
+
+    /// <summary>Puts the lights back (the player closed without a final report, or a test).</summary>
+    public void Up()
+    {
+        lock (_gate)
+        {
+            SetLights("up", 3);
+            _for = null;
+        }
+    }
+
+    /// <summary>Settings' Test lights for one link, at the chosen dim level.</summary>
+    public Task<string?> TestAsync(LightLink link) => _host.Lights.TestAsync(link, DimLevel);
+
+    private UsherPick? _usher;
+    private DateTime _usherAt;
+    private string _usherEnd = "";
+    private readonly List<string> _usherSkips = [];
+
+    /// <summary>Usher's pick for tonight: held for an hour so Home doesn't reshuffle; "another" rolls again.</summary>
+    public UsherPick? Usher(bool another)
+    {
+        lock (_gate)
+        {
+            if (another && _usher != null)
+            {
+                _usherSkips.Add(_usher.Film.Id);
+                _usher = null;
+            }
+            if (_usher == null || _usherEnd != S.UsherEndBy || DateTime.Now - _usherAt > TimeSpan.FromHours(1) ||
+                _host.Library.Find(_usher.Film.Id) == null || _host.Library.IsWatched(_usher.Film))
+            {
+                _usher = CinemaLogic.Usher(_host.Library, DateTime.Now, CinemaLogic.ParseEndBy(S.UsherEndBy), Random.Shared, _usherSkips);
+                _usherAt = DateTime.Now;
+                _usherEnd = S.UsherEndBy;
+            }
+            return _usher;
+        }
+    }
+}

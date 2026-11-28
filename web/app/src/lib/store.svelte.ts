@@ -29,6 +29,8 @@ class AppState {
   dirty = $state(0);
   playing = $state(false);
   controller = $state(false);
+  /** After a finished movie: its ticket stub and the Review card (shown once the player has closed). */
+  review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean } | null>(null);
 
   /** Compact: phones in portrait. Medium: phones in landscape, small tablets. Regular: iPad and up. */
   get size(): 'compact' | 'medium' | 'regular' {
@@ -70,7 +72,7 @@ class AppState {
     this.theme = withSwatch(base, s?.accents?.[base.id]);
     applyTheme(this.theme);
     document.documentElement.classList.toggle('reduce-motion', !!s?.reduceMotion);
-    sound.configure(this.theme.id, s?.soundVolume ?? 50);
+    sound.configure(this.theme.id, s?.soundVolume ?? 50, !!s?.projectorHum);
   }
 
   async save(patch: Partial<AppSettings>) {

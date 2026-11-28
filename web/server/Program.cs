@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Lightcone.Host;
 using Lightcone.Host.Jellyfin;
+using Lightcone.Host.Cinema;
 using Lightcone.Host.Library;
+using Lightcone.Host.Lights;
 using Lightcone.Host.Plex;
 using Lightcone.Web;
 using Microsoft.AspNetCore.Http.Json;
@@ -39,6 +41,7 @@ var images = new Images(opts.CacheDir, http);
 var map = new Mapper(host, images);
 var streams = new Streams(host, opts, http);
 var updater = new WebUpdater(http, opts, () => webSettings);
+var cinema = new Cinema(host);
 var adminKey = Pairing.AdminKey(adminKeyFile);
 
 if (!pairing.AnyPaired)
@@ -268,7 +271,7 @@ app.MapPost("/api/watchlist", (IdFlagBody b) =>
     return Results.Ok(map.Item(item));
 });
 
-app.MapPost("/api/progress", (ProgressBody b) =>
+app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 {
     if (host.Library.Find(b.Id) is not { } item)
     {
@@ -276,7 +279,162 @@ app.MapPost("/api/progress", (ProgressBody b) =>
     }
     var state = b.State switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing };
     host.Library.Report(item, b.Position, b.Duration, state);
+    var r = cinema.Report(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing");
+    return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, lights = cinema.Lights });
+});
+
+// ---------------- cinema ----------------
+
+app.MapGet("/api/tickets", () =>
+{
+    if (host.Settings.TicketStubs && !host.Tickets.Backfilled)
+    {
+        host.Tickets.Backfill(host.Library);
+    }
+    return Results.Ok(host.Tickets.All.Select(TicketDto));
+});
+
+app.MapPost("/api/rate", async (RateBody b) =>
+{
+    var stars = Math.Clamp(b.Stars, 0, 5);
+    host.Tickets.Rate(b.Id, stars);
+    if (host.Library.Find(b.Id) is { } item)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await host.Library.RateAsync(item, stars, cts.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            AppLog.Warn($"web: rating {b.Id}: {e.Message}");
+        }
+    }
+    return Results.Ok(host.Tickets.Of(b.Id) is { } t ? TicketDto(t) : null);
+});
+
+app.MapGet("/api/usher", (bool? another) =>
+{
+    if (!host.Settings.UsherPick)
+    {
+        return Results.NoContent();
+    }
+    var pick = cinema.Usher(another == true);
+    return pick == null ? Results.NoContent() : Results.Ok(new { item = map.Item(pick.Film), endsAt = pick.EndsAt, minutesFree = pick.MinutesFree, lateShow = pick.LateShow, endBy = host.Settings.UsherEndBy });
+});
+
+// Room lights: link systems once here; the server dims them for every device.
+app.MapGet("/api/lights", () => Results.Ok(new
+{
+    any = host.Lights.Any,
+    down = host.Lights.IsDown,
+    error = cinema.LastError,
+    providers = host.Lights.Providers.Where(p => p.Available).Select(p => new { p.Id, p.Name, p.Summary, pairing = p.Pairing.ToString().ToLowerInvariant(), p.PairHint }),
+    links = host.Lights.Links.Select(l => new { key = l.Key, l.Provider, l.Address, l.Name, l.Targets, providerName = host.Lights.Provider(l.Provider)?.Name ?? l.Provider }),
+}));
+
+app.MapPost("/api/lights/discover", async (LightsProviderBody b, CancellationToken ct) =>
+{
+    if (host.Lights.Provider(b.Provider) is not { Available: true } p)
+    {
+        return Results.NotFound();
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(8));
+    try
+    {
+        return Results.Ok(await p.DiscoverAsync(cts.Token));
+    }
+    catch (Exception e) when (e is OperationCanceledException or HttpRequestException or System.Net.Sockets.SocketException)
+    {
+        return Results.Ok(Array.Empty<FoundDevice>());
+    }
+});
+
+app.MapPost("/api/lights/pair", async (LightsPairBody b, CancellationToken ct) =>
+{
+    if (host.Lights.Provider(b.Provider) is not { Available: true } p)
+    {
+        return Results.NotFound();
+    }
+    var address = (b.Address ?? "").Trim();
+    if (address.Length == 0)
+    {
+        return Results.Json(new { error = "Enter the address." }, statusCode: 400);
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(15));
+    try
+    {
+        LightLink link;
+        if (p.Pairing == PairKind.Token)
+        {
+            if (string.IsNullOrWhiteSpace(b.Token))
+            {
+                return Results.Json(new { error = "Paste the access token." }, statusCode: 400);
+            }
+            link = new LightLink { Provider = p.Id, Address = address, Name = b.Name ?? p.Name, Token = b.Token.Trim() };
+        }
+        else
+        {
+            link = await p.PairAsync(new FoundDevice(p.Id, address, b.Name ?? p.Name, b.DeviceId), cts.Token);
+        }
+        var targets = await p.TargetsAsync(link, cts.Token);
+        link = host.Lights.Save(link);
+        return Results.Ok(new { status = "linked", key = link.Key, targets });
+    }
+    catch (PairPendingException e)
+    {
+        return Results.Ok(new { status = "pending", message = e.Message });
+    }
+    catch (Exception e) when (e is LightsException or OperationCanceledException or HttpRequestException or System.Net.Sockets.SocketException or FormatException)
+    {
+        return Results.Json(new { error = e is OperationCanceledException ? "No answer from that address." : e.Message }, statusCode: 422);
+    }
+});
+
+app.MapGet("/api/lights/targets", async (string key, CancellationToken ct) =>
+{
+    if (host.Lights.Link(key) is not { } link || host.Lights.Provider(link.Provider) is not { } p)
+    {
+        return Results.NotFound();
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(10));
+    try
+    {
+        return Results.Ok(new { targets = await p.TargetsAsync(link, cts.Token), chosen = link.Targets });
+    }
+    catch (Exception e) when (e is LightsException or OperationCanceledException or HttpRequestException or System.Net.Sockets.SocketException)
+    {
+        return Results.Json(new { error = e is OperationCanceledException ? "No answer from the lights." : e.Message }, statusCode: 422);
+    }
+});
+
+app.MapPut("/api/lights/targets", (LightsTargetsBody b) =>
+{
+    if (host.Lights.Link(b.Key) is not { } link)
+    {
+        return Results.NotFound();
+    }
+    host.Lights.Save(link with { Targets = b.Targets?.ToList() ?? [] });
     return Results.Ok();
+});
+
+app.MapDelete("/api/lights", (string key) =>
+{
+    host.Lights.Remove(key);
+    return Results.Ok();
+});
+
+app.MapPost("/api/lights/test", async (LightsKeyBody b) =>
+{
+    if (host.Lights.Link(b.Key) is not { } link)
+    {
+        return Results.NotFound();
+    }
+    var err = await cinema.TestAsync(link);
+    return err == null ? Results.Ok() : Results.Json(new { error = err }, statusCode: 422);
 });
 
 app.MapPost("/api/surprise", (SurpriseBody b) =>
@@ -598,6 +756,11 @@ Console.WriteLine($"Lightcone Web {updater.Current} listening on http://{opts.Bi
 await app.RunAsync();
 return 0;
 
+object TicketDto(Lightcone.Host.Cinema.Ticket t) => new
+{
+    t.ItemId, t.Title, t.Year, poster = t.PosterUrl == null ? null : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director,
+};
+
 async Task<TriviaFact?> TriviaFor(MediaItem item, CancellationToken ct)
 {
     if (!host.Settings.Trivia || !Trivia.Applies(item))
@@ -633,6 +796,11 @@ internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State);
+internal sealed record RateBody(string Id, int Stars);
+internal sealed record LightsProviderBody(string Provider);
+internal sealed record LightsPairBody(string Provider, string? Address, string? Name, string? DeviceId, string? Token);
+internal sealed record LightsTargetsBody(string Key, string[]? Targets);
+internal sealed record LightsKeyBody(string Key);
 internal sealed record SurpriseBody(bool? Movies, bool? Shows, int? MaxMinutes);
 internal sealed record SettingsBody(AppSettings? App, WebSettings? Web);
 internal sealed record ServersBody(List<string> Ids);

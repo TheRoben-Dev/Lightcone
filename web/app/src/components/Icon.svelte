@@ -42,6 +42,8 @@
     trailer: 'M3 5h18v14H3zM10 9l5 3-5 3z',
     update: 'M12 3v12M7 10l5 5 5-5M5 21h14',
     log: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3',
+    bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z',
+    ticket: 'M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM9 5v14',
   };
   const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd']);
 </script>

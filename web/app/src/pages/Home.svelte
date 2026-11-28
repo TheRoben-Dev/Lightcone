@@ -2,6 +2,7 @@
   import { api, type Row as RowT, type Item } from '../lib/api';
   import Row from '../components/Row.svelte';
   import Hero from '../components/Hero.svelte';
+  import Usher from '../components/Usher.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
   import { app, itemPath } from '../lib/store.svelte';
@@ -59,6 +60,7 @@
   </div>
 {:else}
   {#if hero}<Hero item={hero} resume={heroResume} />{/if}
+  {#if app.settings?.usherPick !== false}<Usher />{/if}
   {#each rows as r (r.id)}
     <Row title={r.title} items={r.items} wide={r.wide} />
   {/each}

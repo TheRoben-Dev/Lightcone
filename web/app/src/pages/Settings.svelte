@@ -9,11 +9,13 @@
   import Choice from '../components/Choice.svelte';
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import LightsSetup from '../components/LightsSetup.svelte';
 
   let { pane = '' }: { pane?: string } = $props();
   const panes = [
     { id: 'appearance', label: 'Appearance', icon: 'sparkle' },
     { id: 'playback', label: 'Playback', icon: 'play' },
+    { id: 'cinema', label: 'Cinema', icon: 'ticket' },
     { id: 'library', label: 'Library', icon: 'film' },
     { id: 'sources', label: 'Servers', icon: 'server' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
@@ -290,6 +292,39 @@
             <Choice label="Quality at home" value={s.quality} options={qualityOptions} onchange={(v) => app.save({ quality: v })} hint="Original plays the file as it is, or repackages it without re-encoding." />
             <Choice label="Quality away from home" value={s.qualityAway} options={qualityOptions} onchange={(v) => app.save({ qualityAway: v })} hint="When the media server is reached from outside your network." />
           </div>
+        {:else if active === 'cinema'}
+          <h3 class="label dim">The show</h3>
+          <div class="group panel">
+            <Toggle label="Feature presentation card" hint="A “Feature presentation” card before a film that starts from the top." checked={s.featureCard !== false} onchange={(v) => app.save({ featureCard: v })} />
+            <Toggle label="Lights down" hint="The picture and the room ease into darkness as a film starts." checked={s.lightsDown !== false} onchange={(v) => app.save({ lightsDown: v })} />
+            <Choice label="Fade time" value={s.lightsDownSeconds ?? 4} options={[2, 4, 6, 10].map((v) => ({ value: v, label: `${v} seconds` }))} onchange={(v) => app.save({ lightsDownSeconds: v })} />
+          </div>
+          <h3 class="label dim">Room lights</h3>
+          <div class="group panel">
+            <Toggle label="Room lights" hint="Linked smart lights dim with Lights down. The server runs them, so it works from every device." checked={s.roomLights !== false} onchange={(v) => app.save({ roomLights: v })} />
+            <Choice label="Dim lights to" value={s.roomDimLevel ?? 10} options={[0, 5, 10, 20, 35].map((v) => ({ value: v, label: v ? `${v} %` : 'Off' }))} onchange={(v) => app.save({ roomDimLevel: v })} />
+            <Toggle label="For episodes too" hint="Not just movies." checked={!!s.roomLightsEpisodes} onchange={(v) => app.save({ roomLightsEpisodes: v })} />
+            <Toggle label="Lights up over the credits" checked={s.creditsLightsUp !== false} onchange={(v) => app.save({ creditsLightsUp: v })} />
+            <Toggle label="Post-credits hint" hint="“Stay seated” when there’s a scene after the credits." checked={s.postCreditsHint !== false} onchange={(v) => app.save({ postCreditsHint: v })} />
+          </div>
+          <LightsSetup />
+          <h3 class="label dim">After the film</h3>
+          <div class="group panel">
+            <Toggle label="Ticket stubs" hint="Every finished movie leaves a stub in the Ticket box." checked={s.ticketStubs !== false} onchange={(v) => app.save({ ticketStubs: v })} />
+            <Toggle label="Review card" hint="Rate a film when it ends; the rating goes to Plex or Jellyfin too." checked={s.reviewCard !== false} onchange={(v) => app.save({ reviewCard: v })} />
+            <button class="linkrow" onclick={() => app.navigate('/tickets')}><span>Open the Ticket box</span><Icon name="forward" size={16} /></button>
+          </div>
+          <h3 class="label dim">Programming</h3>
+          <div class="group panel">
+            <Toggle label="Usher’s pick" hint="One film on Home that ends before your evening should." checked={s.usherPick !== false} onchange={(v) => app.save({ usherPick: v })} />
+            <Toggle label="Festival nights" hint="Themed programmes from your library, three films each, new every week." checked={s.festivals !== false} onchange={(v) => { app.save({ festivals: v }); app.dirty++; }} />
+          </div>
+          <h3 class="label dim">Atmosphere</h3>
+          <div class="group panel">
+            <Choice label="Film grain" value={s.filmGrain ?? 'off'} options={[{ value: 'off', label: 'Off' }, { value: 'subtle', label: 'Subtle' }, { value: 'film', label: 'Film' }]} onchange={(v) => app.save({ filmGrain: v })} hint="A fine, moving grain over the picture, like a print." />
+            <Choice label="Scope matte" value={s.scopeMatte ?? 'black'} options={[{ value: 'black', label: 'Black bars' }, { value: 'curtain', label: 'Velvet curtain' }, { value: 'vignette', label: 'Soft vignette' }]} onchange={(v) => app.save({ scopeMatte: v })} hint="What fills the bars above and below wide films." />
+            <Toggle label="Projector hum" hint="A soft hum in the menus and while paused, at the menu-sound volume." checked={!!s.projectorHum} onchange={(v) => app.save({ projectorHum: v })} />
+          </div>
         {:else if active === 'library'}
           <div class="group panel">
             <Toggle label="Music tab" hint="Movies and TV come first; music can go." checked={s.musicTab} onchange={(v) => app.save({ musicTab: v })} />
@@ -485,6 +520,7 @@
     transition: transform 0.2s var(--ease), box-shadow 0.2s;
   }
   .swatch.on { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--c); transform: scale(1.06); }
+  .linkrow { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 56px; padding: 10px 16px; font-size: 16px; font-weight: 500; text-align: left; }
   .srow { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px 8px 16px; }
   .stext { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
   .small { font-size: 13px; }

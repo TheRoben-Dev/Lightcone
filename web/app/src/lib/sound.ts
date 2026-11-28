@@ -122,7 +122,34 @@ function renderProjector(): Float32Array {
   return buf;
 }
 
+/** Four seconds that loop seamlessly (desktop CinemaSound.HumLoop): a 50 Hz motor drone, the 24 fps shutter flutter and a little hiss. */
+function renderHum(): Float32Array {
+  const n = 4 * RATE;
+  const buf = new Float32Array(n);
+  let seed = 35;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  let lp = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    // Whole cycles in 4 s (50, 100, 150, 24 Hz) so the loop point is seamless.
+    const motor = Math.sin(2 * Math.PI * 50 * t) * 0.35 + Math.sin(2 * Math.PI * 100 * t) * 0.18 + Math.sin(2 * Math.PI * 150 * t) * 0.06;
+    const shutter = 0.75 + 0.25 * Math.sin(2 * Math.PI * 24 * t);
+    lp += (rnd() - lp) * 0.08;
+    buf[i] = (motor * shutter + lp * 0.5) * 0.5;
+  }
+  // The hiss isn't periodic: crossfade the last 50 ms into the start.
+  const x = Math.floor(RATE * 0.05);
+  for (let i = 0; i < x; i++) {
+    const k = i / x;
+    buf[i] = buf[i] * k + buf[n - x + i] * (1 - k);
+  }
+  return buf.subarray(0, n - x);
+}
+
 class Sound {
+  private hum: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private humWanted = false;
+  private filmPlaying = false;
   private projector: AudioBuffer | null = null;
   private projectorNode: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
@@ -133,8 +160,10 @@ class Sound {
   private lastMove = 0;
   duck = 0;
 
-  configure(theme: string, volume: number) {
+  configure(theme: string, volume: number, hum = false) {
     this.volume = volume;
+    this.humWanted = hum;
+    this.updateHum();
     if (theme !== this.theme) {
       this.theme = theme;
       this.buffers.clear();
@@ -149,6 +178,47 @@ class Sound {
       this.ctx = new AC();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+    this.updateHum();
+  }
+
+  /** The player tells us when a film is running (the hum is silent then, back on pause). */
+  setFilmPlaying(on: boolean) {
+    this.filmPlaying = on;
+    this.updateHum();
+  }
+
+  /** Projector hum: in the menus and on pause, 14 dB under the menu sounds; fades in slowly, out quickly. */
+  updateHum() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const on = this.humWanted && this.volume > 0 && !this.filmPlaying && document.visibilityState === 'visible';
+    const now = ctx.currentTime;
+    if (on) {
+      if (!this.hum) {
+        const data = renderHum();
+        const b = ctx.createBuffer(1, data.length, RATE);
+        b.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+        const src = ctx.createBufferSource();
+        src.buffer = b;
+        src.loop = true;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.0001;
+        src.connect(gain).connect(ctx.destination);
+        src.start();
+        this.hum = { src, gain };
+      }
+      const g = this.hum.gain.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(Math.max(g.value, 0.0001), now);
+      g.linearRampToValueAtTime(Math.pow(10, this.db(1) / 20 - 14 / 20), now + 2);
+    } else if (this.hum) {
+      const h = this.hum;
+      this.hum = null;
+      h.gain.gain.cancelScheduledValues(now);
+      h.gain.gain.setValueAtTime(h.gain.gain.value, now);
+      h.gain.gain.linearRampToValueAtTime(0.0001, now + 0.4);
+      try { h.src.stop(now + 0.45); } catch { /* already stopped */ }
+    }
   }
 
   private db(gain: number) {
@@ -210,3 +280,4 @@ class Sound {
 }
 
 export const sound = new Sound();
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => sound.updateHum());

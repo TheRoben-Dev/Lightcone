@@ -17,6 +17,7 @@
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
+  import FeatureCard from '../components/FeatureCard.svelte';
 
   let { id, startAt }: { id: string; startAt: number | null } = $props();
 
@@ -42,6 +43,16 @@
   // The projector intro runs while the stream starts (Settings > Playback; off with reduce motion).
   let intro = $state(app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
   let firstFrame = $state(false);
+  // "Our feature presentation" before a film that starts from the top; the stream loads behind it.
+  let card = $state(false);
+  let vw = $state(0);
+  let vh = $state(0);
+  let sw = $state(0);
+  let sh = $state(0);
+  const grain = $derived(app.settings?.filmGrain ?? 'off');
+  const matte = $derived(app.settings?.scopeMatte ?? 'black');
+  // The bars above and below a wide film (as a fraction of the stage height), when fitted.
+  const matteBar = $derived(!fill && vw && vh && sw && sh && vw / vh > sw / sh + 0.05 ? (1 - (sw / (vw / vh)) / sh) / 2 : 0);
 
   let hls: Hls | null = null;
   let subs: JASSUB | null = null;
@@ -58,6 +69,8 @@
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
   const title = $derived(item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
   const subtitle = $derived(item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
+
+  $effect(() => sound.setFilmPlaying(!paused || !!card));
 
   onMount(() => {
     app.playing = true;
@@ -79,6 +92,7 @@
       teardown(true);
       app.playing = false;
       sound.duck = 0;
+      sound.setFilmPlaying(false);
     };
   });
 
@@ -89,6 +103,7 @@
       if (item.kind !== 'movie' && item.kind !== 'episode') intro = false;
       nextEp = page.nextEpisode ?? null;
       let start = startAt ?? (item.watched ? 0 : item.position ?? 0);
+      card = item.kind === 'movie' && app.settings?.featureCard !== false && start <= 30;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
       await startStream(start);
       mediaSession();
@@ -121,10 +136,12 @@
       video.addEventListener('loadedmetadata', () => { if (start > 0) video.currentTime = start; }, { once: true });
       res = { ...r, offset: 0 };
     }
-    try {
-      await video.play();
-    } catch {
-      paused = true;
+    if (!card) {
+      try {
+        await video.play();
+      } catch {
+        paused = true;
+      }
     }
     // Subtitles: keep the one picked before a restart, else the preferred language or a forced track.
     const want = app.settings?.subtitleLanguages?.[0];
@@ -181,7 +198,11 @@
 
   function report(state: 'playing' | 'paused' | 'stopped') {
     if (!item || !duration) return;
-    void api.progress(item.id, offset + (video?.currentTime ?? 0), duration, state).catch(() => {});
+    const it = item;
+    void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
+      if (r?.hint) app.notify(r.hint);
+      if (r && (r.ticket || r.review)) app.review = { item: it, ticket: r.ticket ?? null, rate: r.review };
+    }).catch(() => {});
   }
 
   function mediaSession() {
@@ -377,8 +398,8 @@
   }
 
   function onEnded() {
-    report('stopped');
     if (res && (res.mode === 'remux' || res.mode === 'transcode') && now < duration - 10) return; // still being made
+    report('stopped');
     if (nextEp && (app.settings?.upNextSeconds ?? 10) > 0) playNext();
     else close();
   }
@@ -389,8 +410,10 @@
 
 <div
   class="player"
-  class:hide-ui={!controls || intro}
+  class:hide-ui={!controls || intro || card}
   bind:this={stage}
+  bind:clientWidth={sw}
+  bind:clientHeight={sh}
   onpointermove={(e) => { if (e.pointerType === 'mouse') poke(); }}
   role="application"
   aria-label="Player"
@@ -399,6 +422,7 @@
   <video
     bind:this={video}
     class:fill
+    class:veiled={card}
     playsinline
     {...{ 'x-webkit-airplay': 'allow' }}
     preload="auto"
@@ -406,6 +430,8 @@
     onpause={() => { paused = true; controls = true; report('paused'); }}
     onwaiting={() => (loading = true)}
     onplaying={() => { loading = false; firstFrame = true; }}
+    onloadedmetadata={() => { vw = video.videoWidth; vh = video.videoHeight; }}
+    onresize={() => { vw = video.videoWidth; vh = video.videoHeight; }}
     oncanplay={() => (loading = false)}
     ontimeupdate={onTime}
     onended={onEnded}
@@ -419,11 +445,22 @@
     {/key}
   {/if}
 
-  {#if intro}
+  {#if matteBar > 0 && matte !== 'black'}
+    <div class="matte {matte}" style="--bar: {matteBar * 100}%" aria-hidden="true"><i></i><i></i></div>
+  {/if}
+  {#if grain !== 'off' && !intro && !card}
+    <div class="grain {grain}" aria-hidden="true"></div>
+  {/if}
+
+  {#if card && item}
+    <FeatureCard {title} ondone={() => { card = false; video.play().catch(() => (paused = true)); }} />
+  {/if}
+
+  {#if intro && item && !card}
     <ProjectorIntro {video} {title} ready={firstFrame} ondone={() => { intro = false; controls = false; }} />
   {/if}
 
-  {#if loading && !error && !intro}
+  {#if loading && !error && !intro && !card}
     <div class="spinner" aria-label="Loading"><span></span></div>
   {/if}
 
@@ -551,7 +588,12 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
-    transition: object-fit 0.3s;
+    transition: object-fit 0.3s, opacity 0.6s;
+  }
+  /* Under the Feature presentation card: black, so its fade hands over to the projector, not a raw frame. */
+  video.veiled {
+    opacity: 0;
+    transition: none;
   }
   video.fill {
     object-fit: cover;
@@ -877,5 +919,45 @@
   .opt.on {
     color: var(--accent-text);
     font-weight: 600;
+  }
+  /* Scope matte: what fills the bars above and below a wide film. */
+  .matte { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+  .matte i { position: absolute; left: 0; right: 0; height: var(--bar); }
+  .matte i:first-child { top: 0; }
+  .matte i:last-child { bottom: 0; }
+  .matte.curtain i {
+    background:
+      linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent 35%, transparent 65%, rgba(0, 0, 0, 0.55)),
+      repeating-linear-gradient(90deg, #3a0710 0, #6d0f1d 2.2%, #8a1626 3.4%, #5a0b17 5%, #2c050c 6.6%);
+    box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.8);
+  }
+  .matte.curtain i:first-child { -webkit-mask: linear-gradient(to bottom, #000 70%, rgba(0, 0, 0, 0.75)); mask: linear-gradient(to bottom, #000 70%, rgba(0, 0, 0, 0.75)); }
+  .matte.curtain i:last-child { -webkit-mask: linear-gradient(to top, #000 70%, rgba(0, 0, 0, 0.75)); mask: linear-gradient(to top, #000 70%, rgba(0, 0, 0, 0.75)); }
+  .matte.vignette i:first-child { background: radial-gradient(120% 140% at 50% 120%, rgba(255, 240, 220, 0.07), transparent 70%); }
+  .matte.vignette i:last-child { background: radial-gradient(120% 140% at 50% -20%, rgba(255, 240, 220, 0.07), transparent 70%); }
+  /* Film grain: a fine, moving grain like a print, from a tiny noise tile stepped every frame. */
+  .grain {
+    position: absolute;
+    inset: -50%;
+    pointer-events: none;
+    z-index: 1;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 1.6 -0.3'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    mix-blend-mode: overlay;
+    animation: grain 0.42s steps(10) infinite;
+  }
+  .grain.subtle { opacity: 0.22; }
+  .grain.film { opacity: 0.42; }
+  @keyframes grain {
+    0% { transform: translate(0, 0); }
+    10% { transform: translate(-5%, -7%); }
+    20% { transform: translate(-12%, 4%); }
+    30% { transform: translate(6%, -13%); }
+    40% { transform: translate(-3%, 15%); }
+    50% { transform: translate(-14%, 6%); }
+    60% { transform: translate(9%, 2%); }
+    70% { transform: translate(1%, 12%); }
+    80% { transform: translate(3%, -18%); }
+    90% { transform: translate(-9%, 8%); }
+    100% { transform: translate(0, 0); }
   }
 </style>
