@@ -396,10 +396,12 @@ public class CinemaTests : IDisposable
         lib.SetWatched(movies[2], true);
         lib.History.Add(movies[3], null, 3600, finished: true, when: new DateTime(2026, 10, 1, 21, 0, 0));
         var box = new TicketBox(file);
-        var t = box.Add(movies[0], new DateTime(2026, 11, 28, 22, 10, 0));
+        // Later than the watched mark above (which is stamped with the real time), whatever time the tests run.
+        var tonight = DateTime.Now.Date.AddDays(1).AddHours(22).AddMinutes(10);
+        var t = box.Add(movies[0], tonight);
         Assert.Equal(1, t.Number);
         Assert.Matches(@"^Row [A-L] · Seat \d+$", t.Seat);
-        Assert.Same(t, box.Add(movies[0], new DateTime(2026, 11, 28, 22, 40, 0)));  // stopped in the credits, then finished: one stub
+        Assert.Same(t, box.Add(movies[0], tonight.AddMinutes(30)));  // stopped in the credits, then finished: one stub
         box.Rate(movies[0].Id, 4);
         Assert.Equal(4, box.Of(movies[0].Id)!.Stars);
 

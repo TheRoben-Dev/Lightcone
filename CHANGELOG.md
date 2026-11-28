@@ -18,6 +18,8 @@ The cinema round. Everything here is optional: Settings → Cinema turns each pa
 - Projector hum: a quiet projector sound on pause and in the menus, never during the film, under the menu sound levels from 0.11.2.
 - Film grain (subtle or film) and, for scope films with bars, a velvet curtain lit by the picture or a soft vignette instead of black bars.
 - The phone remote can type into Lightcone's text boxes.
+- Ambient mode no longer comes up right after a film: its idle clock now only runs on the menus, not while you watch, and it never starts while something is playing.
+- A stream that drops before the end (the computer slept, Wi-Fi blinked, the server timed out) no longer counts as finishing the movie: Lightcone opens it again where it stopped, and if it drops again it stops with your place saved. No watched mark, ticket or review for a film you didn't finish.
 
 ## 0.11.4
 

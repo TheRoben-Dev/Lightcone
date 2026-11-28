@@ -549,6 +549,61 @@ public partial class SmokeTest : Node
             Main.Instance.SwitchTab("Settings");
         }, wait: 1.2, tab: "Settings");
         Step("v12-desktop-cinema", () => Click(FindFocusable(GetTree().Root, "Pre-show, Lights down")), wait: 1.2, tab: "Settings");
+        // The screensaver never comes up over a film, and the idle clock doesn't run while one plays.
+        Step("v12-ambient-blocked", () =>
+        {
+            H().SaveSettings(H().Settings with { PreShowTrailers = 0 });
+            MediaActions.Play(Movie("Signal & Noise"), fromStart: true);
+            Main.Instance.ShowAmbient();
+            if (Main.Instance.AmbientShowing)
+            {
+                throw new InvalidOperationException("ambient mode started over a playing film");
+            }
+        }, wait: 2.0);
+        Step("v12-ambient-idle", () =>
+        {
+            if (Main.Instance.IdleSeconds > 0.5)
+            {
+                throw new InvalidOperationException($"idle clock ran during playback: {Main.Instance.IdleSeconds:0.0}s");
+            }
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+        }, wait: 1.2);
+        // A stream that drops before the end (sleep, Wi-Fi, a server timeout) isn't the end of the
+        // film: it's opened again once, then stops with the place saved. Never watched, never reviewed.
+        if (System.Environment.GetEnvironmentVariable("SMOKE_CHAPTERS") is { Length: > 0 } clip)
+        {
+            var dropped = new Lightcone.Host.Library.MediaItem
+            {
+                Id = "file:dropped", Title = "Dropped stream", Kind = Lightcone.Host.Library.MediaKind.Movie, SourceId = "file", SourceName = "File",
+                PlayUrl = clip, Duration = 6000,  // the server says 100 minutes; the stream gives out after one
+            };
+            Step("v12-stream-drop", () =>
+            {
+                PlayerService.Instance.Play(dropped, fromStart: true);
+                Main.Instance.ShowPlayer();
+            }, wait: 1.5);
+            Step("v12-stream-drop-near", () => PlayerService.Instance.SeekTo(55), wait: 9.0);
+            Step("v12-stream-drop-saved", () =>
+            {
+                if (PlayerService.Instance.Current != null)
+                {
+                    throw new InvalidOperationException("still playing after the stream dropped twice");
+                }
+                if (H().Library.IsWatched(dropped.Id))
+                {
+                    throw new InvalidOperationException("a dropped stream was marked watched");
+                }
+                if (Main.Instance.TopOrNull is ReviewPage)
+                {
+                    throw new InvalidOperationException("a dropped stream asked for a review");
+                }
+                if (Main.Instance.TopOrNull is PlayerScreen)
+                {
+                    Main.Instance.Pop();
+                }
+            }, wait: 1.2);
+        }
         Step("v12-done", () =>
         {
             Main.Instance.ApplyLayout("auto");
