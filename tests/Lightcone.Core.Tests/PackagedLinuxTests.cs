@@ -26,7 +26,8 @@ public class PackagedLinuxTests : IDisposable
 
     // ---- argument parsing ----
 
-    [Fact]
+    // Opening from the command line is Linux/macOS only (Windows takes --play= alone).
+    [UnixFact]
     public void RelativeAndAbsolutePathsBecomeAbsolute()
     {
         var r = OpenArgs.Parse(["movie.mkv", "../music/song.flac", "/srv/media/a.mp4", "./x/../y.webm"], "/home/me/Videos", out var bad, NoFiles);
@@ -45,7 +46,8 @@ public class PackagedLinuxTests : IDisposable
     public void FileUrisArePercentDecoded(string uri, string expected) =>
         Assert.Equal(expected, OpenArgs.Normalize(uri, "/", NoFiles));
 
-    [Fact]
+    // Opening from the command line is Linux/macOS only (Windows takes --play= alone).
+    [UnixFact]
     public void AlreadyDecodedFileUriThatExistsIsKeptAsIs()
     {
         // Godot decodes file:// arguments itself; "a%41.mkv" on disk must not turn into "aA.mkv".
@@ -65,7 +67,8 @@ public class PackagedLinuxTests : IDisposable
     [InlineData("")]
     public void OtherSchemesAreNotItems(string arg) => Assert.Null(OpenArgs.Normalize(arg, "/", NoFiles));
 
-    [Fact]
+    // Opening from the command line is Linux/macOS only (Windows takes --play= alone).
+    [UnixFact]
     public void SeveralItemsKeepTheirOrderAndFlagsGoAnywhere()
     {
         var r = OpenArgs.Parse(["b.mkv", "--enqueue", "https://x.test/a.mp3", "--quit-on-end", "file:///c%20d.flac"], "/m", out var bad, NoFiles);
@@ -75,7 +78,8 @@ public class PackagedLinuxTests : IDisposable
         Assert.True(r.QuitOnEnd);
     }
 
-    [Fact]
+    // Opening from the command line is Linux/macOS only (Windows takes --play= alone).
+    [UnixFact]
     public void DoubleDashEndsOptionsAndUnknownOptionsAreReported()
     {
         var r = OpenArgs.Parse(["--fullscreen", "--", "--enqueue"], "/m", out var bad, NoFiles);
@@ -84,7 +88,8 @@ public class PackagedLinuxTests : IDisposable
         Assert.False(r.Enqueue);
     }
 
-    [Fact]
+    // Opening from the command line is Linux/macOS only (Windows takes --play= alone).
+    [UnixFact]
     public void AppArgumentsSkipGodotOptionsAndTestFolders()
     {
         var r = OpenArgs.FromApp(
