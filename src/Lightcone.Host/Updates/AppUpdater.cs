@@ -46,7 +46,7 @@ public sealed class AppUpdater
     public const string LatestApi = $"https://api.github.com/repos/{Repo}/releases/latest";
 
     /// <summary>Recent releases and pre-releases (test builds), newest first.</summary>
-    public const string ReleasesApi = $"https://api.github.com/repos/{Repo}/releases?per_page=30";
+    public const string ReleasesApi = $"https://api.github.com/repos/{Repo}/releases?per_page=100";
 
     private static readonly string[] Repos = [Repo];
 

@@ -7,6 +7,8 @@ the in-app "What's new" page.
 
 The cinema round. Everything here is optional: Settings → Cinema turns each part on or off.
 
+- Lightcone Server: add your own Lightcone Server under Sources › Add › Lightcone Server. Sign in with your account or a pairing code from the server's web app, pick who's watching (with a PIN or password where set), and switch profiles later from the source's options.
+- Updates: the test channel looks further back through releases, so server and TV app releases can't hide new app builds.
 - Pre-show trailers: before a movie you start from the beginning, up to three trailers of films in your library you haven't seen (ones that share a genre first). A skips a trailer, Start (S on the desktop) skips them all. Then a "Feature presentation" card, and the film.
 - Lights down: the menus fade out and the picture fades in as the film starts. With room lights linked, your lights dim to the level you pick over a few seconds, and come back up when you pause for a while, stop, or the credits start. Episodes can dim the room too.
 - Room lights: Philips Hue (rooms and zones, press the bridge button to pair), IKEA Dirigera, LIFX, WiZ, Govee (LAN Control on), Nanoleaf and Home Assistant, which also covers HomeKit, Zigbee, Z-Wave and Matter lights. On a Mac, Apple Home works through two Shortcuts you name. Everything talks over your own network, with no accounts or cloud. Link more than one system if your home mixes brands, and pick which rooms or lights follow the film.
