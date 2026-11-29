@@ -72,6 +72,7 @@ if ! docker compose version >/dev/null 2>&1; then
 fi
 command -v curl >/dev/null || apt-get install -y -qq curl >/dev/null
 command -v python3 >/dev/null || apt-get install -y -qq python3 >/dev/null
+command -v setfacl >/dev/null || apt-get install -y -qq acl >/dev/null || true   # read access for library folders
 
 # ---------------------------------------------------------------- 2. user and groups
 say "Setting up the lightcone user and the lightcone-media group"
@@ -189,6 +190,8 @@ case "$HWACCEL" in
   nvenc) COMPOSE_FILE="compose.yml:compose.nvidia.yml"; note "Hardware transcoding: on (NVENC)" ;;
   *) HWACCEL=none; COMPOSE_FILE="compose.yml"; note "Hardware transcoding: off (the CPU converts; most files play directly anyway)" ;;
 esac
+# Folders added outside /srv, /mnt and /media (Settings > Libraries or `lightcone-server add-folder`).
+[ -f "$INSTALL/compose.folders.yml" ] && COMPOSE_FILE="$COMPOSE_FILE:compose.folders.yml"
 write_env
 
 # ---------------------------------------------------------------- 6. host helper

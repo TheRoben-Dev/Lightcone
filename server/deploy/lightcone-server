@@ -22,6 +22,9 @@ Usage: lightcone-server <command>
   logs [server|jellyfin|helper]   Follow the logs (Ctrl+C to stop)
   restart                Restart the stack
   update [--channel stable|test]  Install the newest version
+  add-folder <path>      Use a folder on this machine outside /srv, /mnt and /media for libraries
+  remove-folder <path>   Stop sharing a folder added with add-folder
+  fix-access <path>      Let Lightcone Server read a folder (gives its group read access)
   backup [file]          Save accounts, settings and Jellyfin's database to a .tar.gz
   restore <file>         Put a backup back (stops the stack while it does)
   uninstall [--purge]    Remove Lightcone Server (--purge also deletes its data; never your media)
@@ -79,13 +82,34 @@ r = json.loads(s.makefile().readline()); print(r.get("error") or "Installing " +
   apply-update)
     # Run by the helper in its own systemd unit so the containers it replaces can't cut it off.
     need_root "$cmd"
+    install -m 755 "$INSTALL/lightcone-server" /usr/local/bin/lightcone-server 2>/dev/null || true
     if ! dc pull --quiet || ! dc up -d --remove-orphans; then
       echo "Update failed; going back to the previous stack." >&2
-      [ -f "$INSTALL/compose.yml.previous" ] && cp "$INSTALL/compose.yml.previous" "$INSTALL/compose.yml"
+      for f in compose.yml lightcone-host.py lightcone-server; do
+        [ -f "$INSTALL/$f.previous" ] && cp "$INSTALL/$f.previous" "$INSTALL/$f"
+      done
+      install -m 755 "$INSTALL/lightcone-server" /usr/local/bin/lightcone-server 2>/dev/null || true
       dc up -d --remove-orphans || true
+      systemctl restart lightcone-host || true
       exit 1
     fi
+    systemctl restart lightcone-host || true
     docker image prune -f >/dev/null 2>&1 || true
+    ;;
+  apply-compose)
+    # After a folder is added or removed: recreate the containers with the new mounts.
+    need_root "$cmd"
+    dc up -d --remove-orphans
+    ;;
+  add-folder|remove-folder)
+    need_root "$cmd"
+    [ $# -ge 1 ] || die "Which folder? lightcone-server $cmd /path/to/media"
+    python3 -I "$INSTALL/lightcone-host.py" "$cmd" "$(realpath -m "$1")"
+    ;;
+  fix-access)
+    need_root "$cmd"
+    [ $# -ge 1 ] || die "Which folder? lightcone-server fix-access /path/to/media"
+    python3 -I "$INSTALL/lightcone-host.py" grant "$(realpath -m "$1")"
     ;;
   backup)
     need_root "$cmd"

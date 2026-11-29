@@ -74,6 +74,21 @@ done
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
 
+step "A local folder outside /srv, /mnt and /media, unreadable at first"
+LOCAL=/data/lc-local/Movies
+install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"
+cp "$f" "$LOCAL/Sintel (2010)/Sintel (2010).mkv"; chmod 600 "$LOCAL/Sintel (2010)/Sintel (2010).mkv"
+r="$(api POST /api/admin/folders -d "{\"path\":\"$LOCAL\"}")"; echo "$r"
+echo "$r" | grep -q '"restarting":true' || fail "folder outside the stack wasn't mounted"
+echo "$r" | grep -q '"readable":true' || fail "folder wasn't made readable"
+sleep 8
+for _ in $(seq 1 60); do api GET /api/hello 2>/dev/null | grep -q '"jellyfin":"ready"' && break; sleep 2; done
+grep -q compose.folders.yml /opt/lightcone-server/.env || fail "COMPOSE_FILE doesn't include the folders file"
+docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" | grep -q mkv || fail "Jellyfin can't read the new folder"
+api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" | tee /dev/stderr | grep -q '"warning":null' || fail "adding the folder warned"
+api GET /api/admin/libraries | grep -q "\"path\":\"$LOCAL\",\"exists\":true,\"readable\":true" || fail "library path not readable"
+lightcone-server status >/dev/null
+
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
 as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)

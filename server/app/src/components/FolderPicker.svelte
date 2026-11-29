@@ -23,6 +23,38 @@
   $effect(() => {
     if (open && !at) go('');
   });
+  // A folder outside the shared ones: the host helper mounts it into the stack (a short restart).
+  let other = $state(false);
+  let otherPath = $state('');
+  let adding = $state('');
+  async function addOther() {
+    const path = otherPath.trim();
+    if (!path) return;
+    adding = 'Sharing the folder…';
+    try {
+      const r = await post<{ path: string; restarting: boolean; readable: boolean }>('/api/admin/folders', { path });
+      if (r.restarting) {
+        adding = 'Restarting Lightcone Server so it can see the folder…';
+        await new Promise((ok) => setTimeout(ok, 6000));
+        for (let i = 0; i < 60; i++) {
+          try {
+            await get('/api/hello');
+            break;
+          } catch {
+            await new Promise((ok) => setTimeout(ok, 2000));
+          }
+        }
+      }
+      if (!r.readable) app.notify(`Shared, but Lightcone Server still can’t read ${r.path}. Check its permissions.`, 'error');
+      other = false;
+      otherPath = '';
+      await go(r.path);
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      adding = '';
+    }
+  }
   async function mkdir() {
     if (!at?.path || !newName.trim()) return;
     try {
@@ -69,6 +101,17 @@
         </div>
       {:else}
         <p class="dim small hint">These are the folders Lightcone Server can see. A NAS you add under Storage shows up in /mnt/lightcone.</p>
+        {#if adding}
+          <p class="small">{adding}</p>
+        {:else if other}
+          <form class="mk" onsubmit={(e) => { e.preventDefault(); addOther(); }}>
+            <input class="input" bind:value={otherPath} placeholder="/data/movies" autocapitalize="off" spellcheck="false" />
+            <button class="btn primary" disabled={!otherPath.trim().startsWith('/')}>Share</button>
+          </form>
+          <p class="dim small hint">Any folder on this machine. It’s shared with Jellyfin and Lightcone Server (read access for the lightcone-media group); nothing is moved.</p>
+        {:else}
+          <button class="btn ghost" onclick={() => (other = true)}><Icon name="plus" size={16} />Another folder on this server…</button>
+        {/if}
       {/if}
     </div>
   {/if}

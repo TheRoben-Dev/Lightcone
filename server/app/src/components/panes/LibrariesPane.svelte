@@ -8,7 +8,7 @@
   import Icon from '../Icon.svelte';
   import FolderPicker from '../FolderPicker.svelte';
 
-  type Lib = { name: string; type?: string | null; id?: string | null; paths: { path: string; exists: boolean; free?: number | null; network: boolean }[] };
+  type Lib = { name: string; type?: string | null; id?: string | null; paths: { path: string; exists: boolean; readable?: boolean; free?: number | null; network: boolean }[] };
   let libs = $state<Lib[] | null>(null);
   let error = $state('');
   let picking = $state<{ lib?: Lib; type?: string } | null>(null);
@@ -33,13 +33,31 @@
     picking = null;
     if (!p) return;
     try {
-      if (p.lib) await post(`/api/admin/libraries/${encodeURIComponent(p.lib.name)}/paths`, { path });
-      else await post('/api/admin/libraries', { name: typeName[p.type!] ?? p.type, type: p.type, paths: [path] });
+      const r = p.lib
+        ? await post<{ warning?: string | null }>(`/api/admin/libraries/${encodeURIComponent(p.lib.name)}/paths`, { path })
+        : await post<{ warning?: string | null }>('/api/admin/libraries', { name: typeName[p.type!] ?? p.type, type: p.type, paths: [path] });
       sound.play('success');
-      app.notify('Added. Jellyfin is reading the folder now; big folders take a while.', 'good');
+      if (r?.warning) app.notify(r.warning, 'error');
+      else app.notify('Added. Jellyfin is reading the folder now; big folders take a while.', 'good');
       load();
     } catch (e) {
       app.notify((e as Error).message, 'error');
+    }
+  }
+  let fixing = $state('');
+  async function fixAccess(path: string) {
+    fixing = path;
+    try {
+      const r = await post<{ readable: boolean }>('/api/admin/folders/access', { path });
+      if (r.readable) {
+        app.notify('Fixed. Lightcone Server can read it now; scanning.', 'good');
+        await post('/api/admin/scan');
+      } else app.notify(`Lightcone Server still can’t read ${path}.`, 'error');
+      load();
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      fixing = '';
     }
   }
   async function removePath(lib: Lib, path: string) {
@@ -74,8 +92,11 @@
           <span class="ico"><Icon name={p.network ? 'wifi' : 'folder'} size={18} /></span>
           <span class="stext">
             <span>{p.path}</span>
-            <span class="dim small">{#if !p.exists}<span class="tag bad">Missing</span> Not reachable right now{:else}{p.network ? 'Network share' : 'On this server'}{p.free ? ` · ${fmtBytes(p.free)} free` : ''}{/if}</span>
+            <span class="dim small">{#if !p.exists}<span class="tag bad">Missing</span> Not reachable right now{:else if p.readable === false}<span class="tag bad">No access</span> Lightcone Server isn’t allowed to read it{:else}{p.network ? 'Network share' : 'On this server'}{p.free ? ` · ${fmtBytes(p.free)} free` : ''}{/if}</span>
           </span>
+          {#if p.exists && p.readable === false && !p.network}
+            <button class="btn small" disabled={fixing === p.path} onclick={() => fixAccess(p.path)}>{fixing === p.path ? 'Fixing…' : 'Fix access'}</button>
+          {/if}
           <button class="btn ghost small" onclick={() => removePath(lib, p.path)} aria-label="Remove folder"><Icon name="x" size={16} /></button>
         </div>
       {/each}

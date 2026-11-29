@@ -7,7 +7,9 @@ one request per connection. Every input is checked against a strict pattern befo
 command line or a file, and the socket is only reachable by the `lightcone` group.
 
 Commands: status, mounts.list, mounts.add, mounts.remove, samba.status, samba.enable,
-samba.disable, update.
+samba.disable, folders.list, folders.check, folders.add, folders.remove, folders.grant, update.
+Also from a shell as root: lightcone-host.py add-folder|grant <path> (what `lightcone-server
+add-folder` runs).
 """
 import grp
 import json
@@ -21,7 +23,7 @@ import subprocess
 import sys
 import urllib.request
 
-VERSION = "1"
+VERSION = "2"
 SOCKET = os.environ.get("LIGHTCONE_HOST_SOCKET", "/run/lightcone/host.sock")
 INSTALL = os.environ.get("LIGHTCONE_INSTALL_DIR", "/opt/lightcone-server")
 ETC = "/etc/lightcone"
@@ -37,6 +39,7 @@ SHARE = re.compile(r"^[^\x00-\x1f\"',;=\\]{1,200}$")
 NFS_PATH = re.compile(r"^/[A-Za-z0-9._\-/ ]{0,250}$")
 USER = re.compile(r"^[^\x00-\x1f\n,=]{1,64}$")
 SECRET = re.compile(r"^[^\x00-\x1f\n]{1,128}$")
+LOCAL_PATH = re.compile(r"^/[^\x00-\x1f:,\\\"'`$]{1,1000}$")
 VER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$")
 
 
@@ -289,33 +292,229 @@ def samba_disable(req):
     return samba_status(req)
 
 
+# ------------------------------------------------------------------ local folders
+# The containers see /srv, /mnt and /media. Any other folder on this machine is added as an extra
+# bind mount in compose.folders.yml (both containers, same path inside), and "grant" gives the
+# lightcone-media group read access with ACLs so Jellyfin and the companion can read it.
+
+STACK_ROOTS = ("/srv", "/mnt", "/media")
+FOLDERS_FILE = os.path.join(ETC, "folders.json")
+FOLDERS_COMPOSE = "compose.folders.yml"
+# Never offered as library folders: the system, Docker, Lightcone's own state.
+NEVER = ("/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32", "/proc", "/root", "/run",
+         "/sbin", "/sys", "/tmp", "/usr", "/var", "/snap", "/opt", "/lost+found")
+ACL_FS = {"ext2/ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "bcachefs", "tmpfs", "overlayfs"}
+NO_PERMS_FS = {"fuseblk", "ntfs", "ntfs3", "exfat", "vfat", "msdos"}
+NETWORK_FS = {"cifs", "smb2", "smb3", "nfs", "nfs4", "sshfs", "fuse.sshfs"}
+
+
+def load_folders():
+    try:
+        with open(FOLDERS_FILE) as f:
+            data = json.load(f)
+        return [p for p in data.get("folders", []) if isinstance(p, str) and LOCAL_PATH.match(p)]
+    except (OSError, ValueError):
+        return []
+
+
+def under(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def clean_path(raw):
+    path = str(raw or "").strip()
+    if not path.startswith("/"):
+        raise Refused("Type the full path, starting with / (like /data/movies).")
+    path = os.path.normpath(path)
+    if not LOCAL_PATH.match(path):
+        raise Refused("That path has characters Lightcone Server can't use (: , quotes, $ or `).")
+    real = os.path.realpath(path)
+    if real in NEVER or any(under(real, r) for r in ("/proc", "/sys", "/dev", "/run", "/etc", "/boot", "/usr", "/var/lib/docker", "/root")):
+        raise Refused(f"{path} is a system folder; pick the folder your media is in.")
+    env = read_env()
+    state = env.get("LIGHTCONE_STATE", "/var/lib/lightcone-server")
+    if under(real, state) or under(real, INSTALL) or under(real, ETC):
+        raise Refused("That's Lightcone Server's own folder.")
+    if not os.path.isdir(real):
+        raise Refused(f"There's no folder at {path} on this server.")
+    return real
+
+
+def fs_type(path):
+    return run("stat", "-f", "-c", "%T", path, check=False).stdout.strip()
+
+
+def readable_by_lightcone(path):
+    """Can the lightcone user (with its lightcone-media group) list the folder?"""
+    p = run("runuser", "-u", "lightcone", "--", "test", "-r", path, "-a", "-x", path, check=False)
+    return p.returncode == 0
+
+
+def visible(path):
+    return any(under(path, r) for r in STACK_ROOTS) or any(under(path, f) for f in load_folders())
+
+
+def write_folders_compose(folders):
+    path = os.path.join(INSTALL, FOLDERS_COMPOSE)
+    env = read_env()
+    files = [f for f in env.get("COMPOSE_FILE", "compose.yml").split(":") if f and f != FOLDERS_COMPOSE]
+    if folders:
+        vols = "".join(f'      - "{f}:{f}:rslave"\n' for f in folders)
+        roots = ":".join(list(STACK_ROOTS) + folders)
+        text = ("# Written by lightcone-host: folders outside /srv, /mnt and /media used by libraries.\n"
+                "# Manage them under Settings > Libraries or with `lightcone-server add-folder`.\n"
+                "services:\n"
+                f"  jellyfin:\n    volumes:\n{vols}"
+                f"  server:\n    volumes:\n{vols}"
+                f"    environment:\n      - LIGHTCONE_BROWSE_ROOTS={roots}\n")
+        with open(path + ".tmp", "w") as f:
+            f.write(text)
+        os.replace(path + ".tmp", path)
+        files.append(FOLDERS_COMPOSE)
+    elif os.path.exists(path):
+        os.remove(path)
+    env["COMPOSE_FILE"] = ":".join(files)
+    write_env(env)
+    os.makedirs(ETC, exist_ok=True)
+    with open(FOLDERS_FILE + ".tmp", "w") as f:
+        json.dump({"folders": folders}, f, indent=1)
+    os.replace(FOLDERS_FILE + ".tmp", FOLDERS_FILE)
+
+
+def recreate_later():
+    # In its own unit: the companion asking is one of the containers recreated.
+    run("systemd-run", "--unit", "lightcone-apply", "--collect", "--quiet", "--on-active=2",
+        "/usr/local/bin/lightcone-server", "apply-compose", check=False)
+
+
+def grant(path):
+    """Read access for lightcone-media: ACLs on the folder (and new files in it), x on its parents."""
+    kind = fs_type(path)
+    if kind in NETWORK_FS:
+        raise Refused("That folder is on a network share. Connect the share under Storage instead; its permissions come from the NAS.")
+    if kind in NO_PERMS_FS:
+        _, gid = ids()
+        raise Refused(f"That disk is {kind} (NTFS/exFAT/FAT), which can't share permissions per folder. "
+                      f"Mount it with gid={gid},umask=002 (in /etc/fstab or its mount unit) so the lightcone-media group can read it, then try again.")
+    if not shutil.which("setfacl"):
+        apt_install("acl")
+    _, gid = ids()
+    g = f"g:{gid}"
+    p = run("setfacl", "-R", "-m", f"{g}:rX", "-m", f"d:{g}:rX", path, timeout=3600, check=False)
+    if p.returncode != 0:
+        last = ((p.stderr or "").strip().splitlines() or ["setfacl failed"])[-1]
+        raise Refused(f"Couldn't change access on {path} ({kind}): {last}")
+    # Parents only need "x" (pass through), not read: listing /home/you stays private.
+    parent = os.path.dirname(path)
+    while parent and parent != "/":
+        if not readable_by_lightcone_pass(parent):
+            run("setfacl", "-m", f"{g}:x", parent, check=False)
+        parent = os.path.dirname(parent)
+    return readable_by_lightcone(path)
+
+
+def readable_by_lightcone_pass(path):
+    return run("runuser", "-u", "lightcone", "--", "test", "-x", path, check=False).returncode == 0
+
+
+def folders_list(_req):
+    return {"folders": [{"path": f, "exists": os.path.isdir(f), "readable": os.path.isdir(f) and readable_by_lightcone(f)} for f in load_folders()],
+            "roots": list(STACK_ROOTS)}
+
+
+def folders_check(req):
+    path = clean_path(req.get("path"))
+    kind = fs_type(path)
+    return {"path": path, "visible": visible(path), "readable": readable_by_lightcone(path), "fs": kind,
+            "network": kind in NETWORK_FS, "acl": kind in ACL_FS}
+
+
+def folders_add(req):
+    path = clean_path(req.get("path"))
+    restart = False
+    if not visible(path):
+        folders = [f for f in load_folders() if not under(path, f)]
+        folders = [f for f in folders if not under(f, path)] + [path]
+        write_folders_compose(sorted(folders))
+        restart = True
+    readable = readable_by_lightcone(path)
+    if not readable and req.get("grant", True):
+        readable = grant(path)
+    if restart:
+        recreate_later()
+    return {"path": path, "restarting": restart, "readable": readable}
+
+
+def folders_remove(req):
+    path = os.path.normpath(str(req.get("path", "")))
+    folders = load_folders()
+    if path not in folders:
+        raise Refused("That folder wasn't added.")
+    write_folders_compose([f for f in folders if f != path])
+    recreate_later()
+    return {"path": path, "restarting": True}
+
+
+def folders_grant(req):
+    path = clean_path(req.get("path"))
+    return {"path": path, "readable": grant(path)}
+
+
 # ------------------------------------------------------------------ updates
+
+STACK_FILES = ("compose.yml", "compose.gpu.yml", "compose.nvidia.yml", "lightcone-host.py", "lightcone-server")
 
 def update(req):
     version = str(req.get("version", ""))
     channel = "test" if req.get("channel") == "test" else "stable"
     if not VER.match(version):
         raise Refused("That isn't a version number.")
-    url = f"https://github.com/{REPO}/releases/download/server-v{version}/compose.yml"
+    base = f"https://github.com/{REPO}/releases/download/server-v{version}"
+
+    def fetch(name, limit=1024 * 1024):
+        try:
+            with urllib.request.urlopen(f"{base}/{name}", timeout=60) as r:
+                return r.read(limit)
+        except Exception as e:  # noqa: BLE001 - any download failure is reported the same way
+            raise Refused(f"Couldn't download version {version} ({name}): {e}")
+
+    import hashlib
+    sums = {}
     try:
-        with urllib.request.urlopen(url, timeout=60) as r:
-            compose = r.read(512 * 1024).decode()
-    except Exception as e:  # noqa: BLE001 - any download failure is reported the same way
-        raise Refused(f"Couldn't download version {version}: {e}")
+        for line in fetch("SHA256SUMS").decode().splitlines():
+            parts = line.split()
+            if len(parts) == 2:
+                sums[parts[1].lstrip("*")] = parts[0]
+    except Refused:
+        sums = None  # releases before 0.1.0-test.2 shipped compose.yml alone
+    names = STACK_FILES if sums else ("compose.yml",)
+    files = {}
+    for name in names:
+        if sums is not None and name not in sums:
+            continue
+        data = fetch(name)
+        if sums is not None and hashlib.sha256(data).hexdigest() != sums[name]:
+            raise Refused(f"{name} from version {version} didn't match its checksum; not installing it.")
+        files[name] = data
+    compose = files.get("compose.yml", b"").decode(errors="replace")
     if "lightcone-server" not in compose or "jellyfin" not in compose:
         raise Refused("The downloaded stack doesn't look right; not installing it.")
-    path = os.path.join(INSTALL, "compose.yml")
-    shutil.copy2(path, path + ".previous")
-    with open(path + ".tmp", "w") as f:
-        f.write(compose)
-    os.replace(path + ".tmp", path)
+    for name, data in files.items():
+        path = os.path.join(INSTALL, name)
+        if os.path.exists(path):
+            shutil.copy2(path, path + ".previous")
+        with open(path + ".tmp", "wb") as f:
+            f.write(data)
+        os.chmod(path + ".tmp", 0o755 if name in ("lightcone-host.py", "lightcone-server") else 0o644)
+        os.replace(path + ".tmp", path)
     env = read_env()
     env["LIGHTCONE_TAG"] = version
     env["LIGHTCONE_CHANNEL"] = channel
     write_env(env)
-    # Pull and recreate outside this request: the companion asking is one of the containers replaced.
+    # Pull and recreate outside this request: the companion asking is one of the containers replaced
+    # (and the new lightcone-server installs itself and restarts this helper).
     run("systemd-run", "--unit", "lightcone-update", "--collect", "--quiet",
-        "/usr/local/bin/lightcone-server", "apply-update", check=False)
+        os.path.join(INSTALL, "lightcone-server"), "apply-update", check=False)
     return {"version": version}
 
 
@@ -340,6 +539,11 @@ COMMANDS = {
     "samba.status": samba_status,
     "samba.enable": samba_enable,
     "samba.disable": samba_disable,
+    "folders.list": folders_list,
+    "folders.check": folders_check,
+    "folders.add": folders_add,
+    "folders.remove": folders_remove,
+    "folders.grant": folders_grant,
     "update": update,
 }
 
@@ -367,9 +571,31 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
 
+def cli(args):
+    """`lightcone-server add-folder|grant <path>` runs this as root."""
+    try:
+        if args[0] == "add-folder" and len(args) == 2:
+            r = folders_add({"path": args[1]})
+            print(f"Added {r['path']}." + (" Restarting the stack so it can see it." if r["restarting"] else "")
+                  + ("" if r["readable"] else " Lightcone Server still can't read it; check its permissions."))
+        elif args[0] == "remove-folder" and len(args) == 2:
+            folders_remove({"path": args[1]})
+            print("Removed. Restarting the stack.")
+        elif args[0] == "grant" and len(args) == 2:
+            r = folders_grant({"path": args[1]})
+            print(f"Lightcone Server can {'now' if r['readable'] else 'still not'} read {r['path']}.")
+        else:
+            sys.exit("Usage: lightcone-host.py add-folder|remove-folder|grant <path>")
+    except Refused as e:
+        sys.exit(f"Error: {e}")
+
+
 def main():
     if os.geteuid() != 0:
         sys.exit("lightcone-host must run as root (it's a systemd service).")
+    if len(sys.argv) > 1:
+        cli(sys.argv[1:])
+        return
     os.makedirs(os.path.dirname(SOCKET), exist_ok=True)
     try:
         if stat.S_ISSOCK(os.stat(SOCKET).st_mode):

@@ -15,6 +15,7 @@
 
   let mounts = $state<Mount[] | null>(null);
   let samba = $state<Samba | null>(null);
+  let folders = $state<{ path: string; exists: boolean; readable: boolean }[]>([]);
   let helperError = $state('');
   let watched = $state<string[]>([]);
   let autoFile = $state(true);
@@ -24,6 +25,8 @@
     try {
       mounts = (await get<{ mounts: Mount[] }>('/api/admin/mounts')).mounts;
       samba = await get<Samba>('/api/admin/samba');
+      // An older host helper (before test.2) doesn't know folders yet.
+      folders = await get<{ folders: { path: string; exists: boolean; readable: boolean }[] }>('/api/admin/folders').then((r) => r.folders, () => []);
       helperError = '';
     } catch (e) {
       helperError = (e as Error).message;
@@ -61,6 +64,16 @@
     try {
       await del(`/api/admin/mounts/${m.name}`);
       load();
+    } catch (err) {
+      app.notify((err as Error).message, 'error');
+    }
+  }
+
+  async function removeFolder(path: string) {
+    if (!confirm(`Stop sharing ${path}? Libraries reading it lose those titles. Nothing is deleted. Lightcone Server restarts for a few seconds.`)) return;
+    try {
+      await del(`/api/admin/folders?path=${encodeURIComponent(path)}`);
+      folders = folders.filter((f) => f.path !== path);
     } catch (err) {
       app.notify((err as Error).message, 'error');
     }
@@ -111,6 +124,22 @@
       <span class="ico"><Icon name="plus" size={18} /></span><span class="stext"><span>Connect a NAS share</span><span class="dim small">Synology, QNAP, TrueNAS, Unraid, Windows…</span></span>
     </button>
   </div>
+
+  {#if folders.length}
+    <h3>Other folders on this server</h3>
+    <div class="group panel">
+      {#each folders as f (f.path)}
+        <div class="srow">
+          <span class="ico"><Icon name="folder" size={18} /></span>
+          <span class="stext">
+            <span>{f.path} {#if !f.exists}<span class="tag bad">Missing</span>{:else if !f.readable}<span class="tag bad">No access</span>{/if}</span>
+            <span class="dim small">Shared with Jellyfin and Lightcone Server (added from Libraries)</span>
+          </span>
+          <button class="btn ghost small" onclick={() => removeFolder(f.path)}>Stop sharing</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   <h3>Inbox share</h3>
   <div class="group panel padded">

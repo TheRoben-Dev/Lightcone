@@ -622,6 +622,7 @@ public static class ServerApi
                 {
                     path = x.GetString(),
                     exists = Directory.Exists(x.GetString()),
+                    readable = Readable(x.GetString()),
                     free = Ingest.FreeBytes(x.GetString() ?? "/"),
                     network = IsNetwork(x.GetString() ?? ""),
                 }).ToList() : null,
@@ -644,8 +645,13 @@ public static class ServerApi
                     return Error($"Lightcone Server can't see {p}.");
                 }
             }
+            string? warning = null;
+            foreach (var p in paths)
+            {
+                warning ??= await EnsureReadableAsync(c, p, ct);
+            }
             await c.Jellyfin.AddLibraryAsync(name, type, paths, ct);
-            return Results.Ok();
+            return Results.Ok(new { warning });
         });
 
         app.MapPost("/api/admin/libraries/{name}/paths", async (string name, PathBody b, CancellationToken ct) =>
@@ -655,9 +661,19 @@ public static class ServerApi
             {
                 return Error($"Lightcone Server can't see {p}.");
             }
+            var warning = await EnsureReadableAsync(c, p, ct);
             await c.Jellyfin.AddLibraryPathAsync(name, p, ct);
-            return Results.Ok();
+            return Results.Ok(new { warning });
         });
+
+        // ---- folders outside /srv, /mnt and /media, and read access (the host helper does both)
+        app.MapGet("/api/admin/folders", async (CancellationToken ct) => await Helper(c, "folders.list", null, ct));
+        app.MapPost("/api/admin/folders", async (PathBody b, CancellationToken ct) =>
+            await Helper(c, "folders.add", new { path = b.Path, grant = true }, ct, TimeSpan.FromHours(1)));
+        app.MapPost("/api/admin/folders/access", async (PathBody b, CancellationToken ct) =>
+            await Helper(c, "folders.grant", new { path = b.Path }, ct, TimeSpan.FromHours(1)));
+        app.MapDelete("/api/admin/folders", async (string path, CancellationToken ct) =>
+            await Helper(c, "folders.remove", new { path }, ct));
 
         app.MapDelete("/api/admin/libraries/{name}/paths", async (string name, string path, CancellationToken ct) =>
         {
@@ -967,6 +983,43 @@ public static class ServerApi
         app.MapGet("/api/admin/samba", async (CancellationToken ct) => await Helper(c, "samba.status", null, ct));
         app.MapPost("/api/admin/samba", async (SambaBody b, CancellationToken ct) =>
             await Helper(c, b.Enabled == false ? "samba.disable" : "samba.enable", new { password = b.Password }, ct, TimeSpan.FromMinutes(10)));
+    }
+
+    /// <summary>Can this process (and so Jellyfin: same user and groups) list the folder?</summary>
+    internal static bool Readable(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+        {
+            return false;
+        }
+        try
+        {
+            using var e = Directory.EnumerateFileSystemEntries(path).GetEnumerator();
+            e.MoveNext();
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>A folder added to a library that Lightcone can't read gets read access from the helper. Null when fine.</summary>
+    private static async Task<string?> EnsureReadableAsync(ServerContext c, string path, CancellationToken ct)
+    {
+        if (Readable(path))
+        {
+            return null;
+        }
+        try
+        {
+            var r = await c.Helper.CallAsync("folders.grant", new { path }, TimeSpan.FromHours(1), ct);
+            return r["readable"]?.GetValue<bool>() == true ? null : $"Lightcone Server still can't read {path}. Check its permissions.";
+        }
+        catch (HostHelperException e)
+        {
+            return $"Lightcone Server can't read {path}: {e.Message}";
+        }
     }
 
     private static async Task<IResult> Helper(ServerContext c, string cmd, object? args, CancellationToken ct, TimeSpan? timeout = null)
