@@ -48,7 +48,7 @@ jobs:
           npx --yes acorn@8.14.0 --ecma5 --silent tizen/app/shell.js
           npx --yes acorn@8.14.0 --ecma5 --silent tizen/app/version.js
       - name: Check config.xml
-        run: xmllint --noout tizen/app/config.xml
+        run: python3 -c "import xml.dom.minidom,sys; xml.dom.minidom.parse('tizen/app/config.xml'); print('config.xml OK')"
       - name: Build
         env:
           LC_SERVER: ${{ vars.TIZEN_SERVER }}
