@@ -15,6 +15,8 @@
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
+  import TvAppPane from '../components/panes/TvAppPane.svelte';
+  import { tv } from '../lib/tv';
 
   let { pane = '' }: { pane?: string } = $props();
   // Your own settings first; the server's (owner and admins) in their own group below.
@@ -35,6 +37,7 @@
           { id: 'updates', label: 'Updates', icon: 'update', admin: true },
         ]
       : []),
+    ...(tv.on ? [{ id: 'tv', label: 'TV app', icon: 'tv' }] : []),
     { id: 'about', label: 'About', icon: 'info' },
   ] as { id: string; label: string; icon: string; admin?: boolean }[]);
   const active = $derived(pane || (app.size === 'regular' ? 'account' : ''));
@@ -456,6 +459,8 @@
               <Choice label="Update channel" value={app.web.channel} options={[{ value: 'stable', label: 'Stable' }, { value: 'test', label: 'Test builds' }]} onchange={(v) => app.saveWeb({ channel: v })} />
             </div>
           {/if}
+        {:else if active === 'tv'}
+          <TvAppPane />
         {:else if active === 'about'}
           <div class="group panel padded">
             <p><b>Lightcone Server</b> {app.version}</p>

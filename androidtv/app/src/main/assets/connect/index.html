@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lightcone</title>
+<style>
+  :root {
+    --bg: #070608; --panel: #141013; --panel-hi: #1f181d; --line: #2e2228;
+    --accent: #e0313f; --accent-text: #ea7a83; --accent-rgb: 224, 49, 63;
+    --amber: #ffb347; --text: #f3ede4; --dim: #a0938c;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow: hidden; cursor: none; }
+  /* The auditorium: a projector beam from the top-left corner, slow dust in it. */
+  .beam { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .beam::before {
+    content: ''; position: absolute; left: -10vw; top: -30vh; width: 140vw; height: 120vh;
+    background: conic-gradient(from 118deg at 8% 12%, transparent 0deg, rgba(255, 179, 71, 0.10) 8deg, rgba(255, 220, 160, 0.16) 14deg, rgba(255, 179, 71, 0.08) 22deg, transparent 32deg);
+    filter: blur(6px); transform-origin: 8% 12%; animation: sway 14s ease-in-out infinite alternate;
+  }
+  @keyframes sway { from { transform: rotate(-2deg); } to { transform: rotate(2.5deg); } }
+  .dust { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 225, 180, 0.6); animation: drift linear infinite; }
+  @keyframes drift { from { transform: translate(0, 0); opacity: 0; } 15% { opacity: 0.9; } to { transform: translate(18vw, 22vh); opacity: 0; } }
+  .vignette { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 60%, transparent 40%, rgba(0,0,0,0.75)); pointer-events: none; }
+
+  main { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.4vh; padding: 5vh 6vw; text-align: center; }
+  .word { font-weight: 800; letter-spacing: 0.38em; font-size: clamp(18px, 3.2vh, 34px); margin-right: -0.38em; animation: rise 0.9s var(--ease) both; }
+  h1 { margin: 0; font-size: clamp(22px, 4.6vh, 46px); font-weight: 700; animation: rise 0.9s 0.08s var(--ease) both; }
+  .sub { margin: 0; color: var(--dim); font-size: clamp(14px, 2.4vh, 22px); max-width: 60ch; line-height: 1.45; animation: rise 0.9s 0.14s var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+  .list { display: flex; flex-direction: column; gap: 1.4vh; width: min(640px, 80vw); margin-top: 1vh; }
+  .card, .btn {
+    display: flex; align-items: center; gap: 16px; width: 100%; padding: 2vh 2.4vh; border-radius: 14px; border: 1px solid var(--line);
+    background: rgba(31, 24, 29, 0.82); color: var(--text); font: inherit; font-size: clamp(15px, 2.5vh, 24px); text-align: left;
+    transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.2s, background 0.2s; outline: none;
+    animation: rise 0.6s var(--ease) both;
+  }
+  .card .lens { width: 4.4vh; height: 4.4vh; min-width: 28px; min-height: 28px; border-radius: 50%; border: 0.6vh solid var(--amber); background: radial-gradient(circle, #ffe9c8 0 34%, #19161f 36%); box-shadow: 0 0 18px rgba(255, 179, 71, 0.35); flex: none; }
+  .card .t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .card .t b { font-weight: 700; }
+  .card .t span { color: var(--dim); font-size: 0.72em; }
+  .btn { justify-content: center; background: transparent; }
+  .btn.primary { background: var(--accent); border-color: transparent; font-weight: 700; }
+  .focus { transform: scale(1.04); border-color: transparent; box-shadow: 0 0 0 3px var(--accent), 0 0 0 9px rgba(var(--accent-rgb), 0.18), 0 18px 40px -10px rgba(var(--accent-rgb), 0.6); }
+  .row { display: flex; gap: 1.4vh; width: 100%; }
+  .row .btn { flex: 1; }
+  .status { color: var(--dim); font-size: clamp(13px, 2.2vh, 20px); min-height: 1.5em; display: flex; align-items: center; gap: 12px; }
+  .status.err { color: var(--accent-text); }
+  .spin { width: 2.2vh; height: 2.2vh; border-radius: 50%; border: 3px solid rgba(255, 179, 71, 0.25); border-top-color: var(--amber); animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .foot { position: fixed; bottom: 3.5vh; left: 0; right: 0; text-align: center; color: var(--dim); font-size: clamp(12px, 1.9vh, 17px); z-index: 1; }
+  .foot b { color: var(--text); }
+
+  /* Lightcone's keyboard (same layout as the app's). */
+  .kb { position: fixed; z-index: 5; left: 50%; bottom: 4vh; transform: translateX(-50%); width: min(860px, 92vw); padding: 2vh; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6); display: none; flex-direction: column; gap: 1vh; animation: kb 0.35s var(--ease) both; }
+  .kb.open { display: flex; }
+  @keyframes kb { from { transform: translate(-50%, 30px); opacity: 0; } }
+  .field { min-height: 6vh; display: flex; align-items: center; padding: 0 16px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: clamp(16px, 3vh, 28px); white-space: pre; overflow: hidden; }
+  .field .ph { color: var(--dim); }
+  .caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; background: var(--accent); vertical-align: -0.15em; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .keys { display: flex; flex-direction: column; gap: 0.8vh; }
+  .krow { display: flex; gap: 0.8vh; }
+  .key { flex: 1; min-width: 0; height: 6.4vh; border-radius: 10px; background: var(--panel-hi); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: clamp(14px, 2.6vh, 24px); transition: transform 0.12s var(--ease), background 0.15s; }
+  .key.on { background: var(--accent); border-color: transparent; transform: scale(1.08); box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.45); }
+  .hints { margin: 0; text-align: center; color: var(--dim); font-size: clamp(12px, 1.9vh, 17px); }
+  .hints b { color: var(--text); }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="beam" id="beam"></div>
+<div class="vignette"></div>
+<main>
+  <div class="word">LIGHTCONE</div>
+  <h1 id="title">Find your Lightcone Server</h1>
+  <p class="sub" id="sub">Looking on your home network. The TV and the server need to be on the same network.</p>
+  <div class="status" id="status"><span class="spin"></span><span>Searching…</span></div>
+  <div class="list" id="list"></div>
+  <div class="list">
+    <div class="row">
+      <button class="btn" data-f id="type">Type an address</button>
+      <button class="btn" data-f id="again">Search again</button>
+    </div>
+  </div>
+</main>
+<div class="foot" id="foot"></div>
+
+<div class="kb" id="kb" role="dialog">
+  <div class="field" id="field"></div>
+  <div class="keys" id="keys"></div>
+  <p class="hints"><b>OK</b> type · <b>Back</b> close · <b>⏯</b> connect</p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var A = window.LightconeAndroid;
+  window.lcConnect = true;
+  var $ = function (id) { return document.getElementById(id); };
+  var list = $('list'), statusEl = $('status');
+  var found = {};
+
+  // Dust in the beam.
+  for (var i = 0; i < 26; i++) {
+    var d = document.createElement('i');
+    d.className = 'dust';
+    d.style.left = (4 + Math.random() * 46) + 'vw';
+    d.style.top = (Math.random() * 60) + 'vh';
+    d.style.animationDuration = (9 + Math.random() * 12) + 's';
+    d.style.animationDelay = (-Math.random() * 20) + 's';
+    d.style.opacity = String(0.3 + Math.random() * 0.6);
+    $('beam').appendChild(d);
+  }
+
+  function setStatus(text, kind) {
+    statusEl.className = 'status' + (kind === 'err' ? ' err' : '');
+    statusEl.innerHTML = (kind === 'busy' ? '<span class="spin"></span>' : '') + '<span></span>';
+    statusEl.lastChild.textContent = text;
+  }
+
+  // ---------------- focus ----------------
+  var cur = null;
+  function items() { return Array.prototype.slice.call(document.querySelectorAll('main [data-f]')); }
+  function mark(el) {
+    if (cur) cur.classList.remove('focus');
+    cur = el;
+    if (el) { el.classList.add('focus'); el.focus({ preventScroll: true }); }
+  }
+  function move(dir) {
+    var all = items();
+    if (!cur || all.indexOf(cur) < 0) return mark(all[0]);
+    var a = cur.getBoundingClientRect(), best = null, score = 1e9;
+    all.forEach(function (el) {
+      if (el === cur) return;
+      var r = el.getBoundingClientRect();
+      var dx = (r.left + r.width / 2) - (a.left + a.width / 2), dy = (r.top + r.height / 2) - (a.top + a.height / 2);
+      var ok = dir === 'up' ? dy < -4 : dir === 'down' ? dy > 4 : dir === 'left' ? dx < -4 : dx > 4;
+      if (!ok) return;
+      var s = dir === 'up' || dir === 'down' ? Math.abs(dy) + Math.abs(dx) * 2 : Math.abs(dx) + Math.abs(dy) * 2;
+      if (s < score) { score = s; best = el; }
+    });
+    if (best) mark(best);
+  }
+
+  // ---------------- servers ----------------
+  function addServer(f) {
+    if (found[f.url]) return;
+    found[f.url] = f;
+    var b = document.createElement('button');
+    b.className = 'card';
+    b.setAttribute('data-f', '');
+    b.innerHTML = '<span class="lens"></span><span class="t"><b></b><span></span></span>';
+    b.querySelector('b').textContent = f.name || 'Lightcone Server';
+    b.querySelector('.t span').textContent = f.url.replace(/^https?:\/\//, '') + ' · ' + f.version;
+    b.onclick = function () { connect(f.url); };
+    list.appendChild(b);
+    if (!cur || cur.id === 'type' || cur.id === 'again') mark(b);
+  }
+
+  function scan() {
+    setStatus('Searching your network…', 'busy');
+    $('title').textContent = 'Find your Lightcone Server';
+    if (A) A.discover();
+    else setStatus('Open this page in the Lightcone TV app.', 'err');
+  }
+
+  function connect(url) {
+    setStatus('Connecting to ' + url.replace(/^https?:\/\//, '') + '…', 'busy');
+    A && A.connect(url);
+  }
+
+  window.addEventListener('lc:found', function (e) { addServer(e.detail); });
+  window.addEventListener('lc:scanned', function (e) {
+    var n = Object.keys(found).length;
+    if (n === 0) {
+      setStatus('No server found. Type its address instead, like 192.168.0.111.', 'err');
+      mark($('type'));
+    } else {
+      setStatus(n === 1 ? 'Found one server. Press OK to connect.' : 'Found ' + n + ' servers. Pick yours.');
+      $('title').textContent = n === 1 ? 'Your Lightcone Server' : 'Pick your server';
+    }
+  });
+  window.addEventListener('lc:connect', function (e) {
+    if (!e.detail.ok) setStatus(e.detail.error, 'err');
+    else setStatus('Connected to ' + e.detail.name + '.');
+  });
+
+  $('again').onclick = function () { list.innerHTML = ''; found = {}; scan(); };
+  $('type').onclick = function () { openKb(); };
+
+  // ---------------- keyboard ----------------
+  var LOWER = ['1234567890', 'qwertyuiop', "asdfghjkl'", 'zxcvbnm-_.', ':/@&?=+#!,'];
+  var shift = false, row = 0, col = 0, value = '', kbOpen = false;
+  function rows() {
+    var r = LOWER.map(function (line) { return line.split('').map(function (c) { var ch = shift ? c.toUpperCase() : c; return { label: ch, w: 1, act: function () { type(ch); } }; }); });
+    r.push([
+      { label: 'Shift', w: 2, act: function () { shift = !shift; } },
+      { label: 'Space', w: 3, act: function () { type(' '); } },
+      { label: 'Delete', w: 2, act: del },
+      { label: 'Clear', w: 2, act: function () { value = ''; } },
+      { label: 'Connect', w: 3, act: done }
+    ]);
+    return r;
+  }
+  function draw() {
+    var f = $('field');
+    f.innerHTML = '';
+    if (value) { f.appendChild(document.createTextNode(value)); f.appendChild(Object.assign(document.createElement('i'), { className: 'caret' })); }
+    else { var ph = document.createElement('span'); ph.className = 'ph'; ph.textContent = '192.168.0.111 or lumen.tailnet.ts.net'; f.appendChild(Object.assign(document.createElement('i'), { className: 'caret' })); f.appendChild(ph); }
+    var keys = $('keys'); keys.innerHTML = '';
+    rows().forEach(function (r, ri) {
+      var div = document.createElement('div'); div.className = 'krow';
+      r.forEach(function (k, ci) {
+        var b = document.createElement('button');
+        b.className = 'key' + (ri === row && ci === col ? ' on' : '');
+        b.style.flex = String(k.w);
+        b.tabIndex = -1;
+        b.textContent = k.label;
+        div.appendChild(b);
+      });
+      keys.appendChild(div);
+    });
+  }
+  function type(s) { value += s; if (shift && s !== ' ') shift = false; }
+  function del() { value = value.slice(0, -1); }
+  function done() { closeKb(); if (value.trim()) connect(value.trim()); }
+  function openKb() { kbOpen = true; row = 0; col = 0; value = value || (A && A.server() ? A.server().replace(/^https?:\/\//, '') : ''); $('kb').classList.add('open'); draw(); }
+  function closeKb() { kbOpen = false; $('kb').classList.remove('open'); }
+  function nearestCol(from, to, c) {
+    var R = rows(), a = R[from], b = R[to];
+    var tot = function (r) { return r.reduce(function (s, k) { return s + k.w; }, 0); };
+    var x = 0; for (var i = 0; i < c; i++) x += a[i].w;
+    var frac = (x + a[c].w / 2) / tot(a), acc = 0;
+    for (var j = 0; j < b.length; j++) { acc += b[j].w; if (frac <= acc / tot(b) + 0.0001) return j; }
+    return b.length - 1;
+  }
+  function kbMove(d) {
+    var R = rows();
+    if (d === 'left') col = (col - 1 + R[row].length) % R[row].length;
+    else if (d === 'right') col = (col + 1) % R[row].length;
+    else { var to = (row + (d === 'down' ? 1 : -1) + R.length) % R.length; col = nearestCol(row, to, col); row = to; }
+  }
+
+  // ---------------- keys ----------------
+  function back() {
+    if (kbOpen) return closeKb();
+    var saved = A && A.server();
+    if (saved) connect(saved);
+    else A && A.exit();
+  }
+  window.addEventListener('lc:back', back);
+  window.addEventListener('keydown', function (e) {
+    var k = e.key;
+    var dir = k === 'ArrowUp' ? 'up' : k === 'ArrowDown' ? 'down' : k === 'ArrowLeft' ? 'left' : k === 'ArrowRight' ? 'right' : null;
+    if (kbOpen) {
+      e.preventDefault();
+      if (dir) kbMove(dir);
+      else if (k === 'Enter') rows()[row][col].act();
+      else if (k === 'Backspace') del();
+      else if (k === 'MediaPlayPause') return done();
+      else if (k === 'Escape') return closeKb();
+      else if (k.length === 1) type(k);
+      return draw();
+    }
+    if (dir) { e.preventDefault(); move(dir); }
+    else if (k === 'Enter') { e.preventDefault(); if (!e.repeat && cur) cur.click(); }
+    else if (/^[0-9.]$/.test(k)) { openKb(); type(k); draw(); }
+  }, true);
+
+  // ---------------- start ----------------
+  var err = A && A.lastError();
+  $('foot').innerHTML = 'Lightcone for Android TV <b></b>';
+  $('foot').querySelector('b').textContent = A ? A.version() : '';
+  if (err) {
+    $('title').textContent = 'Can’t reach your server';
+    $('sub').textContent = err + ' Check that it’s on and on the same network, or pick another below.';
+  }
+  mark($('type'));
+  scan();
+})();
+</script>
+</body>
+</html>

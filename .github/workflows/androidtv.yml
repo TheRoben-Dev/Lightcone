@@ -1,0 +1,86 @@
+name: Lightcone for Android TV
+
+# The Android TV / Google TV app (androidtv/) builds on its own and never touches the desktop app's
+# build or releases.
+# - Every push builds the APK and runs the unit tests; the APK is kept as a workflow artifact.
+# - When androidtv/VERSION names a version with no release yet, that push publishes
+#   androidtv-v<version> ("-test.N" = test pre-release) with lightcone-androidtv.apk and its .sha256.
+#   Releases are never marked "latest", so the desktop updater (releases/latest) never sees them, and
+#   its test channel skips them too (the tag doesn't parse as a desktop version).
+# - Release APKs are signed with the key in the ANDROIDTV_KEYSTORE (base64 .jks) and
+#   ANDROIDTV_KEYSTORE_PASSWORD secrets. Without them nothing is published: installed apps only
+#   accept updates signed with the same key.
+on:
+  push:
+    branches: [claude/project-thread-neh7hk]
+    paths:
+      - 'androidtv/**'
+      - '.github/workflows/androidtv.yml'
+      - '!**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(tr -d '[:space:]' < androidtv/VERSION)"
+          release=false
+          gh release view "androidtv-v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || release=true
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Version $v, release: $release"
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROIDTV_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROIDTV_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/lightcone.jks"
+            echo "LC_KEYSTORE=$RUNNER_TEMP/lightcone.jks" >> "$GITHUB_ENV"
+            echo "LC_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROIDTV_KEYSTORE / ANDROIDTV_KEYSTORE_PASSWORD secrets are missing: building a debug-signed APK, no release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and test
+        working-directory: androidtv
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk lightcone-androidtv.apk
+          sha256sum lightcone-androidtv.apk | tee lightcone-androidtv.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightcone-androidtv-${{ steps.v.outputs.version }}
+          path: |
+            androidtv/lightcone-androidtv.apk
+            androidtv/lightcone-androidtv.apk.sha256
+      - name: Publish release
+        if: steps.v.outputs.release == 'true' && steps.key.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          notes="androidtv/notes/$v.md"
+          [ -f "$notes" ] || { echo "Lightcone for Android TV $v" > "$RUNNER_TEMP/notes.md"; notes="$RUNNER_TEMP/notes.md"; }
+          pre=""
+          case "$v" in *-test.*) pre="--prerelease";; esac
+          gh release create "androidtv-v$v" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Lightcone for Android TV $v" --notes-file "$notes" $pre --latest=false \
+            androidtv/lightcone-androidtv.apk androidtv/lightcone-androidtv.apk.sha256

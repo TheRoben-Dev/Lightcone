@@ -332,3 +332,13 @@ html.lc-native-video canvas.bg,
 html.lc-native-video .decor {
   visibility: hidden;
 }
+/* Zoomed TV pages: full-height screens fill the TV, not the zoomed viewport. */
+html.tv .boot,
+html.tv .shell,
+html.tv main {
+  min-height: calc(100dvh / var(--tv-zoom, 1));
+}
+html.tv canvas.bg {
+  width: 100%;
+  height: 100%;
+}
