@@ -18,6 +18,13 @@
   --accent: #e0313f;
   --accent-text: #ea7a83;
   --accent-rgb: 224, 49, 63;
+  --bg-rgb: 7, 6, 8;
+  --panel-rgb: 20, 16, 19;
+  --panel-hi-rgb: 31, 24, 29;
+  --line-rgb: 46, 34, 40;
+  --text-rgb: 243, 237, 228;
+  --dim-rgb: 160, 147, 140;
+  --bad-rgb: 255, 91, 91;
   --text: #f3ede4;
   --dim: #a0938c;
   --bright: #fff;

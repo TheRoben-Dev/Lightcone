@@ -133,6 +133,10 @@ export function applyTheme(t: Theme) {
   set('--accent', t.accent);
   set('--accent-text', t.light ? t.accent : lighten(t.accent, 0.35));
   set('--accent-rgb', rgb(t.accent).join(','));
+  // Channel triplets for browsers without color-mix() (TVs before ~2025): see colorMixFallback in vite.config.ts.
+  for (const [k, v] of [['bg', t.bg], ['panel', t.panel], ['panel-hi', t.panelHi], ['line', t.line], ['text', t.text], ['dim', t.dim], ['bad', t.bad]] as const) {
+    set(`--${k}-rgb`, rgb(v).join(','));
+  }
   set('--text', t.text);
   set('--dim', t.dim);
   set('--good', t.good);
