@@ -18,6 +18,8 @@
   import Settings from './pages/Settings.svelte';
   import Tickets from './pages/Tickets.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
+  import TvKeyboard from './components/TvKeyboard.svelte';
+  import { tv, focus } from './lib/tv';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
@@ -34,6 +36,14 @@
 
   $effect(() => {
     app.playing = playing;
+  });
+
+  // TV: put the focus ring on each new page (and on the first screen once the server answers).
+  $effect(() => {
+    void app.route;
+    void hello;
+    void app.switching;
+    if (tv.on) focus.pageChanged();
   });
 
   async function boot() {
@@ -127,6 +137,7 @@
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
 <Toast />
+{#if tv.on}<TvKeyboard />{/if}
 
 <style>
   .shell {

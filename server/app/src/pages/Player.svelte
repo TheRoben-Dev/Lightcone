@@ -18,10 +18,15 @@
   import Sheet from '../components/Sheet.svelte';
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
   import FeatureCard from '../components/FeatureCard.svelte';
+  import { tv, focus } from '../lib/tv';
+  import { NativeVideo } from '../lib/tv/native-video';
 
   let { id, startAt }: { id: string; startAt: number | null } = $props();
 
   let video: HTMLVideoElement;
+  // TV shells with a native player (Android TV: Media3) draw the picture under this page instead.
+  const native = tv.on && !!tv.shell?.player;
+  let nv: NativeVideo | null = null;
   let stage: HTMLDivElement;
   let item = $state<Item | null>(null);
   let nextEp = $state<Item | null>(null);
@@ -75,6 +80,34 @@
   onMount(() => {
     app.playing = true;
     sound.duck = 1;
+    if (native) {
+      nv = new NativeVideo();
+      video = nv as unknown as HTMLVideoElement;
+      const on = (type: string, fn: () => void) => nv!.addEventListener(type, fn);
+      on('play', onPlay);
+      on('pause', onPause);
+      on('waiting', () => (loading = true));
+      on('playing', onPlaying);
+      on('loadedmetadata', onSize);
+      on('resize', onSize);
+      on('canplay', () => (loading = false));
+      on('timeupdate', onTime);
+      on('ended', onEnded);
+      nv.addEventListener('error', (e) => { error = String((e as CustomEvent).detail ?? 'The TV couldn’t play this.'); loading = false; intro = false; });
+      document.documentElement.classList.add('lc-native-video');
+    }
+    if (tv.on) {
+      focus.player = {
+        shown: () => controls && !intro && !card,
+        show: poke,
+        hide: () => { if (!paused) controls = false; },
+        toggle,
+        skip: (d) => skip(d < 0 ? -(app.settings?.seekBack ?? 10) : app.settings?.seekForward ?? 30),
+        jump: (d) => skip(d * 60),
+        stop: close,
+        close,
+      };
+    }
     load();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === ' ' || e.key === 'k') { e.preventDefault(); toggle(); }
@@ -85,11 +118,16 @@
     };
     window.addEventListener('keydown', onKey);
     const avail = (e: Event) => (airplay = (e as Event & { availability: string }).availability === 'available');
-    video.addEventListener('webkitplaybacktargetavailabilitychanged', avail);
-    pipOk = !!document.pictureInPictureEnabled || 'webkitSupportsPresentationMode' in video;
+    if (!native) {
+      video.addEventListener('webkitplaybacktargetavailabilitychanged', avail);
+      pipOk = !!document.pictureInPictureEnabled || 'webkitSupportsPresentationMode' in video;
+    }
     return () => {
       window.removeEventListener('keydown', onKey);
       teardown(true);
+      if (tv.on) focus.player = null;
+      nv?.dispose();
+      document.documentElement.classList.remove('lc-native-video');
       app.playing = false;
       sound.duck = 0;
       sound.setFilmPlaying(false);
@@ -124,7 +162,12 @@
     res = r;
     local = 0;
     const isHls = r.url.includes('.m3u8') || r.mode === 'server';
-    if (isHls && !caps.hls && Hls.isSupported()) {
+    if (nv) {
+      // Native: direct-played files switch tracks inside the player; the picked ones go along.
+      const audioOrder = r.mode === 'direct' && r.audio != null ? r.audioTracks.findIndex((a) => a.index === r.audio) : null;
+      nv.next = { title, audioOrder: audioOrder != null && audioOrder >= 0 ? audioOrder : null, textOrder: -1 };
+      video.src = r.url;
+    } else if (isHls && !caps.hls && Hls.isSupported()) {
       hls = new Hls({ startPosition: 0, maxBufferLength: 60 });
       hls.loadSource(r.url);
       hls.attachMedia(video);
@@ -161,6 +204,10 @@
   function setSubtitle(index: number | null) {
     disposeSubs();
     subIndex = index;
+    if (nv && res) {
+      nativeSubtitle(index);
+      return;
+    }
     if (index == null || !res) return;
     const track = res.subtitles.find((s) => s.index === index);
     if (!track) return;
@@ -180,6 +227,27 @@
         timeOffset,
       });
     }
+  }
+
+  /** Native player: embedded tracks of a direct-played file switch in place; otherwise the server's subtitle file is side-loaded. */
+  function nativeSubtitle(index: number | null) {
+    if (!nv || !res) return;
+    if (res.mode === 'direct') {
+      nv.selectText(index == null ? -1 : res.subtitles.findIndex((s) => s.index === index));
+      return;
+    }
+    const track = index == null ? null : res.subtitles.find((s) => s.index === index);
+    if (track?.image) {
+      app.notify('Picture subtitles need direct play on this TV.', 'error');
+      subIndex = null;
+      return;
+    }
+    // Reopen at the same spot with the subtitle file alongside (the remux keeps running).
+    const at = video.currentTime;
+    nv.next = { ...nv.next, subtitleUrl: track ? `/api/subs/${res.session}/${track.index}` : null, subtitleMime: 'text/x-ssa' };
+    nv.src = res.url;
+    nv.currentTime = at;
+    if (!paused) void nv.play();
   }
 
   function teardown(stopped: boolean) {
@@ -280,6 +348,16 @@
 
   function showAirplay() {
     (video as HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void }).webkitShowPlaybackTargetPicker?.();
+  }
+
+  function pickAudio(index: number) {
+    if (nv && res?.mode === 'direct') {
+      // Native direct play: switch inside the file, no new stream.
+      nv.selectAudio(res.audioTracks.findIndex((a) => a.index === index));
+      res = { ...res, audio: index };
+      return;
+    }
+    void startStream(now, index);
   }
 
   function playNext() {
@@ -397,6 +475,11 @@
     }
   }
 
+  function onPlay() { paused = false; poke(); report('playing'); }
+  function onPause() { paused = true; controls = true; report('paused'); }
+  function onPlaying() { loading = false; firstFrame = true; }
+  function onSize() { vw = video.videoWidth; vh = video.videoHeight; }
+
   function onEnded() {
     if (res && (res.mode === 'remux' || res.mode === 'transcode') && now < duration - 10) return; // still being made
     report('stopped');
@@ -410,6 +493,7 @@
 
 <div
   class="player"
+  class:native
   class:hide-ui={!controls || intro || card}
   bind:this={stage}
   bind:clientWidth={sw}
@@ -418,6 +502,7 @@
   role="application"
   aria-label="Player"
 >
+  {#if !native}
   <!-- svelte-ignore a11y_media_has_caption -->
   <video
     bind:this={video}
@@ -426,16 +511,17 @@
     playsinline
     {...{ 'x-webkit-airplay': 'allow' }}
     preload="auto"
-    onplay={() => { paused = false; poke(); report('playing'); }}
-    onpause={() => { paused = true; controls = true; report('paused'); }}
+    onplay={onPlay}
+    onpause={onPause}
     onwaiting={() => (loading = true)}
-    onplaying={() => { loading = false; firstFrame = true; }}
-    onloadedmetadata={() => { vw = video.videoWidth; vh = video.videoHeight; }}
-    onresize={() => { vw = video.videoWidth; vh = video.videoHeight; }}
+    onplaying={onPlaying}
+    onloadedmetadata={onSize}
+    onresize={onSize}
     oncanplay={() => (loading = false)}
     ontimeupdate={onTime}
     onended={onEnded}
   ></video>
+  {/if}
 
   <div class="touch" onpointerdown={onDown} onpointermove={onMove} onpointerup={onUp} onpointercancel={onUp} role="presentation"></div>
 
@@ -522,7 +608,7 @@
         {#if res?.subtitles.length}
           <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; sound.play('confirm'); }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
         {/if}
-        <button class="btn ghost" onclick={() => { fill = !fill; sound.play('toggle'); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="expand" size={20} />{#if app.size !== 'compact'}{fill ? 'Fit' : 'Fill'}{/if}</button>
+        <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); sound.play('toggle'); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="expand" size={20} />{#if app.size !== 'compact'}{fill ? 'Fit' : 'Fill'}{/if}</button>
         {#if res}<span class="mode dim" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
       </div>
     </div>
@@ -543,7 +629,7 @@
 <Sheet open={sheet === 'audio'} onclose={() => (sheet = '')} title="Audio">
   <div class="opts">
     {#each res?.audioTracks ?? [] as a}
-      <button class="opt" class:on={a.index === res?.audio} onclick={() => { sheet = ''; void startStream(now, a.index); }}>
+      <button class="opt" class:on={a.index === res?.audio} onclick={() => { sheet = ''; pickAudio(a.index); }}>
         <span>{a.title ?? (a.language ?? 'Unknown').toUpperCase()} <span class="dim">· {a.codec.toUpperCase()} {a.channels > 2 ? `${a.channels - 1}.1` : a.channels === 2 ? 'stereo' : 'mono'}</span></span>
         {#if a.index === res?.audio}<Icon name="check" size={18} />{/if}
       </button>
@@ -581,6 +667,10 @@
   }
   .player.hide-ui {
     cursor: none;
+  }
+  /* The native picture sits under the page; black returns behind cards and errors. */
+  .player.native {
+    background: transparent;
   }
   video {
     position: absolute;

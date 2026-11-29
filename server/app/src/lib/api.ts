@@ -1,5 +1,6 @@
 // Talks to Lightcone Server. The device holds only an HttpOnly pairing cookie; every media-server
 // URL and token stays on the server.
+import { tv } from './tv/shell.svelte';
 
 export type Kind = 'movie' | 'show' | 'episode' | 'album' | 'track' | 'artist' | 'collection';
 
@@ -226,10 +227,18 @@ export type AppSettings = Record<string, any> & {
 };
 export type WebSettings = { channel: string; autoUpdate: boolean; updateHour: number };
 
-export interface DeviceCaps { hls: boolean; hevc: boolean; av1: boolean; hdr: boolean; dolbyVision: boolean; ac3: boolean; eac3: boolean; flac: boolean }
+export interface DeviceCaps {
+  hls: boolean; hevc: boolean; av1: boolean; hdr: boolean; dolbyVision: boolean; ac3: boolean; eac3: boolean; flac: boolean;
+  /** Native players (TV shells): Matroska / WebM direct play, in-player track switching, DTS / TrueHD / Opus. */
+  mkv?: boolean; tracks?: boolean; dts?: boolean; trueHd?: boolean; opus?: boolean;
+}
 
-/** What this browser can decode, so the server picks direct play, remux or conversion. */
+/** What this browser (or the TV shell's native player) can decode, so the server picks direct play, remux or conversion. */
 export function deviceCaps(): DeviceCaps {
+  return { ...browserCaps(), ...tv.caps() };
+}
+
+function browserCaps(): DeviceCaps {
   const v = document.createElement('video');
   const can = (t: string) => v.canPlayType(t) !== '' || (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported?.(t));
   const hevc = !!(can('video/mp4; codecs="hvc1.1.6.L153.B0"') || can('video/mp4; codecs="hvc1"'));
