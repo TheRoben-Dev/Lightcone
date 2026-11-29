@@ -1,0 +1,44 @@
+<script lang="ts">
+  // Large title header. On phones it carries the wordmark and the Settings button (no sidebar there).
+  import type { Snippet } from 'svelte';
+  import Icon from './Icon.svelte';
+  import { app } from '../lib/store.svelte';
+
+  let { title, actions }: { title: string; actions?: Snippet } = $props();
+</script>
+
+<header class="ph">
+  <h1 class="label">{title}</h1>
+  <div class="act">
+    {#if actions}{@render actions()}{/if}
+    {#if app.size === 'compact'}
+      <button class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>
+    {/if}
+  </div>
+</header>
+
+<style>
+  .ph {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: calc(14px + var(--safe-top)) var(--gutter) 12px;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(28px, 4.2vw, 38px);
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    animation: rise 0.5s var(--ease) both;
+  }
+  :global(html[data-theme='nightgrid']) h1,
+  :global(html[data-theme='terminal']) h1 {
+    letter-spacing: 0.06em;
+  }
+  .act {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+</style>

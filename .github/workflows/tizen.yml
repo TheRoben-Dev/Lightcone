@@ -11,7 +11,12 @@ name: Lightcone TV (Samsung Tizen)
 # - Optional repository variable TIZEN_SERVER bakes a default server address into the build.
 on:
   push:
-    branches: [claude/project-thread-8ku5i7]
+    branches: [main]
+    paths:
+      - 'tizen/**'
+      - '.github/workflows/tizen.yml'
+      - '!**.md'
+  pull_request:
     paths:
       - 'tizen/**'
       - '.github/workflows/tizen.yml'
@@ -38,6 +43,7 @@ jobs:
           release=false
           gh release view "tizen-v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || release=true
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_EVENT_NAME" = pull_request ] && release=false   # PR runs only check
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "Version $v, release: $release"
       - uses: actions/setup-node@v4

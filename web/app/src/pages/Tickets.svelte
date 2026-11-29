@@ -1,0 +1,117 @@
+<script lang="ts">
+  // The Ticket box (desktop TicketBoxPage): every finished movie as a stub, newest first, flipped
+  // through by swiping. Tap a stub for the film's page.
+  import { api, type Ticket } from '../lib/api';
+  import { app, itemPath } from '../lib/store.svelte';
+  import { sound } from '../lib/sound';
+  import PageHeader from '../components/PageHeader.svelte';
+  import TicketStub from '../components/TicketStub.svelte';
+  import Icon from '../components/Icon.svelte';
+
+  let tickets = $state<Ticket[] | null>(null);
+  let at = $state(0);
+  let strip: HTMLDivElement;
+
+  $effect(() => {
+    api.tickets().then((t) => (tickets = t)).catch(() => (tickets = []));
+  });
+
+  function onScroll() {
+    const i = Math.round(strip.scrollLeft / strip.clientWidth);
+    if (i !== at) {
+      at = i;
+      sound.play('move');
+    }
+  }
+  function go(d: number) {
+    if (!tickets) return;
+    const i = Math.max(0, Math.min(tickets.length - 1, at + d));
+    strip.scrollTo({ left: i * strip.clientWidth, behavior: 'smooth' });
+  }
+  const total = $derived(tickets?.length ?? 0);
+  const rated = $derived(tickets?.filter((t) => t.stars > 0) ?? []);
+  const avg = $derived(rated.length ? rated.reduce((a, t) => a + t.stars, 0) / rated.length : 0);
+</script>
+
+<PageHeader title="Ticket box" />
+{#if tickets && total === 0}
+  <div class="empty panel">
+    <h2 class="label">No stubs yet</h2>
+    <p class="dim">Finish a movie and its ticket stub lands here, with your rating on it.</p>
+  </div>
+{:else if tickets}
+  <p class="summary dim">
+    {total} {total === 1 ? 'film' : 'films'}{#if rated.length} · average {avg.toFixed(1)} stars{/if}
+  </p>
+  <div class="stage">
+    <div class="strip" bind:this={strip} onscroll={onScroll}>
+      {#each tickets as t (t.itemId + t.number)}
+        <div class="slide">
+          <button class="open" onclick={() => { sound.play('confirm'); app.navigate(itemPath(t.itemId)); }} aria-label="{t.title}: details">
+            <TicketStub ticket={t} small={app.size === 'compact'} />
+          </button>
+        </div>
+      {/each}
+    </div>
+    {#if app.size !== 'compact'}
+      <button class="nav prev btn round glass" onclick={() => go(-1)} disabled={at === 0} aria-label="Newer"><Icon name="back" /></button>
+      <button class="nav next btn round glass" onclick={() => go(1)} disabled={at >= total - 1} aria-label="Older"><Icon name="forward" /></button>
+    {/if}
+  </div>
+  <p class="count dim">{at + 1} / {total}</p>
+{/if}
+
+<style>
+  .summary {
+    margin: -4px var(--gutter) 10px;
+  }
+  .stage {
+    position: relative;
+  }
+  .strip {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .strip::-webkit-scrollbar {
+    display: none;
+  }
+  .slide {
+    flex: 0 0 100%;
+    scroll-snap-align: center;
+    display: grid;
+    place-items: center;
+    padding: 24px var(--gutter) 40px;
+  }
+  .open {
+    width: min(760px, 100%);
+    display: grid;
+    place-items: center;
+    transition: transform 0.25s var(--ease);
+  }
+  .open:active {
+    transform: scale(0.98);
+  }
+  .nav {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+  }
+  .nav:disabled {
+    opacity: 0.25;
+  }
+  .prev { left: 8px; }
+  .next { right: 8px; }
+  .count {
+    text-align: center;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .empty {
+    margin: 20px var(--gutter);
+    padding: 26px;
+    text-align: center;
+  }
+</style>

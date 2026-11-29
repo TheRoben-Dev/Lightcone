@@ -13,7 +13,12 @@ name: Lightcone for Android TV
 #   accept updates signed with the same key.
 on:
   push:
-    branches: [claude/project-thread-neh7hk]
+    branches: [main]
+    paths:
+      - 'androidtv/**'
+      - '.github/workflows/androidtv.yml'
+      - '!**.md'
+  pull_request:
     paths:
       - 'androidtv/**'
       - '.github/workflows/androidtv.yml'
@@ -42,6 +47,7 @@ jobs:
           release=false
           gh release view "androidtv-v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || release=true
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_EVENT_NAME" = pull_request ] && release=false   # PR runs only check
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "Version $v, release: $release"
       - name: Signing key

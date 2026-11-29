@@ -9,7 +9,16 @@ name: Lightcone Server
 #   install.sh, so the one-line install URL never changes. Bump server/VERSION to ship.
 on:
   push:
-    branches: [claude/project-thread-qbp5bk]
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'src/Lightcone.Core/**'
+      - 'src/Lightcone.Playback/**'
+      - 'src/Lightcone.Host/**'
+      - 'tests/Lightcone.Core.Tests/LightconeServerTests.cs'
+      - '.github/workflows/server.yml'
+      - '!**.md'
+  pull_request:
     paths:
       - 'server/**'
       - 'src/Lightcone.Core/**'
@@ -44,6 +53,7 @@ jobs:
           release=false
           gh release view "server-v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || release=true
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_EVENT_NAME" = pull_request ] && release=false   # PR runs only check
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "Version $v, release: $release"
       - uses: actions/setup-node@v4

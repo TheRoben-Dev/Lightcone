@@ -10,6 +10,10 @@ on:
         description: Publish this run's Linux, Windows and macOS packages as a GitHub pre-release
         type: boolean
         default: false
+      release:
+        description: Publish a stable release v<VersionPrefix> from main (marked latest, so every install updates to it)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -392,11 +396,12 @@ jobs:
           path: dist-macos/Lightcone-macos-universal.zip
 
   release:
-    # Every push to main whose version (Directory.Build.props) has no release yet publishes one:
+    # A manual run on main with "release" ticked publishes v<VersionPrefix> if it has no release yet:
     # the packages and checksums the in-app updater reads, with that version's changelog as notes.
+    # Plain pushes to main only build and test, so merging never ships a stable build by surprise.
     name: Publish release
     needs: [dotnet, app, windows, macos]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.release && !inputs.test_build && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -446,7 +451,7 @@ jobs:
     # The macOS zip has to be made on macOS (ditto, codesign); then everything is published together.
     name: Publish release (with macOS)
     needs: [release]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.release && !inputs.test_build && github.ref == 'refs/heads/main'
     runs-on: macos-latest
     permissions:
       contents: write

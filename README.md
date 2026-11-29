@@ -17,19 +17,21 @@ The mode is picked automatically (Controller in Game Mode / Big Picture, Desktop
 
 ## Status
 
-**0.2.0, Phase 2 (preview).** The app shell, both UI modes, the player and the settings are in place, and every release carries its own playback engine.
+**0.12 (test builds).** Plex and Jellyfin sources, collections and watchlist, seasons, up next, chapters, seek previews, downloads, phone remote, ambient mode, Swedish, and the 0.12 Cinema night round (pre-show, lights down for Hue/Home Assistant/other smart lights, ticket stubs, reviews, usher's pick, festival nights). Full history in [CHANGELOG.md](CHANGELOG.md).
 
-- The playback engine works end to end and needs nothing installed. CI builds libmpv from pinned sources for each OS, plays the built-in sample library (generated test patterns and tones) through it and takes screenshots.
-- Real sources are not wired up yet.
+## Repository layout and releases
 
-| Phase | What |
-|---|---|
-| 1 ✅ | Scaffold: Core/Host/Playback/CLI/App, both UI modes, libmpv player (GL texture path, software fallback), settings, self-update, Steam shortcut, CI with UI smoke tests, Linux/Windows/macOS builds |
-| 2 ✅ | libmpv bundled in every release (slim Steam Runtime build for Linux, pinned DLL for Windows, dylibs in the .app), Deck hardware-decoding bench, PGS check |
-| 3 | Local folders (SD cards and network shares included) with TMDB / MusicBrainz metadata and artwork |
-| 4 | Plex (0.3.0), watchlist, collections and optional music (0.4.0), Jellyfin (0.5.0): sign in, libraries, continue watching, progress sync, intro/credits skipping |
-| 5 | Music: queue, shuffle, gapless, album/artist views, background playback |
-| later | DLNA / UPnP discovery |
+| Folder | What | Workflow | Release tags |
+|---|---|---|---|
+| `src/`, `tests/`, `tools/` | The native app (Godot 4 C#): Linux/Steam Deck, Windows, macOS | `ci.yml` | `v<version>` (stable, marked latest), `v<version>-test.<run>` (pre-release) |
+| `server/` | Lightcone Server: headless Jellyfin + companion and its web app (incl. TV mode) | `server.yml` | `server-v*`, rolling `server-install` |
+| `tizen/` | Lightcone TV for Samsung (sideload .wgt) | `tizen.yml` | `tizen-v*`, rolling `tizen-install` |
+| `androidtv/` | Lightcone for Android TV / Google TV (sideload APK) | `androidtv.yml` | `androidtv-v*`, rolling `androidtv-install` |
+| `web/` | Lightcone Web, the earlier self-hosted PWA that Lightcone Server replaced (kept for reference) | `web.yml` | `web-v*` |
+
+- Only the native app publishes `v*` releases. Everything else is created with `--latest=false`, and the in-app updater ignores other tags, so server and TV releases never reach the desktop updater.
+- Native test build: run **CI** manually with `test_build` ticked. Stable release: run **CI** manually on `main` with `release` ticked (pushes to `main` only build and test).
+- Server, TV and web apps: bump the folder's `VERSION` and push to `main`; a version with no release yet is published.
 
 ## Install
 
