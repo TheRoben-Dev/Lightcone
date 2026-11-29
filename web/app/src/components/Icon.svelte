@@ -1,0 +1,71 @@
+<script lang="ts">
+  let { name, size = 22, stroke = 2 }: { name: string; size?: number; stroke?: number } = $props();
+
+  const paths: Record<string, string> = {
+    home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+    film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
+    tv: 'M3 6h18v12H3zM8 21h8M12 18v3',
+    music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+    search: 'M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM21 21l-4.6-4.6',
+    download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+    bookmark: 'M6 3h12v18l-6-4-6 4z',
+    'bookmark-fill': 'M6 3h12v18l-6-4-6 4z',
+    settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+    play: 'M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5z',
+    pause: 'M7 4h3.5v16H7zM13.5 4H17v16h-3.5z',
+    back: 'M15 18l-6-6 6-6',
+    forward: 'M9 18l6-6-6-6',
+    down: 'M6 9l6 6 6-6',
+    check: 'M4 12.5l5 5L20 6.5',
+    plus: 'M12 5v14M5 12h14',
+    x: 'M6 6l12 12M18 6 6 18',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+    replay: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+    'skip-back': 'M11 19 2 12l9-7zM22 19l-9-7 9-7z',
+    'skip-fwd': 'M13 19l9-7-9-7zM2 19l9-7-9-7z',
+    subtitles: 'M3 5h18v14H3zM7 13h4M13 13h4M7 16h10',
+    audio: 'M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14',
+    pip: 'M3 5h18v14H3zM12 12h7v5h-7z',
+    expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    refresh: 'M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5',
+    shuffle: 'M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
+    server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
+    info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01',
+    devices: 'M4 6h12v9H4zM2 18h16M18 9h4v10h-4z',
+    star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z',
+    sparkle: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
+    clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 7v5l3 2',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+    grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+    sort: 'M3 6h18M6 12h12M10 18h4',
+    eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    collection: 'M3 7h18v13H3zM6 4h12M8 1h8',
+    trailer: 'M3 5h18v14H3zM10 9l5 3-5 3z',
+    update: 'M12 3v12M7 10l5 5 5-5M5 21h14',
+    log: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3',
+    bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z',
+    chart: 'M4 20V11M10 20V5M16 20v-6M21 20H3',
+    mute: 'M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6',
+    remote: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 6.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM10 15h.01M14 15h.01M10 18h.01M14 18h.01',
+    prev: 'M5 5h2.5v14H5zM19 5 9 12l10 7z',
+    next: 'M16.5 5H19v14h-2.5zM5 5l10 7-10 7z',
+    repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
+    queue: 'M3 6h13M3 12h13M3 18h8M18 15v6M15 18h6',
+    ticket: 'M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM9 5v14',
+  };
+  const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd', 'prev', 'next']);
+</script>
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill={filled.has(name) ? 'currentColor' : 'none'}
+  stroke={filled.has(name) ? 'none' : 'currentColor'}
+  stroke-width={stroke}
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <path d={paths[name] ?? paths.info} />
+</svg>

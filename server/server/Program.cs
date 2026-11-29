@@ -1,0 +1,924 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Lightcone.Host;
+using Lightcone.Host.Jellyfin;
+using Lightcone.Host.Cinema;
+using Lightcone.Host.Library;
+using Lightcone.Host.Lights;
+using Lightcone.Host.Plex;
+using Lightcone.Web;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Http.Json;
+
+var opts = WebOptions.FromEnvironment();
+Directory.CreateDirectory(opts.DataDir);
+var adminKeyFile = Path.Combine(opts.DataDir, "admin.key");
+
+// `lightcone-server pair` asks the running server for a pairing code (with the admin key).
+if (args is ["pair", ..])
+{
+    return await Cli.PairAsync(opts, adminKeyFile);
+}
+if (args is ["reset-password", var resetUser, ..])
+{
+    return await Cli.ResetPasswordAsync(opts, adminKeyFile, resetUser);
+}
+if (args is ["version", ..] or ["--version", ..])
+{
+    var info = typeof(WebOptions).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
+    Console.WriteLine((info ?? "0.1.0").Split('+')[0]);
+    return 0;
+}
+
+AppLog.Open(opts.LogsDir);
+var http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), AutomaticDecompression = System.Net.DecompressionMethods.All })
+{
+    Timeout = TimeSpan.FromMinutes(5),
+};
+http.DefaultRequestHeaders.UserAgent.ParseAdd("lightcone-server");
+var webSettingsFile = Path.Combine(opts.DataDir, "web.json");
+var webSettings = WebSettings.Load(webSettingsFile);
+var pairing = new Pairing(Path.Combine(opts.DataDir, "devices.json"));
+var accounts = new AccountStore(Path.Combine(opts.DataDir, "accounts.json"));
+var images = new Images(opts.CacheDir, http);
+var updater = new WebUpdater(http, opts, () => webSettings);
+var adminKey = Pairing.AdminKey(adminKeyFile);
+var server = ServerOptions.FromEnvironment();
+var jellyfin = new JellyfinAdmin(server.JellyfinUrl, opts.DataDir, http);
+var households = new Households(opts, images, http, jellyfin);
+var hostHelper = new HostHelper(server.HelperSocket);
+var ingest = new Ingest(server, jellyfin, households, Path.Combine(opts.DataDir, "inbox.json"));
+var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http);
+
+if (!accounts.Any)
+{
+    var code = pairing.CurrentCode ?? pairing.NewCode();
+    Console.WriteLine();
+    Console.WriteLine($"  Lightcone Server is starting. Open http://<this-server>:{opts.Port} in a browser to set it up.");
+    Console.WriteLine($"  Your setup code: {code}");
+    Console.WriteLine();
+    AppLog.Info($"server: not set up yet; setup code {code}");
+}
+
+var builder = WebApplication.CreateSlimBuilder(args);
+builder.WebHost.UseUrls($"http://{opts.Bind}:{opts.Port}");
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 256L * 1024 * 1024);
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.Services.Configure<JsonOptions>(o =>
+{
+    o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+});
+var app = builder.Build();
+
+jellyfin.BecameReady += () =>
+{
+    _ = Task.Run(async () =>
+    {
+        await EnsureDefaultLibrariesAsync();
+        await households.EnsureAllSignedInAsync();
+    });
+    ingest.Start();
+};
+
+// First start: Movies and Shows libraries on the folders the installer made (once; removing them later sticks).
+async Task EnsureDefaultLibrariesAsync()
+{
+    var marker = Path.Combine(opts.DataDir, "libraries.created");
+    if (File.Exists(marker))
+    {
+        return;
+    }
+    try
+    {
+        var existing = await jellyfin.LibrariesAsync(CancellationToken.None);
+        if (existing.GetArrayLength() == 0)
+        {
+            foreach (var (name, type, folder) in new[] { ("Movies", "movies", "Movies"), ("Shows", "tvshows", "Shows") })
+            {
+                var dir = Path.Combine(server.MediaDir, folder);
+                Directory.CreateDirectory(dir);
+                await jellyfin.AddLibraryAsync(name, type, [dir], CancellationToken.None);
+            }
+            AppLog.Info("server: made the Movies and Shows libraries");
+        }
+        File.WriteAllText(marker, DateTime.UtcNow.ToString("O"));
+    }
+    catch (Exception e)
+    {
+        AppLog.Warn($"server: couldn't make the default libraries: {e.GetType().Name}: {e.Message}");
+    }
+}
+_ = Task.Run(() => jellyfin.RunAsync(server.MetadataLanguage, server.MetadataCountry, server.HwAccel, CancellationToken.None));
+if (hostHelper.Available)
+{
+    // Docker installs: the host helper pulls the new images and recreates the stack (it outlives this container).
+    updater.External = async (version, channel) =>
+    {
+        try
+        {
+            await hostHelper.CallAsync("update", new { version, channel }, TimeSpan.FromMinutes(10));
+            return null;
+        }
+        catch (HostHelperException e)
+        {
+            return e.Message;
+        }
+    };
+}
+_ = Task.Run(() => updater.LoopAsync(() => households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
+
+// ---------------- security ----------------
+
+var jellyfinProxy = new JellyfinProxy(jellyfin, pairing, accounts, http);
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path.Value ?? "";
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    // The native app talks to Jellyfin through here, with the Jellyfin token it was given at pairing.
+    if (path.StartsWith("/jellyfin/", StringComparison.Ordinal) || path == "/jellyfin")
+    {
+        await jellyfinProxy.HandleAsync(ctx);
+        return;
+    }
+    var api = path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/stream/", StringComparison.Ordinal);
+    if (!api || ServerContext.IsOpen(path))
+    {
+        await next();
+        return;
+    }
+    var device = pairing.Check(ctx.Request.Cookies[Pairing.Cookie]) ?? pairing.Check(BearerOf(ctx));
+    if (device == null)
+    {
+        ctx.Response.StatusCode = 401;
+        await ctx.Response.WriteAsJsonAsync(new { error = "not-paired" });
+        return;
+    }
+    ctx.Items["device"] = device;
+    var account = accounts.Get(device.AccountId);
+    if (account == null)
+    {
+        if (!ServerContext.IsProfilePath(path))
+        {
+            ctx.Response.StatusCode = 401;
+            await ctx.Response.WriteAsJsonAsync(new { error = "no-account" });
+            return;
+        }
+        await next();
+        return;
+    }
+    if (ServerContext.IsAdminPath(path, ctx.Request.Method) && !account.IsAdmin)
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = "Only the server's owner or an admin can do that." });
+        return;
+    }
+    ctx.Items["account"] = account;
+    Cur.Value = households.Get(account);
+    try
+    {
+        await next();
+    }
+    catch (Exception e) when (e is HttpRequestException or HostHelperException && !ctx.Response.HasStarted)
+    {
+        // Jellyfin or the host helper said no: tell the page why instead of a bare 500.
+        AppLog.Warn($"server: {ctx.Request.Method} {path}: {e.Message}");
+        ctx.Response.StatusCode = 502;
+        await ctx.Response.WriteAsJsonAsync(new { error = e.Message });
+    }
+});
+
+static string? BearerOf(HttpContext ctx) =>
+    ctx.Request.Headers.Authorization.ToString() is { } h && h.StartsWith("Bearer ", StringComparison.Ordinal) ? h[7..].Trim() : null;
+
+static PairedDevice Dev(HttpContext ctx) => (PairedDevice)ctx.Items["device"]!;
+
+// Pairing, accounts, devices, setup and the admin API: ServerApi.cs.
+
+// ---------------- library ----------------
+
+app.MapGet("/api/state", () => Results.Ok(new
+{
+    version = updater.Current,
+    jellyfin = new { state = jellyfin.State, error = jellyfin.Error },
+    sources = Cur.Host.Library.Sources.Where(s => s.Id is not (MediaLibrary.WatchlistSourceId or MediaLibrary.CollectionSourceId))
+        .Select(s => new { s.Id, s.Name, s.Type, s.Status, s.Online, items = s.Items.Count }),
+    plex = new { signedIn = Cur.Host.Plex.Account.SignedIn, name = Cur.Host.Plex.Account.Name },
+    music = Cur.Host.Settings.MusicTab,
+    libraryVersion = Cur.Host.Library.StateVersion,
+}));
+
+app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows().Select(Cur.Map.Row)));
+
+app.MapGet("/api/library/{kind}", (string kind, string? sort, bool? desc, string? filter) =>
+{
+    if (!Enum.TryParse<MediaKind>(kind, true, out var k))
+    {
+        return Results.NotFound();
+    }
+    var sk = Enum.TryParse<SortKey>(sort, true, out var s) ? s : SortKey.Title;
+    var wf = Enum.TryParse<WatchFilter>(filter, true, out var f) ? f : WatchFilter.All;
+    return Results.Ok(new
+    {
+        items = Cur.Map.Items(Cur.Host.Library.Section(k, sk, desc ?? false, wf)),
+        shelves = k is MediaKind.Movie or MediaKind.Show ? Cur.Host.Library.CollectionShelves(k).Select(Cur.Map.Row) : [],
+        sorts = Enum.GetNames<SortKey>(),
+        filters = Enum.GetNames<WatchFilter>(),
+    });
+});
+
+app.MapGet("/api/item", async (string id, CancellationToken ct) =>
+{
+    var item = Cur.Host.Library.Find(id);
+    if (item == null)
+    {
+        return Results.NotFound();
+    }
+    ItemDetails? details = null;
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(6));
+        details = item.Kind is MediaKind.Movie or MediaKind.Show ? await Cur.Host.Library.DetailsAsync(item, cts.Token) : null;
+    }
+    catch (Exception e) when (e is OperationCanceledException or HttpRequestException or JsonException)
+    {
+    }
+    IReadOnlyList<MediaItem> similar = [];
+    try
+    {
+        if (Cur.Host.Library.Sources.FirstOrDefault(s => s.Id == item.SourceId) is { } src && item.Kind is MediaKind.Movie or MediaKind.Show)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            similar = (await src.SimilarAsync(item, cts.Token)).Select(Cur.Host.Library.Find).OfType<MediaItem>().Take(20).ToList();
+        }
+    }
+    catch (Exception e) when (e is OperationCanceledException or HttpRequestException or JsonException)
+    {
+    }
+    var show = item.Kind == MediaKind.Episode && item.ParentId != null ? Cur.Host.Library.Find(item.ParentId) : null;
+    return Results.Ok(new
+    {
+        item = Cur.Map.Item(item),
+        show = show == null ? null : Cur.Map.Item(show),
+        seasons = item.Kind == MediaKind.Show ? Cur.Host.Library.Seasons(item).Select(Cur.Map.Season) : null,
+        children = item.Kind is MediaKind.Collection or MediaKind.Album or MediaKind.Artist
+            ? Cur.Map.Items(item.Kind == MediaKind.Collection ? Cur.Host.Library.CollectionItems(item.Id) : Cur.Host.Library.Children(item.Id))
+            : null,
+        nextEpisode = item.Kind is MediaKind.Episode && Cur.Host.Library.NextAfter(item) is { } ne ? Cur.Map.Item(ne) : null,
+        next = item.Kind is MediaKind.Show or MediaKind.Collection or MediaKind.Album && Cur.Host.Library.NextToPlay(item) is { } n ? Cur.Map.Item(n) : null,
+        people = details?.People.Take(30).Select(Cur.Map.Person),
+        extras = details?.Extras.Take(12).Select(e => Cur.Map.Extra(e, url => images.Link(url) ?? "")),
+        similar = Cur.Map.Items(similar),
+        series = item.Kind is MediaKind.Movie ? Cur.Map.Items(Cur.Host.Library.SeriesWith(item)) : null,
+        markers = item.Playable ? Cur.Host.Library.MarkersOf(item) : null,
+        trivia = await TriviaFor(item, ct),
+    });
+});
+
+app.MapGet("/api/search", (string q) => Results.Ok(Cur.Map.Items(Cur.Host.Library.Search(q))));
+app.MapGet("/api/watchlist", () => Results.Ok(new { items = Cur.Map.Items(Cur.Host.Library.Watchlist()), offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()) }));
+app.MapGet("/api/collections", (string? kind) =>
+    Results.Ok(Cur.Map.Items(Cur.Host.Library.Collections(Enum.TryParse<MediaKind>(kind, true, out var k) ? k : null))));
+app.MapGet("/api/stats", () => Results.Ok(WatchStats.Compute(Cur.Host.Library)));
+
+app.MapPost("/api/watched", (IdFlagBody b) =>
+{
+    if (Cur.Host.Library.Find(b.Id) is not { } item)
+    {
+        return Results.NotFound();
+    }
+    if (item.Kind is MediaKind.Show && b.On)
+    {
+        foreach (var e in Cur.Host.Library.Seasons(item).SelectMany(s => s.Episodes))
+        {
+            Cur.Host.Library.SetWatched(e, true);
+        }
+    }
+    Cur.Host.Library.SetWatched(item, b.On);
+    return Results.Ok(Cur.Map.Item(item));
+});
+
+app.MapPost("/api/watchlist", (IdFlagBody b) =>
+{
+    if (Cur.Host.Library.Find(b.Id) is not { } item)
+    {
+        return Results.NotFound();
+    }
+    Cur.Host.Library.SetWatchlist(item, b.On);
+    return Results.Ok(Cur.Map.Item(item));
+});
+
+app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
+{
+    if (Cur.Host.Library.Find(b.Id) is not { } item)
+    {
+        return Results.NotFound();
+    }
+    var state = b.State switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing };
+    Cur.Host.Library.Report(item, b.Position, b.Duration, state);
+    var r = Cur.Cinema.Report(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing");
+    return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, lights = Cur.Cinema.Lights });
+});
+
+// ---------------- cinema ----------------
+
+app.MapGet("/api/tickets", () =>
+{
+    if (Cur.Host.Settings.TicketStubs && !Cur.Host.Tickets.Backfilled)
+    {
+        Cur.Host.Tickets.Backfill(Cur.Host.Library);
+    }
+    return Results.Ok(Cur.Host.Tickets.All.Select(TicketDto));
+});
+
+app.MapPost("/api/rate", async (RateBody b) =>
+{
+    var stars = Math.Clamp(b.Stars, 0, 5);
+    Cur.Host.Tickets.Rate(b.Id, stars);
+    if (Cur.Host.Library.Find(b.Id) is { } item)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await Cur.Host.Library.RateAsync(item, stars, cts.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            AppLog.Warn($"web: rating {b.Id}: {e.Message}");
+        }
+    }
+    return Results.Ok(Cur.Host.Tickets.Of(b.Id) is { } t ? TicketDto(t) : null);
+});
+
+app.MapGet("/api/usher", (bool? another) =>
+{
+    if (!Cur.Host.Settings.UsherPick)
+    {
+        return Results.NoContent();
+    }
+    var pick = Cur.Cinema.Usher(another == true);
+    return pick == null ? Results.NoContent() : Results.Ok(new { item = Cur.Map.Item(pick.Film), endsAt = pick.EndsAt, minutesFree = pick.MinutesFree, lateShow = pick.LateShow, endBy = Cur.Host.Settings.UsherEndBy });
+});
+
+// Room lights: link systems once here; the server dims them for every device.
+app.MapGet("/api/lights", () => Results.Ok(new
+{
+    any = Cur.Host.Lights.Any,
+    down = Cur.Host.Lights.IsDown,
+    error = Cur.Cinema.LastError,
+    providers = Cur.Host.Lights.Providers.Where(p => p.Available).Select(p => new { p.Id, p.Name, p.Summary, pairing = p.Pairing.ToString().ToLowerInvariant(), p.PairHint }),
+    links = Cur.Host.Lights.Links.Select(l => new { key = l.Key, l.Provider, l.Address, l.Name, l.Targets, providerName = Cur.Host.Lights.Provider(l.Provider)?.Name ?? l.Provider }),
+}));
+
+app.MapPost("/api/lights/discover", async (LightsProviderBody b, CancellationToken ct) =>
+{
+    if (Cur.Host.Lights.Provider(b.Provider) is not { Available: true } p)
+    {
+        return Results.NotFound();
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(8));
+    try
+    {
+        return Results.Ok(await p.DiscoverAsync(cts.Token));
+    }
+    catch (Exception e) when (e is OperationCanceledException or HttpRequestException or System.Net.Sockets.SocketException)
+    {
+        return Results.Ok(Array.Empty<FoundDevice>());
+    }
+});
+
+app.MapPost("/api/lights/pair", async (LightsPairBody b, CancellationToken ct) =>
+{
+    if (Cur.Host.Lights.Provider(b.Provider) is not { Available: true } p)
+    {
+        return Results.NotFound();
+    }
+    var address = (b.Address ?? "").Trim();
+    if (address.Length == 0)
+    {
+        return Results.Json(new { error = "Enter the address." }, statusCode: 400);
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(15));
+    try
+    {
+        LightLink link;
+        if (p.Pairing == PairKind.Token)
+        {
+            if (string.IsNullOrWhiteSpace(b.Token))
+            {
+                return Results.Json(new { error = "Paste the access token." }, statusCode: 400);
+            }
+            link = new LightLink { Provider = p.Id, Address = address, Name = b.Name ?? p.Name, Token = b.Token.Trim() };
+        }
+        else
+        {
+            link = await p.PairAsync(new FoundDevice(p.Id, address, b.Name ?? p.Name, b.DeviceId), cts.Token);
+        }
+        var targets = await p.TargetsAsync(link, cts.Token);
+        link = Cur.Host.Lights.Save(link);
+        return Results.Ok(new { status = "linked", key = link.Key, targets });
+    }
+    catch (PairPendingException e)
+    {
+        return Results.Ok(new { status = "pending", message = e.Message });
+    }
+    catch (Exception e) when (e is LightsException or OperationCanceledException or HttpRequestException or System.Net.Sockets.SocketException or FormatException)
+    {
+        return Results.Json(new { error = e is OperationCanceledException ? "No answer from that address." : e.Message }, statusCode: 422);
+    }
+});
+
+app.MapGet("/api/lights/targets", async (string key, CancellationToken ct) =>
+{
+    if (Cur.Host.Lights.Link(key) is not { } link || Cur.Host.Lights.Provider(link.Provider) is not { } p)
+    {
+        return Results.NotFound();
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(10));
+    try
+    {
+        return Results.Ok(new { targets = await p.TargetsAsync(link, cts.Token), chosen = link.Targets });
+    }
+    catch (Exception e) when (e is LightsException or OperationCanceledException or HttpRequestException or System.Net.Sockets.SocketException)
+    {
+        return Results.Json(new { error = e is OperationCanceledException ? "No answer from the lights." : e.Message }, statusCode: 422);
+    }
+});
+
+app.MapPut("/api/lights/targets", (LightsTargetsBody b) =>
+{
+    if (Cur.Host.Lights.Link(b.Key) is not { } link)
+    {
+        return Results.NotFound();
+    }
+    Cur.Host.Lights.Save(link with { Targets = b.Targets?.ToList() ?? [] });
+    return Results.Ok();
+});
+
+app.MapDelete("/api/lights", (string key) =>
+{
+    Cur.Host.Lights.Remove(key);
+    return Results.Ok();
+});
+
+app.MapPost("/api/lights/test", async (LightsKeyBody b) =>
+{
+    if (Cur.Host.Lights.Link(b.Key) is not { } link)
+    {
+        return Results.NotFound();
+    }
+    var err = await Cur.Cinema.TestAsync(link);
+    return err == null ? Results.Ok() : Results.Json(new { error = err }, statusCode: 422);
+});
+
+app.MapPost("/api/surprise", (SurpriseBody b) =>
+    Cur.Host.Library.Surprise(Random.Shared, b.Movies ?? true, b.Shows ?? true, b.MaxMinutes) is { } s ? Results.Ok(Cur.Map.Item(s)) : Results.NotFound());
+
+app.MapPost("/api/refresh", async () =>
+{
+    await Task.WhenAll(Cur.Host.Plex.RefreshAllAsync(), Cur.Host.Jellyfin.RefreshAllAsync());
+    return Results.Ok();
+});
+
+app.MapGet("/api/img/{key}", async (string key, HttpContext ctx) =>
+{
+    var img = await images.GetAsync(key, ctx.RequestAborted);
+    if (img is not { } f)
+    {
+        return Results.NotFound();
+    }
+    ctx.Response.Headers.CacheControl = "private, max-age=2592000, immutable";
+    return Results.File(f.Path, f.Type, enableRangeProcessing: false);
+});
+
+// ---------------- settings ----------------
+
+app.MapGet("/api/settings", () => Results.Ok(new { app = Cur.Host.Settings, web = webSettings }));
+app.MapPut("/api/settings", (SettingsBody b) =>
+{
+    if (b.App != null)
+    {
+        Cur.Host.SaveSettings(b.App);
+        Cur.Host.ApplyDemo(b.App.DemoLibrary);
+    }
+    if (b.Web != null && Cur.Account.IsAdmin)
+    {
+        webSettings = b.Web;
+        webSettings.Save(webSettingsFile);
+    }
+    return Results.Ok(new { app = Cur.Host.Settings, web = webSettings });
+});
+
+// ---------------- Plex ----------------
+
+var plexPins = new ConcurrentDictionary<long, PinState>();
+app.MapPost("/api/plex/pin", async (CancellationToken ct) =>
+{
+    var pin = await Cur.Host.Plex.Client.CreatePinAsync(ct);
+    var state = new PinState();
+    plexPins[pin.Id] = state;
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            var token = await Cur.Host.Plex.WaitForLinkAsync(pin, CancellationToken.None);
+            if (token == null)
+            {
+                state.Status = "expired";
+                return;
+            }
+            state.Servers = await Cur.Host.Plex.SignInAsync(token);
+            state.Status = "linked";
+            // One server (the usual case): use it straight away.
+            if (state.Servers.Count == 1)
+            {
+                await Cur.Host.Plex.UseServersAsync(state.Servers);
+                state.Status = "done";
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            state.Status = "error";
+            state.Error = e.Message;
+        }
+    });
+    return Results.Ok(new { id = pin.Id, code = pin.Code, url = "https://plex.tv/link", expires = pin.Expires });
+});
+
+app.MapGet("/api/plex/pin/{id:long}", (long id) => plexPins.TryGetValue(id, out var s)
+    ? Results.Ok(new { status = s.Status, error = s.Error, servers = s.Servers.Select(x => new { x.MachineId, x.Name, x.Owned }) })
+    : Results.NotFound());
+
+app.MapGet("/api/plex/servers", async (CancellationToken ct) =>
+{
+    var servers = await Cur.Host.Plex.ServersAsync(ct);
+    var used = Cur.Host.Plex.Account.Servers.Select(s => s.MachineId).ToHashSet();
+    return Results.Ok(servers.Select(s => new { s.MachineId, s.Name, s.Owned, used = used.Contains(s.MachineId) }));
+});
+
+app.MapPost("/api/plex/servers", async (ServersBody b, CancellationToken ct) =>
+{
+    var servers = await Cur.Host.Plex.ServersAsync(ct);
+    await Cur.Host.Plex.UseServersAsync(servers.Where(s => b.Ids.Contains(s.MachineId)), ct);
+    return Results.Ok();
+});
+
+app.MapPost("/api/plex/signout", () =>
+{
+    Cur.Host.Plex.SignOut();
+    return Results.Ok();
+});
+
+// ---------------- Jellyfin ----------------
+
+app.MapPost("/api/jellyfin/find", async (UrlBody b, CancellationToken ct) =>
+{
+    try
+    {
+        var info = await Cur.Host.Jellyfin.Client.FindServerAsync(b.Url ?? "", ct);
+        var qc = await Cur.Host.Jellyfin.Client.QuickConnectEnabledAsync(info.Url, ct);
+        return Results.Ok(new { info.Url, info.Id, info.Name, info.Version, quickConnect = qc });
+    }
+    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or UriFormatException or InvalidOperationException)
+    {
+        return Results.Json(new { error = "No Jellyfin server answered at that address." }, statusCode: 400);
+    }
+});
+
+app.MapPost("/api/jellyfin/login", async (JellyfinLoginBody b, CancellationToken ct) =>
+{
+    try
+    {
+        var info = await Cur.Host.Jellyfin.Client.FindServerAsync(b.Url, ct);
+        var login = await Cur.Host.Jellyfin.Client.AuthenticateAsync(info.Url, b.User, b.Password ?? "", ct);
+        await Cur.Host.Jellyfin.AddServerAsync(info, login, ct);
+        return Results.Ok();
+    }
+    catch (JellyfinAuthException)
+    {
+        return Results.Json(new { error = "Wrong user name or password." }, statusCode: 400);
+    }
+    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: 400);
+    }
+});
+
+var quickConnects = new ConcurrentDictionary<string, PinState>();
+app.MapPost("/api/jellyfin/quickconnect", async (UrlBody b, CancellationToken ct) =>
+{
+    var info = await Cur.Host.Jellyfin.Client.FindServerAsync(b.Url ?? "", ct);
+    var code = await Cur.Host.Jellyfin.Client.InitiateQuickConnectAsync(info.Url, ct);
+    var state = new PinState();
+    var key = Guid.NewGuid().ToString("N");
+    quickConnects[key] = state;
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            var login = await Cur.Host.Jellyfin.WaitForQuickConnectAsync(info, code, cts.Token);
+            if (login == null)
+            {
+                state.Status = "expired";
+                return;
+            }
+            await Cur.Host.Jellyfin.AddServerAsync(info, login);
+            state.Status = "done";
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            state.Status = "expired";
+            state.Error = e.Message;
+        }
+    });
+    return Results.Ok(new { id = key, code = code.Code });
+});
+app.MapGet("/api/jellyfin/quickconnect/{id}", (string id) =>
+    quickConnects.TryGetValue(id, out var s) ? Results.Ok(new { status = s.Status, error = s.Error }) : Results.NotFound());
+
+app.MapDelete("/api/sources", (string id) =>
+{
+    if (Cur.Host.Plex.Sources.FirstOrDefault(s => s.Id == id) is { } p)
+    {
+        Cur.Host.Plex.RemoveServer(p.Entry.MachineId);
+        return Results.Ok();
+    }
+    if (Cur.Host.Jellyfin.Sources.FirstOrDefault(s => s.Id == id) is { } j)
+    {
+        Cur.Host.Jellyfin.RemoveServer(j.Entry.ServerId);
+        return Results.Ok();
+    }
+    return Results.NotFound();
+});
+
+// ---------------- playback ----------------
+
+app.MapPost("/api/play", async (PlayRequest req, HttpContext ctx) =>
+{
+    var res = await Cur.Streams.StartAsync(req, Dev(ctx).Id, ctx.RequestAborted);
+    return res == null ? Results.Json(new { error = "This title can't be played right now." }, statusCode: 422) : Results.Ok(res);
+});
+
+app.MapDelete("/api/play/{sid}", (string sid) =>
+{
+    Cur.Streams.Stop(sid);
+    return Results.Ok();
+});
+
+app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, CancellationToken ct) =>
+{
+    if (Cur.Streams.Get(sid) is not { } s || await Cur.Streams.SubtitleAsync(s, index, ct) is not { } f)
+    {
+        return Results.NotFound();
+    }
+    return Results.File(f.Path, f.Type);
+});
+
+app.MapGet("/stream/{sid}/direct", async (string sid, HttpContext ctx) =>
+{
+    if (Cur.Streams.Get(sid) is not { Mode: "direct" } s)
+    {
+        ctx.Response.StatusCode = 404;
+        return;
+    }
+    await Cur.Streams.ProxyDirectAsync(s, ctx);
+});
+
+app.MapGet("/stream/{sid}/p", async (string sid, string u, HttpContext ctx) =>
+{
+    if (Cur.Streams.Get(sid) is not { Mode: "server" } s)
+    {
+        ctx.Response.StatusCode = 404;
+        return;
+    }
+    await Cur.Streams.ProxyHlsAsync(s, u, ctx);
+});
+
+app.MapGet("/stream/{sid}/{file}", (string sid, string file, HttpContext ctx) =>
+{
+    if (Cur.Streams.Get(sid) is not { } s || file.Contains("..", StringComparison.Ordinal) || file.Contains('/'))
+    {
+        return Results.NotFound();
+    }
+    var path = Path.Combine(s.Dir, file);
+    if (!File.Exists(path))
+    {
+        return Results.NotFound();
+    }
+    ctx.Response.Headers.CacheControl = "no-cache";
+    var type = file.EndsWith(".m3u8", StringComparison.Ordinal) ? "application/vnd.apple.mpegurl" : "video/mp4";
+    if (file.EndsWith(".m3u8", StringComparison.Ordinal))
+    {
+        // Until ffmpeg finishes, the playlist is an EVENT playlist that keeps growing.
+        return Results.Text(File.ReadAllText(path), type);
+    }
+    return Results.File(path, type, enableRangeProcessing: true);
+});
+
+// ---------------- updates ----------------
+
+app.MapGet("/api/update", async (bool? check) =>
+{
+    if (check == true || updater.CheckedAt == null)
+    {
+        await updater.CheckAsync();
+    }
+    return Results.Ok(new
+    {
+        current = updater.Current,
+        latest = updater.Latest,
+        available = updater.UpdateAvailable,
+        canSelfUpdate = updater.CanSelfUpdate,
+        install = opts.InstallKind,
+        checkedAt = updater.CheckedAt,
+        error = updater.LastError,
+    });
+});
+
+app.MapPost("/api/update", async () =>
+{
+    var error = await updater.ApplyAsync();
+    return error == null ? Results.Ok(new { restarting = true }) : Results.Json(new { error }, statusCode: 409);
+});
+
+app.MapGet("/api/log", () =>
+{
+    var file = AppLog.FilePath;
+    if (file == null || !File.Exists(file))
+    {
+        return Results.Text("");
+    }
+    using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+    using var sr = new StreamReader(fs);
+    var lines = sr.ReadToEnd().Split('\n');
+    return Results.Text(string.Join('\n', lines.TakeLast(400)), "text/plain");
+});
+
+ServerApi.Map(app, ctxs);
+
+// ---------------- the app ----------------
+
+app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(EnsureDir(opts.WebRoot)) });
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(opts.WebRoot),
+    OnPrepareResponse = ctx =>
+    {
+        var name = ctx.File.Name;
+        ctx.Context.Response.Headers.CacheControl = name is "index.html" or "sw.js" or "manifest.webmanifest" ? "no-cache" : "public, max-age=31536000, immutable";
+    },
+});
+app.MapFallback((HttpContext ctx) =>
+{
+    var path = ctx.Request.Path.Value ?? "";
+    if (path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/stream/", StringComparison.Ordinal))
+    {
+        return Results.NotFound();
+    }
+    var index = Path.Combine(opts.WebRoot, "index.html");
+    ctx.Response.Headers.CacheControl = "no-cache";
+    return File.Exists(index) ? Results.File(index, "text/html; charset=utf-8") : Results.Text("Lightcone Server: the app isn't built (server/app: npm run build).", "text/plain");
+});
+
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    foreach (var h in households.Loaded)
+    {
+        h.Dispose();
+    }
+});
+
+AppLog.Info($"server: Lightcone Server {updater.Current} on {opts.Bind}:{opts.Port}, data in {opts.DataDir}");
+Console.WriteLine($"Lightcone Server {updater.Current} listening on http://{opts.Bind}:{opts.Port}");
+await app.RunAsync();
+return 0;
+
+object TicketDto(Lightcone.Host.Cinema.Ticket t) => new
+{
+    t.ItemId, t.Title, t.Year, poster = t.PosterUrl == null ? null : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director,
+};
+
+async Task<TriviaFact?> TriviaFor(MediaItem item, CancellationToken ct)
+{
+    if (!Cur.Host.Settings.Trivia || !Trivia.Applies(item))
+    {
+        return null;
+    }
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(Cur.Host.Trivia.IsCached(item) ? 2 : 4));
+        return await Cur.Host.Trivia.GetAsync(item, cts.Token);
+    }
+    catch (Exception e) when (e is OperationCanceledException or HttpRequestException or JsonException)
+    {
+        return null;
+    }
+}
+
+static string EnsureDir(string dir)
+{
+    Directory.CreateDirectory(dir);
+    return dir;
+}
+
+internal sealed class PinState
+{
+    public volatile string Status = "waiting";
+    public string? Error;
+    public IReadOnlyList<PlexServer> Servers = [];
+}
+
+internal sealed record PairBody(string? Code, string? Name);
+internal sealed record NameBody(string? Name);
+internal sealed record IdFlagBody(string Id, bool On);
+internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State);
+internal sealed record RateBody(string Id, int Stars);
+internal sealed record LightsProviderBody(string Provider);
+internal sealed record LightsPairBody(string Provider, string? Address, string? Name, string? DeviceId, string? Token);
+internal sealed record LightsTargetsBody(string Key, string[]? Targets);
+internal sealed record LightsKeyBody(string Key);
+internal sealed record SurpriseBody(bool? Movies, bool? Shows, int? MaxMinutes);
+internal sealed record SettingsBody(AppSettings? App, WebSettings? Web);
+internal sealed record ServersBody(List<string> Ids);
+internal sealed record UrlBody(string? Url);
+internal sealed record JellyfinLoginBody(string Url, string User, string? Password);
+
+internal static class Cli
+{
+    public static async Task<int> PairAsync(WebOptions opts, string keyFile)
+    {
+        if (!File.Exists(keyFile))
+        {
+            Console.Error.WriteLine($"No admin key at {keyFile}. Is Lightcone Server running with this data folder (LIGHTCONE_DATA)?");
+            return 1;
+        }
+        using var http = new HttpClient();
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{opts.Port}/api/pair/admin");
+        req.Headers.Add("X-Admin-Key", File.ReadAllText(keyFile).Trim());
+        try
+        {
+            using var res = await http.SendAsync(req);
+            if (!res.IsSuccessStatusCode)
+            {
+                Console.Error.WriteLine($"The server said {(int)res.StatusCode}.");
+                return 1;
+            }
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            var code = doc.RootElement.GetProperty("code").GetString();
+            var minutes = doc.RootElement.GetProperty("minutes").GetInt32();
+            var setup = doc.RootElement.TryGetProperty("setup", out var su) && su.GetBoolean();
+            Console.WriteLine(setup
+                ? $"Setup code: {code}  (enter it on the setup page to create the owner account)"
+                : $"Pairing code: {code}" + (minutes > 0 ? $"  (valid {minutes} minutes)" : ""));
+            return 0;
+        }
+        catch (HttpRequestException e)
+        {
+            Console.Error.WriteLine($"Lightcone Server isn't answering on port {opts.Port}: {e.Message}");
+            return 1;
+        }
+    }
+
+    public static async Task<int> ResetPasswordAsync(WebOptions opts, string keyFile, string username)
+    {
+        if (!File.Exists(keyFile))
+        {
+            Console.Error.WriteLine($"No admin key at {keyFile}.");
+            return 1;
+        }
+        using var http = new HttpClient();
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{opts.Port}/api/reset/admin")
+        {
+            Content = JsonContent.Create(new { username }),
+        };
+        req.Headers.Add("X-Admin-Key", File.ReadAllText(keyFile).Trim());
+        try
+        {
+            using var res = await http.SendAsync(req);
+            var text = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+            {
+                Console.Error.WriteLine(res.StatusCode == System.Net.HttpStatusCode.NotFound ? $"No account called {username}." : $"The server said {(int)res.StatusCode}.");
+                return 1;
+            }
+            using var doc = JsonDocument.Parse(text);
+            Console.WriteLine($"New password for {username}: {doc.RootElement.GetProperty("password").GetString()}");
+            Console.WriteLine("Sign in with it and change it under Account.");
+            return 0;
+        }
+        catch (HttpRequestException e)
+        {
+            Console.Error.WriteLine($"Lightcone Server isn't answering on port {opts.Port}: {e.Message}");
+            return 1;
+        }
+    }
+}

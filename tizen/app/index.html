@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lightcone</title>
+  <link rel="stylesheet" href="shell.css">
+</head>
+<body>
+  <div class="stage" aria-hidden="true">
+    <div class="haze"></div>
+    <div class="beam"><div class="beam-core"></div></div>
+    <div class="lamp"></div>
+    <canvas id="dust"></canvas>
+    <div class="vignette"></div>
+  </div>
+
+  <main>
+    <!-- Splash: shown while the server is checked. -->
+    <section id="splash" class="screen">
+      <div class="word">LIGHTCONE</div>
+      <div class="status" id="splash-status">&nbsp;</div>
+      <div class="hint" id="splash-hint"><span class="key red"></span>Change server</div>
+    </section>
+
+    <!-- First run, or Change server. -->
+    <section id="setup" class="screen">
+      <div class="panel setup">
+        <div class="eyebrow">Lightcone for your TV</div>
+        <h1>Where’s your Lightcone?</h1>
+        <p class="lead">Type the address of the Lightcone Server you were given, for example
+          <b>lumen.tail1234.ts.net</b> or <b>192.168.0.111</b>.</p>
+        <div class="field" id="field"><span id="field-text"></span><span class="caret"></span></div>
+        <div class="field-note" id="field-note">&nbsp;</div>
+        <div class="kb" id="kb"></div>
+        <div class="row actions">
+          <button class="btn primary focusable" id="connect">Connect</button>
+          <button class="btn focusable" id="setup-cancel">Cancel</button>
+        </div>
+        <div class="hints">
+          <span><span class="key red"></span>Delete</span>
+          <span><span class="key green"></span>Connect</span>
+          <span><b>0–9</b> type numbers</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- The server didn't answer. -->
+    <section id="error" class="screen">
+      <div class="panel narrow">
+        <div class="eyebrow bad">Can’t reach your server</div>
+        <h1 id="error-title">No answer</h1>
+        <p class="lead" id="error-text"></p>
+        <div class="row actions">
+          <button class="btn primary focusable" id="retry">Try again</button>
+          <button class="btn focusable" id="error-change">Change server</button>
+          <button class="btn focusable" id="error-exit">Exit</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Back pressed at Lightcone's home screen. -->
+    <section id="leave" class="screen">
+      <div class="panel narrow">
+        <div class="eyebrow">Intermission</div>
+        <h1>Leave Lightcone?</h1>
+        <div class="row actions">
+          <button class="btn primary focusable" id="leave-exit">Exit</button>
+          <button class="btn focusable" id="leave-stay">Keep watching</button>
+          <button class="btn focusable" id="leave-change">Change server</button>
+        </div>
+        <div class="server-line" id="leave-server"></div>
+      </div>
+    </section>
+
+    <!-- A newer TV app is out. -->
+    <section id="update" class="screen">
+      <div class="panel narrow">
+        <div class="eyebrow good">New TV app</div>
+        <h1>Lightcone TV <span id="update-version"></span> is out</h1>
+        <p class="lead">Lightcone itself is already up to date: it comes from your server. This update
+          only changes the TV app around it. Reinstall it with Apps2Samsung when it suits you
+          (the same steps as the first install; your sign-in is kept).</p>
+        <div class="notes" id="update-notes"></div>
+        <div class="row actions">
+          <button class="btn primary focusable" id="update-later">Continue</button>
+          <button class="btn focusable" id="update-skip">Don’t remind me about this one</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="version" id="version"></div>
+  <script src="version.js"></script>
+  <script src="shell.js"></script>
+</body>
+</html>

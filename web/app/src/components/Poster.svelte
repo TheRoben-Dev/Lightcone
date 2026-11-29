@@ -1,0 +1,226 @@
+<script lang="ts">
+  // A poster, still or cover. With no artwork it draws the desktop's generated card: the item's own
+  // colour, a projector-beam sweep and the title. Watched tick, unwatched count, watchlist ribbon
+  // and a progress line along the bottom.
+  import type { Item } from '../lib/api';
+  import { app, itemPath } from '../lib/store.svelte';
+  import { tileColor } from '../lib/themes';
+  import { longpress } from '../lib/gestures';
+  import { sound } from '../lib/sound';
+  import { menu } from '../lib/menu.svelte';
+
+  let {
+    item,
+    wide = false,
+    showTitle = true,
+    onpress,
+    delay = 0,
+  }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void; delay?: number } = $props();
+
+  let loaded = $state(false);
+  let failed = $state(false);
+  const color = $derived(tileColor(item.title, app.theme));
+  const progress = $derived(item.position && item.duration ? Math.min(1, item.position / item.duration) : 0);
+  const caption = $derived(
+    item.kind === 'episode'
+      ? (item.parentTitle ?? item.title)
+      : item.title,
+  );
+  const sub = $derived(
+    item.kind === 'episode'
+      ? `${item.season != null ? `S${item.season} · ` : ''}E${item.index ?? '?'}${item.title ? ' · ' + item.title : ''}`
+      : (item.year ? String(item.year) : item.subtitle ?? ''),
+  );
+
+  function open() {
+    sound.play('confirm');
+    if (onpress) onpress();
+    else app.navigate(itemPath(item.id));
+  }
+</script>
+
+<button
+  class="tile"
+  class:wide
+  style="--tile: {color}; animation-delay: {delay}ms"
+  onclick={open}
+  use:longpress={() => menu.open(item)}
+  aria-label={item.title}
+>
+  <div class="art chamfer">
+    {#if item.poster && !failed}
+      <img src={item.poster} alt="" loading="lazy" decoding="async" class:loaded onload={() => (loaded = true)} onerror={() => (failed = true)} />
+    {/if}
+    {#if !item.poster || failed || !loaded}
+      <div class="gen" class:hide={loaded && !failed}>
+        <div class="beam"></div>
+        {#if !item.poster || failed}
+          <span class="gen-title label">{item.kind === 'episode' ? item.parentTitle ?? item.title : item.title}</span>
+        {/if}
+      </div>
+    {/if}
+    {#if item.onWatchlist}
+      <span class="ribbon" aria-label="On watchlist"></span>
+    {/if}
+    {#if item.watched && item.kind !== 'show'}
+      <span class="badge tick" aria-label="Watched">✓</span>
+    {:else if item.unwatched}
+      <span class="badge">{item.unwatched}</span>
+    {/if}
+    {#if progress > 0.01 && !item.watched}
+      <span class="progress"><span style="width: {progress * 100}%"></span></span>
+    {/if}
+  </div>
+  {#if showTitle}
+    <span class="cap label">{caption}</span>
+    {#if sub}<span class="sub">{sub}</span>{/if}
+  {/if}
+</button>
+
+<style>
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    animation: rise 0.5s var(--ease) both;
+    transition: transform 0.25s var(--ease);
+  }
+  .tile:active {
+    transform: scale(0.965);
+  }
+  :global(.tile.pressed-long) {
+    transform: scale(1.03) !important;
+  }
+  .art {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--tile);
+    border: var(--hairline) solid var(--line);
+    box-shadow: 0 var(--bevel) 0 rgba(0, 0, 0, 0.5), 0 10px 24px -14px rgba(0, 0, 0, 0.8);
+    transform: translateZ(0);
+  }
+  .wide .art {
+    aspect-ratio: 16 / 9;
+  }
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transform: scale(1.04);
+    transition: opacity 0.45s var(--ease), transform 0.8s var(--ease);
+  }
+  img.loaded {
+    opacity: 1;
+    transform: none;
+  }
+  .gen {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(120% 90% at 20% 0%, color-mix(in srgb, var(--tile) 70%, white 18%), var(--tile) 55%, color-mix(in srgb, var(--tile) 70%, black) 100%);
+    transition: opacity 0.4s;
+    display: flex;
+    align-items: flex-end;
+    padding: 12px;
+  }
+  .gen.hide {
+    opacity: 0;
+  }
+  .beam {
+    position: absolute;
+    inset: -20%;
+    background: linear-gradient(115deg, transparent 35%, rgba(255, 240, 210, 0.16) 48%, transparent 60%);
+    animation: sweep 7s var(--ease-in-out) infinite;
+  }
+  @keyframes sweep {
+    0%, 30% { transform: translateX(-40%); }
+    70%, 100% { transform: translateX(40%); }
+  }
+  .gen-title {
+    position: relative;
+    color: #fff;
+    font-weight: 700;
+    font-size: 15px;
+    line-height: 1.15;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .wide .gen-title {
+    font-size: 14px;
+  }
+  .ribbon {
+    position: absolute;
+    top: 0;
+    left: 10px;
+    width: 14px;
+    height: 20px;
+    background: var(--accent);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+  }
+  .badge {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 11px;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+  }
+  .badge.tick {
+    background: var(--accent);
+  }
+  .progress {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.25);
+    overflow: hidden;
+  }
+  .progress span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+  .cap {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 2px;
+  }
+  .sub {
+    margin-top: -4px;
+    font-size: 12.5px;
+    color: var(--dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 2px;
+  }
+</style>

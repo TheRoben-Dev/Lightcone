@@ -1,0 +1,267 @@
+@font-face {
+  font-family: 'Pixelify Sans';
+  src: url('/fonts/PixelifySans.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  src: url('/fonts/ChakraPetch-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root {
+  --bg: #070608;
+  --panel: #141013;
+  --panel-hi: #1f181d;
+  --line: #2e2228;
+  --accent: #e0313f;
+  --accent-text: #ea7a83;
+  --accent-rgb: 224, 49, 63;
+  --text: #f3ede4;
+  --dim: #a0938c;
+  --bright: #fff;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --hairline: 0px;
+  --bevel: 0px;
+  --case: none;
+  --tracking: 0;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --gutter: 16px;
+  --tabbar: 0px;
+  --rail: 0px;
+  color-scheme: dark;
+}
+html[data-light='1'] {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  transition: background-color 0.5s var(--ease);
+}
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+  touch-action: manipulation;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+::selection {
+  background: rgba(var(--accent-rgb), 0.4);
+}
+
+.label {
+  text-transform: var(--case);
+  letter-spacing: var(--tracking);
+}
+
+/* Panels follow the theme: hairlines, bevels and chamfered corners as on desktop. */
+.panel {
+  background: var(--panel);
+  border-radius: var(--radius);
+  border: var(--hairline) solid var(--line);
+  box-shadow: 0 var(--bevel) 0 0 rgba(0, 0, 0, 0.5);
+}
+html[data-chamfer='1'] .panel,
+html[data-chamfer='1'] .chamfer {
+  border-radius: 0;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius);
+  background: var(--panel-hi);
+  border: var(--hairline) solid var(--line);
+  box-shadow: 0 var(--bevel) 0 0 rgba(0, 0, 0, 0.55);
+  font-weight: 600;
+  font-size: 15px;
+  text-transform: var(--case);
+  letter-spacing: var(--tracking);
+  transition: transform 0.18s var(--ease), background-color 0.2s, box-shadow 0.2s;
+  white-space: nowrap;
+}
+.btn:active {
+  transform: scale(0.96);
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--bright);
+  border-color: transparent;
+  box-shadow: 0 var(--bevel) 0 0 rgba(0, 0, 0, 0.55), 0 8px 24px -8px rgba(var(--accent-rgb), calc(var(--glow) * 4));
+}
+html[data-light='1'] .btn.primary {
+  color: var(--bg);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.btn.round {
+  width: 44px;
+  padding: 0;
+  border-radius: 999px;
+}
+html[data-chamfer='1'] .btn {
+  border-radius: 0;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+.input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  outline: none;
+  font-size: 17px; /* 16px+ stops iOS zooming into the field */
+  transition: border-color 0.2s;
+}
+.input:focus {
+  border-color: var(--accent);
+}
+
+.dim {
+  color: var(--dim);
+}
+.scroll-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* Page transitions (View Transitions API where Safari has it). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.32s;
+  animation-timing-function: var(--ease);
+}
+::view-transition-old(root) {
+  animation-name: vt-out;
+}
+::view-transition-new(root) {
+  animation-name: vt-in;
+}
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--panel) 0%, var(--panel-hi) 50%, var(--panel) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Controller mode: the focus ring (lib/pad). */
+.pad-focus {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgba(var(--accent-rgb), 0.18), 0 10px 30px -8px rgba(var(--accent-rgb), 0.6);
+  transition: outline-offset 0.18s var(--ease), box-shadow 0.25s var(--ease);
+  animation: pad-focus 0.28s var(--ease);
+  position: relative;
+  z-index: 2;
+}
+@keyframes pad-focus {
+  from { outline-offset: 8px; outline-color: transparent; }
+}
+/* Room for the ring inside shelves, without moving anything. */
+html.pad-on .scroll-x {
+  padding-block: 10px;
+  margin-block: -10px;
+}
+.pad-round {
+  border-radius: 12px;
+}

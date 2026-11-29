@@ -1,0 +1,269 @@
+// Talks to Lightcone Server. The device holds only an HttpOnly pairing cookie; every media-server
+// URL and token stays on the server.
+import { tv } from './tv/shell.svelte';
+
+export type Kind = 'movie' | 'show' | 'episode' | 'album' | 'track' | 'artist' | 'collection';
+
+export interface Item {
+  id: string;
+  title: string;
+  kind: Kind;
+  subtitle?: string | null;
+  year?: number | null;
+  overview?: string | null;
+  genres: string[];
+  duration?: number | null;
+  durationText?: string | null;
+  poster?: string | null;
+  parentId?: string | null;
+  parentTitle?: string | null;
+  index?: number | null;
+  season?: number | null;
+  seasonTitle?: string | null;
+  source: string;
+  sourceName: string;
+  playable: boolean;
+  watched: boolean;
+  position?: number | null;
+  unwatched?: number | null;
+  onWatchlist: boolean;
+  contentRating?: string | null;
+  rating?: number | null;
+  notInLibrary: boolean;
+  collections: string[];
+  directors: string[];
+  added?: string | null;
+}
+
+export interface Row { id: string; title: string; wide: boolean; items: Item[] }
+export interface Season { key: number; number?: number | null; title: string; poster?: string | null; episodes: Item[] }
+export interface Person { name: string; role?: string | null; job: string; credit: string; photo?: string | null; key: string; sourceId: string }
+export interface Extra { title: string; kind: string; duration?: number | null; thumb?: string | null; key: string }
+export interface Marker { kind: string; start: number; end: number; final: boolean; label: string }
+export interface Trivia { text: string; section?: string | null; url?: string | null }
+
+export interface ItemPage {
+  item: Item;
+  show?: Item | null;
+  seasons?: Season[] | null;
+  children?: Item[] | null;
+  next?: Item | null;
+  nextEpisode?: Item | null;
+  people?: Person[] | null;
+  extras?: Extra[] | null;
+  similar: Item[];
+  series?: Item[] | null;
+  markers?: Marker[] | null;
+  trivia?: Record<string, unknown> | null;
+}
+
+export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
+export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
+
+export interface PlayResponse {
+  session: string;
+  mode: 'direct' | 'remux' | 'transcode' | 'server';
+  url: string;
+  offset: number;
+  duration: number;
+  audio?: number | null;
+  audioTracks: AudioTrack[];
+  subtitles: SubtitleTrack[];
+  markers: Marker[];
+  reason: string;
+}
+
+export type Role = 'owner' | 'admin' | 'member' | 'kids';
+export interface Account {
+  id: string;
+  username: string;
+  name: string;
+  role: Role;
+  color: number;
+  hasPin: boolean;
+  hasPassword: boolean;
+  maxRating?: number | null;
+  mayUpload: boolean;
+  created?: string | null;
+}
+export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean }
+
+/** Avatar colours by Account.color: amber, teal, rose, violet, lime, sky, orange, slate (as on the server and in the app). */
+export const avatarColors = ['#e8a33d', '#2fb7a4', '#e5546b', '#a46cf0', '#9bcf3a', '#4f9cff', '#f07a3c', '#8494a8'];
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+let onUnpaired: ((why: 'not-paired' | 'no-account') => void) | null = null;
+/** Called when the server says this device isn't paired any more, or no one is signed in on it. */
+export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
+  onUnpaired = fn;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: 'same-origin',
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (res.status === 401) {
+    const why = data?.error === 'no-account' ? 'no-account' : 'not-paired';
+    onUnpaired?.(why);
+    throw new ApiError(401, why === 'no-account' ? 'Pick who’s watching first.' : 'This device isn’t paired.');
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
+  }
+  return data as T;
+}
+
+export const get = <T>(path: string) => call<T>('GET', path);
+export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
+export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body);
+export const del = <T>(path: string) => call<T>('DELETE', path);
+export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, body);
+
+export const api = {
+  hello: () => get<Hello>('/api/hello'),
+  pair: (code: string, name: string) => post<{ device: string; profiles: Account[] }>('/api/pair', { code, name }),
+  setup: (b: { code: string; username: string; password: string; displayName: string; deviceName: string }) => post<{ account: Account }>('/api/setup', b),
+  login: (username: string, password: string, deviceName: string) => post<{ account: Account }>('/api/login', { username, password, deviceName }),
+  profiles: () => get<Account[]>('/api/profiles'),
+  selectProfile: (id: string, pin?: string, password?: string) => post<{ account: Account }>('/api/profiles/select', { id, pin, password }),
+  logout: (forget = false) => post(`/api/logout${forget ? '?forget=true' : ''}`),
+  me: () => get<Account>('/api/me'),
+  saveMe: (b: { displayName?: string; color?: number }) => put<Account>('/api/me', b),
+  setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),
+  setPin: (pin: string) => post('/api/me/pin', { pin }),
+  state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; music: boolean; libraryVersion: number }>('/api/state'),
+  home: () => get<Row[]>('/api/home'),
+  library: (kind: string, sort = 'Title', desc = false, filter = 'All') =>
+    get<{ items: Item[]; shelves: Row[]; sorts: string[]; filters: string[] }>(`/api/library/${kind}?sort=${sort}&desc=${desc}&filter=${filter}`),
+  item: (id: string) => get<ItemPage>(`/api/item?id=${encodeURIComponent(id)}`),
+  search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
+  watchlist: () => get<{ items: Item[]; offServer: Item[] }>('/api/watchlist'),
+  collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
+  setWatched: (id: string, on: boolean) => post<Item>('/api/watched', { id, on }),
+  setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
+  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
+    post<ProgressResult>('/api/progress', { id, position, duration, state }),
+  tickets: () => get<Ticket[]>('/api/tickets'),
+  rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
+  usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
+  lights: () => get<LightsState>('/api/lights'),
+  lightsDiscover: (provider: string) => post<{ provider: string; address: string; name: string; id?: string | null }[]>('/api/lights/discover', { provider }),
+  lightsPair: (b: { provider: string; address: string; name?: string; deviceId?: string | null; token?: string }) =>
+    post<{ status: 'linked' | 'pending'; key?: string; message?: string; targets?: LightTarget[] }>('/api/lights/pair', b),
+  lightsTargets: (key: string) => get<{ targets: LightTarget[]; chosen: string[] }>(`/api/lights/targets?key=${encodeURIComponent(key)}`),
+  setLightsTargets: (key: string, targets: string[]) => put('/api/lights/targets', { key, targets }),
+  unlinkLights: (key: string) => del(`/api/lights?key=${encodeURIComponent(key)}`),
+  testLights: (key: string) => post('/api/lights/test', { key }),
+  surprise: (maxMinutes?: number) => post<Item>('/api/surprise', { movies: true, shows: true, maxMinutes }),
+  play: (id: string, start: number, caps: DeviceCaps, audio?: number | null) => post<PlayResponse>('/api/play', { id, start, caps, audio }),
+  stop: (session: string) => del(`/api/play/${session}`),
+  settings: () => get<{ app: AppSettings; web: WebSettings }>('/api/settings'),
+  saveSettings: (app?: AppSettings, web?: WebSettings) => put<{ app: AppSettings; web: WebSettings }>('/api/settings', { app, web }),
+  devices: () => get<{ id: string; name: string; paired: string; lastSeen: string; current: boolean; kind: string; account?: string | null }[]>('/api/devices'),
+  pairCode: () => post<{ code: string; minutes: number }>('/api/pair/code'),
+  update: (check = false) => get<UpdateInfo>(`/api/update${check ? '?check=true' : ''}`),
+  applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
+};
+
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null }
+export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
+export interface UsherPick { item: Item; endsAt: string; minutesFree: number; lateShow: boolean; endBy: string }
+export interface LightTarget { id: string; name: string; kind: string }
+export interface LightsState {
+  any: boolean;
+  down: boolean;
+  error?: string | null;
+  providers: { id: string; name: string; summary: string; pairing: 'button' | 'token' | 'none' | 'shortcuts'; pairHint: string }[];
+  links: { key: string; provider: string; address: string; name: string; targets: string[]; providerName: string }[];
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest?: { tag: string; version: string; test: boolean; notes: string } | null;
+  available: boolean;
+  canSelfUpdate: boolean;
+  install: string;
+  checkedAt?: string | null;
+  error?: string | null;
+}
+
+// Settings mirror Lightcone's settings.json (camelCase over the wire).
+export type AppSettings = Record<string, any> & {
+  theme: string;
+  accents: Record<string, string>;
+  reduceMotion: boolean;
+  animatedBackground: boolean;
+  soundVolume: number;
+  seekBack: number;
+  seekForward: number;
+  subtitleLanguages: string[];
+  audioLanguages: string[];
+  subtitleScale: number;
+  upNextSeconds: number;
+  autoSkipIntro: boolean;
+  musicTab: boolean;
+  demoLibrary: boolean;
+  projectorIntro: boolean;
+  trivia: boolean;
+  hideSpoilers: boolean;
+  quality: string;
+  qualityAway: string;
+  language: string;
+};
+export type WebSettings = { channel: string; autoUpdate: boolean; updateHour: number };
+
+export interface DeviceCaps {
+  hls: boolean; hevc: boolean; av1: boolean; hdr: boolean; dolbyVision: boolean; ac3: boolean; eac3: boolean; flac: boolean;
+  /** Native players (TV shells): Matroska / WebM direct play, in-player track switching, DTS / TrueHD / Opus. */
+  mkv?: boolean; tracks?: boolean; dts?: boolean; trueHd?: boolean; opus?: boolean;
+}
+
+/** What this browser (or the TV shell's native player) can decode, so the server picks direct play, remux or conversion. */
+export function deviceCaps(): DeviceCaps {
+  return { ...browserCaps(), ...tv.caps() };
+}
+
+function browserCaps(): DeviceCaps {
+  const v = document.createElement('video');
+  const can = (t: string) => v.canPlayType(t) !== '' || (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported?.(t));
+  const hevc = !!(can('video/mp4; codecs="hvc1.1.6.L153.B0"') || can('video/mp4; codecs="hvc1"'));
+  const av1 = !!can('video/mp4; codecs="av01.0.08M.08"');
+  const hdr = typeof matchMedia !== 'undefined' && matchMedia('(dynamic-range: high)').matches;
+  // Native HLS on Apple devices (AirPlay and PiP need it); elsewhere hls.js over MSE is more reliable
+  // than newer Chromium's partial native HLS, which can't parse fMP4 segments.
+  const apple = /Apple/.test(navigator.vendor);
+  const mse = typeof MediaSource !== 'undefined' || 'ManagedMediaSource' in window;
+  return {
+    hls: v.canPlayType('application/vnd.apple.mpegurl') !== '' && (apple || !mse),
+    hevc,
+    av1,
+    hdr,
+    dolbyVision: !!can('video/mp4; codecs="dvh1.05.06"'),
+    ac3: !!can('audio/mp4; codecs="ac-3"'),
+    eac3: !!can('audio/mp4; codecs="ec-3"'),
+    flac: !!can('audio/mp4; codecs="flac"'),
+  };
+}
+
+export function fmtTime(s: number): string {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
+}

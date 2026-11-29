@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# End-to-end test of a real install, run by CI on a fresh Ubuntu runner (systemd + Docker):
+# install.sh with a locally built image → setup → upload a short movie → it is filed and shows
+# up in Jellyfin → the host helper answers → the native app's Lightcone Server link signs in
+# through the /jellyfin proxy and sees it. Usage: sudo server/tests/integration.sh <image> <tag>
+set -euo pipefail
+IMAGE="${1:-lightcone-server}"; TAG="${2:-ci}"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+URL="http://127.0.0.1:8650"
+JAR="$(mktemp)"; WORK="$(mktemp -d)"
+step() { printf '\n\033[1;35m== %s\033[0m\n' "$*"; }
+fail() { printf '\033[1;31mFAIL:\033[0m %s\n' "$*" >&2; docker logs --tail 80 lightcone-server >&2 || true; exit 1; }
+api() { local m="$1" p="$2"; shift 2; curl -fsS -b "$JAR" -c "$JAR" -X "$m" "$URL$p" -H 'content-type: application/json' "$@"; }
+
+step "install.sh"
+bash "$ROOT/server/install.sh" --local "$ROOT/server/deploy" --image "$IMAGE" --tag "$TAG" --hwaccel none
+systemctl is-active --quiet lightcone-host || fail "host helper isn't running"
+lightcone-server status
+
+step "Setup"
+code="$(lightcone-server setup-code | sed -n 's/.*[Ss]etup code: *\([^ ]*\).*/\1/p' | head -1)"
+[ -n "$code" ] || fail "no setup code"
+# Setup answers 503 until Jellyfin has finished its first start (a minute or so on a fresh box).
+ok=""
+for _ in $(seq 1 90); do
+  st="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -X POST "$URL/api/setup" -H 'content-type: application/json' \
+    -d "{\"code\":\"$code\",\"username\":\"ci\",\"password\":\"ci-password-1\",\"displayName\":\"CI\",\"deviceName\":\"CI\"}")"
+  [ "$st" = 200 ] && { ok=1; break; }
+  [ "$st" = 503 ] || fail "setup answered $st"
+  sleep 2
+done
+[ -n "$ok" ] || fail "setup never got past 503"
+for _ in $(seq 1 90); do api GET /api/hello | grep -q '"jellyfin":"ready"' && break; sleep 2; done
+api GET /api/hello | grep -q '"jellyfin":"ready"' || fail "Jellyfin never became ready"
+api GET /api/me >/dev/null
+
+step "Host helper through the companion"
+api GET /api/admin/mounts | tee /dev/stderr | grep -q '"mounts"' || fail "mounts.list"
+api GET /api/admin/samba | grep -q '"installed"' || fail "samba.status"
+
+step "Upload a movie"
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc=duration=4:size=640x360:rate=24 \
+  -f lavfi -i sine=duration=4 -c:v libx264 -preset ultrafast -c:a aac -shortest "/out/Big Buck Bunny 2008 1080p.mkv"
+f="$WORK/Big Buck Bunny 2008 1080p.mkv"; size="$(stat -c %s "$f")"
+id="$(api POST /api/media/uploads -d "{\"name\":\"$(basename "$f")\",\"size\":$size}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+half=$((size / 2))
+head -c "$half" "$f" | api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @- >/dev/null
+api GET "/api/media/uploads/$id" | grep -q "\"offset\":$half" || fail "resume offset"
+tail -c +$((half + 1)) "$f" | api PATCH "/api/media/uploads/$id?offset=$half" -H 'content-type: application/offset+octet-stream' --data-binary @- | grep -q '"done":true' || fail "upload didn't finish"
+
+step "Sorter files it"
+for _ in $(seq 1 45); do
+  s="$(api GET /api/media/inbox)"
+  echo "$s" | grep -q '"status":"filed"' && break
+  if echo "$s" | grep -q '"status":"review"'; then
+    eid="$(echo "$s" | python3 -c 'import json,sys; print(json.load(sys.stdin)["entries"][0]["id"])')"
+    api POST "/api/media/inbox/$eid/file" -d '{"kind":"movie","title":"Big Buck Bunny","year":2008}' >/dev/null || true
+  fi
+  sleep 2
+done
+echo "$s"
+find /srv/lightcone/media/Movies -name '*.mkv' | grep -q . || fail "nothing filed under Movies"
+
+step "Jellyfin sees it (through the /jellyfin proxy, as the app would)"
+login="$(curl -fsS -X POST "$URL/api/native/login" -H 'content-type: application/json' -d '{"username":"ci","password":"ci-password-1","deviceName":"CI probe"}')"
+tok="$(echo "$login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["jellyfin"]["token"])')"
+uid="$(echo "$login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["jellyfin"]["userId"])')"
+auth="MediaBrowser Client=\"CI\", Device=\"CI\", DeviceId=\"ci\", Version=\"1\", Token=\"$tok\""
+for _ in $(seq 1 60); do
+  n="$(curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&IncludeItemTypes=Movie" -H "X-Emby-Authorization: $auth" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')"
+  [ "$n" -gt 0 ] && break; sleep 3
+done
+[ "$n" -gt 0 ] || fail "Jellyfin never listed the movie"
+code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
+[ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
+
+step "A local folder outside /srv, /mnt and /media, unreadable at first"
+LOCAL=/data/lc-local/Movies
+install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"
+cp "$f" "$LOCAL/Sintel (2010)/Sintel (2010).mkv"; chmod 600 "$LOCAL/Sintel (2010)/Sintel (2010).mkv"
+r="$(api POST /api/admin/folders -d "{\"path\":\"$LOCAL\"}")"; echo "$r"
+echo "$r" | grep -q '"restarting":true' || fail "folder outside the stack wasn't mounted"
+echo "$r" | grep -q '"readable":true' || fail "folder wasn't made readable"
+grep -q compose.folders.yml /opt/lightcone-server/.env || fail "COMPOSE_FILE doesn't include the folders file"
+# The stack recreates both containers (Jellyfin can take a while to stop); wait until the new ones see it.
+for _ in $(seq 1 90); do
+  docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" 2>/dev/null | grep -q mkv \
+    && api GET "/api/admin/fs?path=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$LOCAL")" >/dev/null 2>&1 && break
+  sleep 2
+done
+docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" | grep -q mkv || fail "Jellyfin can't read the new folder"
+for _ in $(seq 1 60); do api GET /api/hello 2>/dev/null | grep -q '"jellyfin":"ready"' && break; sleep 2; done
+api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" | tee /dev/stderr | grep -q '"warning":null' || fail "adding the folder warned"
+api GET /api/admin/libraries | grep -q "\"path\":\"$LOCAL\",\"exists\":true,\"readable\":true" || fail "library path not readable"
+lightcone-server status >/dev/null
+
+step "Native app link (dotnet test)"
+# As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
+as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)
+"${as_user[@]}" env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" \
+  LIGHTCONE_SERVER_TEST_URL=127.0.0.1:8650 LIGHTCONE_SERVER_TEST_USER=ci LIGHTCONE_SERVER_TEST_PASSWORD=ci-password-1 LIGHTCONE_SERVER_TEST_MIN_ITEMS=1 \
+  dotnet test "$ROOT/tests/Lightcone.Core.Tests" --filter 'FullyQualifiedName~LightconeServerTests' --logger 'console;verbosity=normal'
+
+step "Backup"
+lightcone-server backup "$WORK/backup.tar.gz"
+tar -tzf "$WORK/backup.tar.gz" > "$WORK/backup.list"  # grep -q in a pipe would cut tar off under pipefail
+grep -q accounts.json "$WORK/backup.list" || fail "backup has no accounts"
+printf '\n\033[1;32mAll good.\033[0m\n'

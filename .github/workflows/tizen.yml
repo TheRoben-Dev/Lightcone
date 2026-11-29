@@ -1,0 +1,98 @@
+name: Lightcone TV (Samsung Tizen)
+
+# The Samsung TV app (tizen/) builds on its own and never touches the desktop app or the server.
+# - Every push checks the shell still parses as ES5 (2017+ TVs) and builds the .wgt.
+# - When tizen/VERSION names a version with no release yet, that push publishes tizen-v<version>
+#   ("-test.N" = pre-release). Releases are created with --latest=false so GitHub's "latest release"
+#   (which the desktop updater reads) never points at a TV build, and the assets are named
+#   lightcone-tizen-*.wgt, which no other updater looks for.
+# - The rolling "tizen-install" release always holds the newest lightcone-tizen.wgt, so the link in
+#   the install guide never changes. Bump tizen/VERSION to ship.
+# - Optional repository variable TIZEN_SERVER bakes a default server address into the build.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tizen/**'
+      - '.github/workflows/tizen.yml'
+      - '!**.md'
+  pull_request:
+    paths:
+      - 'tizen/**'
+      - '.github/workflows/tizen.yml'
+      - '!**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(tr -d '[:space:]' < tizen/VERSION)"
+          release=false
+          gh release view "tizen-v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || release=true
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_EVENT_NAME" = pull_request ] && release=false   # PR runs only check
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Version $v, release: $release"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the shell runs on old TVs (ES5)
+        run: |
+          npx --yes acorn@8.14.0 --ecma5 --silent tizen/app/shell.js
+          npx --yes acorn@8.14.0 --ecma5 --silent tizen/app/version.js
+      - name: Check config.xml
+        run: python3 -c "import xml.dom.minidom,sys; xml.dom.minidom.parse('tizen/app/config.xml'); print('config.xml OK')"
+      - name: Build
+        env:
+          LC_SERVER: ${{ vars.TIZEN_SERVER }}
+          LC_REPO: ${{ github.repository }}
+        run: |
+          tizen/build.sh
+          unzip -l tizen/dist/lightcone-tizen.wgt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lightcone-tizen
+          path: tizen/dist/
+
+  release:
+    if: needs.build.outputs.release == 'true'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lightcone-tizen
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          pre=""
+          [[ "$VERSION" == *-test* ]] && pre="--prerelease"
+          notes="tizen/notes/$VERSION.md"
+          [ -f "$notes" ] || { echo "Lightcone TV for Samsung $VERSION" > /tmp/notes.md; notes=/tmp/notes.md; }
+          gh release create "tizen-v$VERSION" "dist/lightcone-tizen-$VERSION.wgt" "dist/lightcone-tizen-$VERSION.wgt.sha256" \
+            --title "Lightcone TV for Samsung $VERSION" --notes-file "$notes" $pre --latest=false --target "$GITHUB_SHA"
+          # The fixed download link: .../releases/download/tizen-install/lightcone-tizen.wgt
+          if ! gh release view tizen-install >/dev/null 2>&1; then
+            printf 'Always the newest Lightcone TV app for Samsung TVs:\n\n    https://github.com/%s/releases/download/tizen-install/lightcone-tizen.wgt\n\nInstall guide: tizen/README.md on the Tizen branch.\n' "$GITHUB_REPOSITORY" > /tmp/install.md
+            gh release create tizen-install --title "Lightcone TV for Samsung (newest)" --notes-file /tmp/install.md --prerelease --latest=false --target "$GITHUB_SHA"
+          fi
+          gh release upload tizen-install dist/lightcone-tizen.wgt --clobber

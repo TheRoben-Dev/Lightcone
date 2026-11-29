@@ -1,0 +1,144 @@
+using System.Text.RegularExpressions;
+using Lightcone.Host;
+
+namespace Lightcone.Web;
+
+/// <summary>
+/// /jellyfin/* → the internal Jellyfin, for the native Lightcone app: it gets a Jellyfin token for
+/// its account when it pairs and then uses its normal Jellyfin code through this single port.
+/// Only tokens handed out at pairing are let through (plus the few anonymous calls a Jellyfin
+/// client makes before signing in), so Jellyfin never has to face the network itself.
+/// </summary>
+public sealed partial class JellyfinProxy
+{
+    private static readonly HashSet<string> Anonymous = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/System/Info/Public", "/System/Ping", "/Branding/Configuration", "/QuickConnect/Enabled",
+    };
+
+    // Never through the proxy, whatever the token: setup and server-wide admin are the companion's job.
+    private static readonly string[] Blocked = ["/Startup", "/Auth/Keys", "/Plugins", "/Packages", "/Repositories", "/Users/New", "/Users/AuthenticateByName", "/QuickConnect/Authorize", "/System/Restart", "/System/Shutdown"];
+
+    private static readonly HashSet<string> SkipRequestHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Host", "Cookie", "Connection", "Transfer-Encoding", "Keep-Alive", "Upgrade", "Proxy-Connection", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host",
+    };
+
+    private static readonly HashSet<string> SkipResponseHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Transfer-Encoding", "Connection", "Keep-Alive", "Server",
+    };
+
+    private readonly JellyfinAdmin _jellyfin;
+    private readonly Pairing _pairing;
+    private readonly AccountStore _accounts;
+    private readonly HttpClient _http;
+
+    public JellyfinProxy(JellyfinAdmin jellyfin, Pairing pairing, AccountStore accounts, HttpClient http)
+    {
+        _jellyfin = jellyfin;
+        _pairing = pairing;
+        _accounts = accounts;
+        _http = http;
+    }
+
+    [GeneratedRegex("Token=\"([^\"]+)\"", RegexOptions.IgnoreCase)]
+    private static partial Regex TokenInHeader();
+
+    public static string? TokenOf(HttpRequest req)
+    {
+        foreach (var h in new[] { "X-Emby-Token", "X-MediaBrowser-Token" })
+        {
+            if (req.Headers[h].ToString() is { Length: > 0 } t)
+            {
+                return t;
+            }
+        }
+        foreach (var h in new[] { "Authorization", "X-Emby-Authorization" })
+        {
+            if (TokenInHeader().Match(req.Headers[h].ToString()) is { Success: true } m)
+            {
+                return m.Groups[1].Value;
+            }
+        }
+        foreach (var q in new[] { "api_key", "ApiKey", "apikey" })
+        {
+            if (req.Query[q].ToString() is { Length: > 0 } t)
+            {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    public async Task HandleAsync(HttpContext ctx)
+    {
+        var path = (ctx.Request.Path.Value ?? "")["/jellyfin".Length..];
+        if (path.Length == 0)
+        {
+            path = "/";
+        }
+        if (!_jellyfin.Ready)
+        {
+            ctx.Response.StatusCode = 503;
+            await ctx.Response.WriteAsync("Lightcone Server is still starting Jellyfin.");
+            return;
+        }
+        if (Blocked.Any(b => path.StartsWith(b, StringComparison.OrdinalIgnoreCase)) || path.Contains("..", StringComparison.Ordinal))
+        {
+            ctx.Response.StatusCode = 403;
+            return;
+        }
+        if (!Anonymous.Contains(path))
+        {
+            var device = _pairing.ByJellyfinToken(TokenOf(ctx.Request));
+            if (device == null || _accounts.Get(device.AccountId) == null)
+            {
+                ctx.Response.StatusCode = 401;
+                return;
+            }
+        }
+        using var req = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), _jellyfin.Url + path + ctx.Request.QueryString.Value);
+        var hasBody = ctx.Request.ContentLength > 0 || ctx.Request.Headers.TransferEncoding.Count > 0;
+        if (hasBody)
+        {
+            req.Content = new StreamContent(ctx.Request.Body);
+        }
+        foreach (var (k, v) in ctx.Request.Headers)
+        {
+            if (SkipRequestHeaders.Contains(k))
+            {
+                continue;
+            }
+            if (!req.Headers.TryAddWithoutValidation(k, (IEnumerable<string>)v) && req.Content != null)
+            {
+                req.Content.Headers.TryAddWithoutValidation(k, (IEnumerable<string>)v);
+            }
+        }
+        try
+        {
+            using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted);
+            ctx.Response.StatusCode = (int)res.StatusCode;
+            foreach (var (k, v) in res.Headers.Concat(res.Content.Headers))
+            {
+                if (!SkipResponseHeaders.Contains(k))
+                {
+                    ctx.Response.Headers[k] = v.ToArray();
+                }
+            }
+            await using var body = await res.Content.ReadAsStreamAsync(ctx.RequestAborted);
+            await body.CopyToAsync(ctx.Response.Body, 81920, ctx.RequestAborted);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (HttpRequestException e)
+        {
+            AppLog.Warn($"server: jellyfin proxy {path}: {e.Message}");
+            if (!ctx.Response.HasStarted)
+            {
+                ctx.Response.StatusCode = 502;
+            }
+        }
+    }
+}

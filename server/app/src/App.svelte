@@ -1,0 +1,200 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { api, whenUnpaired, type Account, type Hello } from './lib/api';
+  import { app } from './lib/store.svelte';
+  import { edgeSwipe } from './lib/gestures';
+  import Background from './components/Background.svelte';
+  import Nav from './components/Nav.svelte';
+  import ItemMenu from './components/ItemMenu.svelte';
+  import Toast from './components/Toast.svelte';
+  import Welcome from './pages/Welcome.svelte';
+  import Profiles from './pages/Profiles.svelte';
+  import AddMedia from './pages/AddMedia.svelte';
+  import Home from './pages/Home.svelte';
+  import Library from './pages/Library.svelte';
+  import Item from './pages/Item.svelte';
+  import Search from './pages/Search.svelte';
+  import Watchlist from './pages/Watchlist.svelte';
+  import Settings from './pages/Settings.svelte';
+  import Tickets from './pages/Tickets.svelte';
+  import ReviewCard from './components/ReviewCard.svelte';
+  import TvKeyboard from './components/TvKeyboard.svelte';
+  import ShellUpdate from './components/ShellUpdate.svelte';
+  import { tv, focus } from './lib/tv';
+  // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
+  const loadPlayer = () => import('./pages/Player.svelte');
+
+  let hello = $state<Hello | null>(null);
+  /** Profiles handed back by pairing a shared device, before anyone is picked. */
+  let pairedProfiles = $state<Account[] | null>(null);
+  let failed = $state('');
+  let main = $state<HTMLElement | null>(null);
+
+  const r = $derived(app.route);
+  const playing = $derived(r.name === 'play');
+  // Pages that are a level down from a tab get the edge swipe back.
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+
+  $effect(() => {
+    app.playing = playing;
+  });
+
+  // TV: put the focus ring on each new page (and on the first screen once the server answers).
+  $effect(() => {
+    void app.route;
+    void hello;
+    void app.switching;
+    void failed;
+    if (tv.on) focus.pageChanged();
+  });
+
+  async function boot() {
+    failed = '';
+    try {
+      hello = await api.hello();
+      app.version = hello.version;
+      app.account = hello.account ?? null;
+      app.switching = false;
+      if (hello.paired && hello.account) await app.loadSettings();
+    } catch (e) {
+      failed = (e as Error).message || 'Can’t reach the Lightcone server.';
+    }
+  }
+
+  onMount(() => {
+    whenUnpaired((why) => {
+      if (!hello) return;
+      hello = why === 'no-account' ? { ...hello, account: null } : { ...hello, paired: false, account: null };
+      app.account = null;
+    });
+    boot();
+    const off = edgeSwipe(() => main, () => app.back(), () => canSwipe);
+    return off;
+  });
+</script>
+
+{#if hello?.account && app.settings}
+  {#key app.theme.id}
+    <Background theme={app.theme} animate={app.settings.animatedBackground && !app.settings.reduceMotion} paused={playing} />
+  {/key}
+{:else}
+  <Background theme={app.theme} animate={true} />
+{/if}
+
+{#if failed}
+  <div class="boot">
+    <div class="word label">{app.theme.wordmark}</div>
+    <p>{failed}</p>
+    <button class="btn" onclick={boot}>Try again</button>
+  </div>
+{:else if !hello}
+  <div class="boot"><div class="word label pulse">{app.theme.wordmark}</div></div>
+{:else if hello.setup || (!hello.paired && !pairedProfiles)}
+  <Welcome {hello} ondone={boot} onprofiles={(p) => (pairedProfiles = p)} />
+{:else if !hello.account || pairedProfiles}
+  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); pairedProfiles = null; boot(); }} />
+{:else if app.switching}
+  <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} />
+{:else if app.settings}
+  {#if playing}
+    {#key r.params.id}
+      {#await loadPlayer() then { default: Player }}
+        <Player id={r.params.id} startAt={r.query.has('start') ? Number(r.query.get('start')) : null} />
+      {/await}
+    {/key}
+  {:else}
+    <div class="shell size-{app.size}">
+      <Nav />
+      <main bind:this={main}>
+        {#if r.name === 'home'}
+          <Home />
+        {:else if r.name === 'movies'}
+          {#key 'movie'}<Library kind="movie" />{/key}
+        {:else if r.name === 'shows'}
+          {#key 'show'}<Library kind="show" />{/key}
+        {:else if r.name === 'music'}
+          {#key 'album'}<Library kind="album" />{/key}
+        {:else if r.name === 'item'}
+          {#key r.params.id}<Item id={r.params.id} />{/key}
+        {:else if r.name === 'search'}
+          <Search />
+        {:else if r.name === 'watchlist'}
+          <Watchlist />
+        {:else if r.name === 'tickets'}
+          <Tickets />
+        {:else if r.name === 'add' && app.account?.mayUpload}
+          <AddMedia />
+        {:else if r.name === 'settings'}
+          <Settings pane={r.params.pane} />
+        {:else}
+          <div class="boot">
+            <p>Nothing here.</p>
+            <button class="btn" onclick={() => app.navigate('/', true)}>Go home</button>
+          </div>
+        {/if}
+      </main>
+    </div>
+  {/if}
+  <ItemMenu />
+  {#if app.review && !playing}<ReviewCard />{/if}
+{/if}
+<Toast />
+{#if tv.on}<TvKeyboard />{/if}
+{#if tv.on && !playing}<ShellUpdate />{/if}
+
+<style>
+  .shell {
+    position: relative;
+    z-index: 1;
+    min-height: 100dvh;
+  }
+  main {
+    min-height: 100dvh;
+    view-transition-name: page;
+    background: transparent;
+  }
+  .size-compact {
+    --tabbar: 58px;
+  }
+  .size-compact main {
+    padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 16px);
+  }
+  .size-medium {
+    --rail: calc(76px + var(--safe-left));
+    --gutter: 20px;
+  }
+  .size-regular {
+    --rail: calc(232px + var(--safe-left));
+    --gutter: 32px;
+  }
+  .size-medium main,
+  .size-regular main {
+    margin-left: var(--rail);
+    padding-bottom: calc(var(--safe-bottom) + 24px);
+  }
+  .boot {
+    position: relative;
+    z-index: 1;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 24px;
+    text-align: center;
+  }
+  .word {
+    font-weight: 800;
+    letter-spacing: 0.32em;
+    font-size: 15px;
+    color: var(--dim);
+  }
+  .pulse {
+    animation: pulse 1.6s var(--ease-in-out) infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.4; transform: scale(0.96); }
+    50% { opacity: 1; transform: scale(1); }
+  }
+</style>

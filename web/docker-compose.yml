@@ -1,0 +1,22 @@
+# Lightcone Web with Docker Compose (or paste into a Portainer stack).
+#   docker compose up -d
+#   docker compose exec lightcone-web /app/lightcone-web pair     # pairing code for a new device
+# Update: docker compose pull && docker compose up -d   (Portainer: "Pull and redeploy")
+services:
+  lightcone-web:
+    image: ghcr.io/theroben-dev/lightcone-web:latest   # :test for test builds
+    # build: { context: .., dockerfile: web/Dockerfile }   # or build it yourself from this repo
+    container_name: lightcone-web
+    restart: unless-stopped
+    ports:
+      - "8650:8650"
+    volumes:
+      - lightcone-data:/data
+    environment:
+      - TZ=UTC   # set your time zone (e.g. Europe/Berlin) so auto-updates run at night
+    # Hardware video conversion on Intel (Quick Sync) / AMD: uncomment.
+    # devices:
+    #   - /dev/dri:/dev/dri
+
+volumes:
+  lightcone-data:
