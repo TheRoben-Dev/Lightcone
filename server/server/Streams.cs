@@ -9,8 +9,14 @@ using Lightcone.Playback;
 
 namespace Lightcone.Web;
 
-/// <summary>What the device says it can decode (from canPlayType / MediaSource checks in the app).</summary>
-public sealed record DeviceCaps(bool Hls = true, bool Hevc = false, bool Av1 = false, bool Hdr = false, bool DolbyVision = false, bool Ac3 = false, bool Eac3 = false, bool Flac = true);
+/// <summary>
+/// What the device says it can decode (from canPlayType / MediaSource checks in the app, or a TV shell's
+/// native player). Mkv: plays Matroska / WebM files as they are. Tracks: switches audio and subtitle
+/// tracks inside a direct-played file itself, so a file with several audio tracks still direct plays.
+/// Dts / TrueHd / Opus: decodes or passes those through (to a soundbar or receiver).
+/// </summary>
+public sealed record DeviceCaps(bool Hls = true, bool Hevc = false, bool Av1 = false, bool Hdr = false, bool DolbyVision = false, bool Ac3 = false, bool Eac3 = false, bool Flac = true,
+    bool Mkv = false, bool Tracks = false, bool Dts = false, bool TrueHd = false, bool Opus = false);
 
 public sealed record AudioTrack(int Index, string Codec, int Channels, string? Language, string? Title, bool Default);
 
@@ -79,6 +85,8 @@ public sealed class Streams : IDisposable
         public Process? Ffmpeg { get; set; }
         public DateTime LastUsed { get; set; } = DateTime.UtcNow;
         public IReadOnlyList<SubtitleTrack> Subtitles { get; init; } = [];
+        /// <summary>Content type for direct play (the original container).</summary>
+        public string ContentType { get; init; } = "video/mp4";
     }
 
     /// <summary>True while someone streamed in the last few minutes (updates wait).</summary>
@@ -216,8 +224,29 @@ public sealed class Streams : IDisposable
         "flac" => c.Flac,
         "ac3" => c.Ac3,
         "eac3" => c.Eac3,
+        "dts" => c.Dts,
+        "truehd" => c.TrueHd,
+        "opus" or "vorbis" => c.Opus,
         _ => false,
     };
+
+    /// <summary>
+    /// The content type to direct play this file with, or null when it needs a remux: MP4 / MOV for
+    /// everyone, Matroska / WebM for players that say so, and the audio track must be playable (and the
+    /// only or default one, unless the player switches tracks itself).
+    /// </summary>
+    public static string? DirectOk(ProbeInfo p, AudioTrack? audio, DeviceCaps c)
+    {
+        var type = p.Container.Contains("mp4", StringComparison.Ordinal) || p.Container.Contains("mov", StringComparison.Ordinal) ? "video/mp4"
+            : c.Mkv && p.Container.Contains("webm", StringComparison.Ordinal) && !p.Container.Contains("matroska", StringComparison.Ordinal) ? "video/webm"
+            : c.Mkv && (p.Container.Contains("matroska", StringComparison.Ordinal) || p.Container.Contains("webm", StringComparison.Ordinal)) ? "video/x-matroska"
+            : null;
+        if (type == null)
+        {
+            return null;
+        }
+        return audio == null || (AudioOk(audio, c) && (c.Tracks || p.Audio.Count == 1 || audio.Default)) ? type : null;
+    }
 
     /// <summary>The audio track to play: the asked one, else the first in a preferred language, else the default.</summary>
     internal static AudioTrack? PickAudio(ProbeInfo p, int? asked, IReadOnlyList<string> languages)
@@ -285,10 +314,9 @@ public sealed class Streams : IDisposable
                 $"/stream/{id}/p?u={B64(q)}", 0, duration, audio?.Index, probe.Audio, [], markers, $"Converted by {source.Name} to {quality.Label}.");
         }
 
-        var mp4 = probe.Container.Contains("mp4", StringComparison.Ordinal) || probe.Container.Contains("mov", StringComparison.Ordinal);
-        if (lavfi == null && videoOk && mp4 && (audio == null || (AudioOk(audio, caps) && (probe.Audio.Count == 1 || audio.Default))))
+        if (lavfi == null && videoOk && DirectOk(probe, audio, caps) is { } contentType)
         {
-            var s = new Session { Id = id, Device = device, ItemId = item.Id, Mode = "direct", Dir = dir, Input = url, Subtitles = probe.Subtitles };
+            var s = new Session { Id = id, Device = device, ItemId = item.Id, Mode = "direct", Dir = dir, Input = url, Subtitles = probe.Subtitles, ContentType = contentType };
             return Register(s, $"/stream/{id}/direct", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, "Direct play: the file as it is.");
         }
 
@@ -508,7 +536,7 @@ public sealed class Streams : IDisposable
         }
         using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted);
         ctx.Response.StatusCode = (int)res.StatusCode;
-        ctx.Response.ContentType = "video/mp4";
+        ctx.Response.ContentType = s.ContentType;
         ctx.Response.Headers.AcceptRanges = "bytes";
         if (res.Content.Headers.ContentLength is { } len)
         {

@@ -18,6 +18,13 @@
   --accent: #e0313f;
   --accent-text: #ea7a83;
   --accent-rgb: 224, 49, 63;
+  --bg-rgb: 7, 6, 8;
+  --panel-rgb: 20, 16, 19;
+  --panel-hi-rgb: 31, 24, 29;
+  --line-rgb: 46, 34, 40;
+  --text-rgb: 243, 237, 228;
+  --dim-rgb: 160, 147, 140;
+  --bad-rgb: 255, 91, 91;
   --text: #f3ede4;
   --dim: #a0938c;
   --bright: #fff;
@@ -274,3 +281,61 @@ html.reduce-motion *::after {
 .sp .seg button { flex: 1; min-height: 36px; border-radius: calc(var(--radius) - 2px); font-weight: 600; font-size: 14px; transition: background-color 0.2s; }
 .sp .seg button.on { background: var(--accent); color: var(--bright); }
 @media (max-width: 520px) { .sp .row2 { grid-template-columns: 1fr; } }
+
+/* ---------------- TV mode (remote focus) ---------------- */
+.pad-focus {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgba(var(--accent-rgb), 0.18), 0 10px 30px -8px rgba(var(--accent-rgb), 0.6);
+  transition: outline-offset 0.18s var(--ease), box-shadow 0.25s var(--ease), transform 0.25s var(--ease);
+  animation: pad-focus 0.28s var(--ease);
+  position: relative;
+  z-index: 2;
+}
+@keyframes pad-focus {
+  from { outline-offset: 8px; outline-color: transparent; }
+}
+.pad-round {
+  border-radius: 12px;
+}
+/* Room for the ring inside shelves, without moving anything. */
+html.pad-on .scroll-x {
+  padding-block: 12px;
+  margin-block: -12px;
+}
+/* Tiles lift toward the viewer when focused, like a poster pulled out of the rack. */
+html.tv .tile.pad-focus {
+  outline: none !important;
+  box-shadow: none;
+  transform: scale(1.06);
+}
+html.tv .tile.pad-focus .art {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgba(var(--accent-rgb), 0.18), 0 18px 40px -10px rgba(var(--accent-rgb), 0.65);
+}
+html.tv.reduce-motion .pad-focus,
+html.tv.reduce-motion .tile.pad-focus {
+  animation: none;
+  transform: none;
+}
+/* TVs crop the picture's edges (overscan): keep everything inside the title-safe area. */
+html.tv {
+  --safe-top: 2.5vh;
+  --safe-bottom: 2.5vh;
+  --safe-left: 2.5vw;
+  --safe-right: 2.5vw;
+  cursor: none;
+}
+html.tv ::-webkit-scrollbar {
+  display: none;
+}
+/* Native video draws under the page while it plays: let it show through. */
+html.lc-native-video,
+html.lc-native-video body {
+  background: transparent !important;
+}
+html.lc-native-video canvas.bg,
+html.lc-native-video .decor {
+  visibility: hidden;
+}
