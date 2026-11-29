@@ -19,6 +19,7 @@
   import Tickets from './pages/Tickets.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
+  import ShellUpdate from './components/ShellUpdate.svelte';
   import { tv, focus } from './lib/tv';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
@@ -43,6 +44,7 @@
     void app.route;
     void hello;
     void app.switching;
+    void failed;
     if (tv.on) focus.pageChanged();
   });
 
@@ -138,6 +140,7 @@
 {/if}
 <Toast />
 {#if tv.on}<TvKeyboard />{/if}
+{#if tv.on && !playing}<ShellUpdate />{/if}
 
 <style>
   .shell {
