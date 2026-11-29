@@ -5,6 +5,7 @@ name: Lightcone for Android TV
 # - Every push builds the APK and runs the unit tests; the APK is kept as a workflow artifact.
 # - When androidtv/VERSION names a version with no release yet, that push publishes
 #   androidtv-v<version> ("-test.N" = test pre-release) with lightcone-androidtv.apk and its .sha256.
+#   The rolling androidtv-install release always holds the newest APK (the guide's fixed link).
 #   Releases are never marked "latest", so the desktop updater (releases/latest) never sees them, and
 #   its test channel skips them too (the tag doesn't parse as a desktop version).
 # - Release APKs are signed with the key in the ANDROIDTV_KEYSTORE (base64 .jks) and
@@ -83,4 +84,11 @@ jobs:
           case "$v" in *-test.*) pre="--prerelease";; esac
           gh release create "androidtv-v$v" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Lightcone for Android TV $v" --notes-file "$notes" $pre --latest=false \
+            androidtv/lightcone-androidtv.apk androidtv/lightcone-androidtv.apk.sha256
+          # The rolling "androidtv-install" release always holds the newest APK, so the sideload link
+          # in the guide never changes (the app's updater ignores this tag).
+          gh release view androidtv-install --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create androidtv-install --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Lightcone for Android TV (install link)" --notes "Always the newest Lightcone for Android TV. Install guide: androidtv/README.md"
+          gh release upload androidtv-install --repo "$GITHUB_REPOSITORY" --clobber \
             androidtv/lightcone-androidtv.apk androidtv/lightcone-androidtv.apk.sha256
