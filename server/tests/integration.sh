@@ -83,5 +83,6 @@ as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)
 
 step "Backup"
 lightcone-server backup "$WORK/backup.tar.gz"
-tar -tzf "$WORK/backup.tar.gz" | grep -q accounts.json || fail "backup has no accounts"
+tar -tzf "$WORK/backup.tar.gz" > "$WORK/backup.list"  # grep -q in a pipe would cut tar off under pipefail
+grep -q accounts.json "$WORK/backup.list" || fail "backup has no accounts"
 printf '\n\033[1;32mAll good.\033[0m\n'
