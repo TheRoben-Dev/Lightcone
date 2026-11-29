@@ -81,10 +81,15 @@ cp "$f" "$LOCAL/Sintel (2010)/Sintel (2010).mkv"; chmod 600 "$LOCAL/Sintel (2010
 r="$(api POST /api/admin/folders -d "{\"path\":\"$LOCAL\"}")"; echo "$r"
 echo "$r" | grep -q '"restarting":true' || fail "folder outside the stack wasn't mounted"
 echo "$r" | grep -q '"readable":true' || fail "folder wasn't made readable"
-sleep 8
-for _ in $(seq 1 60); do api GET /api/hello 2>/dev/null | grep -q '"jellyfin":"ready"' && break; sleep 2; done
 grep -q compose.folders.yml /opt/lightcone-server/.env || fail "COMPOSE_FILE doesn't include the folders file"
+# The stack recreates both containers (Jellyfin can take a while to stop); wait until the new ones see it.
+for _ in $(seq 1 90); do
+  docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" 2>/dev/null | grep -q mkv \
+    && api GET "/api/admin/fs?path=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$LOCAL")" >/dev/null 2>&1 && break
+  sleep 2
+done
 docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" | grep -q mkv || fail "Jellyfin can't read the new folder"
+for _ in $(seq 1 60); do api GET /api/hello 2>/dev/null | grep -q '"jellyfin":"ready"' && break; sleep 2; done
 api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" | tee /dev/stderr | grep -q '"warning":null' || fail "adding the folder warned"
 api GET /api/admin/libraries | grep -q "\"path\":\"$LOCAL\",\"exists\":true,\"readable\":true" || fail "library path not readable"
 lightcone-server status >/dev/null

@@ -34,14 +34,15 @@
     try {
       const r = await post<{ path: string; restarting: boolean; readable: boolean }>('/api/admin/folders', { path });
       if (r.restarting) {
-        adding = 'Restarting Lightcone Server so it can see the folder…';
-        await new Promise((ok) => setTimeout(ok, 6000));
-        for (let i = 0; i < 60; i++) {
+        // The old server keeps answering until Jellyfin has stopped; wait for one that can open the folder.
+        adding = 'Restarting Lightcone Server so it can see the folder (up to a minute)…';
+        for (let i = 0; i < 90; i++) {
+          await new Promise((ok) => setTimeout(ok, 2000));
           try {
-            await get('/api/hello');
+            await get(`/api/admin/fs?path=${encodeURIComponent(r.path)}`);
             break;
           } catch {
-            await new Promise((ok) => setTimeout(ok, 2000));
+            // still restarting
           }
         }
       }
