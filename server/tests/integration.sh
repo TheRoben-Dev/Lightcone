@@ -20,7 +20,16 @@ lightcone-server status
 step "Setup"
 code="$(lightcone-server setup-code | sed -n 's/.*[Ss]etup code: *\([^ ]*\).*/\1/p' | head -1)"
 [ -n "$code" ] || fail "no setup code"
-api POST /api/setup -d "{\"code\":\"$code\",\"username\":\"ci\",\"password\":\"ci-password-1\",\"displayName\":\"CI\",\"deviceName\":\"CI\"}" >/dev/null
+# Setup answers 503 until Jellyfin has finished its first start (a minute or so on a fresh box).
+ok=""
+for _ in $(seq 1 90); do
+  st="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -X POST "$URL/api/setup" -H 'content-type: application/json' \
+    -d "{\"code\":\"$code\",\"username\":\"ci\",\"password\":\"ci-password-1\",\"displayName\":\"CI\",\"deviceName\":\"CI\"}")"
+  [ "$st" = 200 ] && { ok=1; break; }
+  [ "$st" = 503 ] || fail "setup answered $st"
+  sleep 2
+done
+[ -n "$ok" ] || fail "setup never got past 503"
 for _ in $(seq 1 90); do api GET /api/hello | grep -q '"jellyfin":"ready"' && break; sleep 2; done
 api GET /api/hello | grep -q '"jellyfin":"ready"' || fail "Jellyfin never became ready"
 api GET /api/me >/dev/null
