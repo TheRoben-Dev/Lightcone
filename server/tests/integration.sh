@@ -75,7 +75,10 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emb
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
 
 step "Native app link (dotnet test)"
-LIGHTCONE_SERVER_TEST_URL=127.0.0.1:8650 LIGHTCONE_SERVER_TEST_USER=ci LIGHTCONE_SERVER_TEST_PASSWORD=ci-password-1 LIGHTCONE_SERVER_TEST_MIN_ITEMS=1 \
+# As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
+as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)
+"${as_user[@]}" env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" \
+  LIGHTCONE_SERVER_TEST_URL=127.0.0.1:8650 LIGHTCONE_SERVER_TEST_USER=ci LIGHTCONE_SERVER_TEST_PASSWORD=ci-password-1 LIGHTCONE_SERVER_TEST_MIN_ITEMS=1 \
   dotnet test "$ROOT/tests/Lightcone.Core.Tests" --filter 'FullyQualifiedName~LightconeServerTests' --logger 'console;verbosity=normal'
 
 step "Backup"
