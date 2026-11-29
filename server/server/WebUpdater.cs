@@ -44,33 +44,43 @@ public sealed class WebUpdater
     {
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases?per_page=40");
-            req.Headers.UserAgent.ParseAdd("lightcone-server");
-            req.Headers.Accept.ParseAdd("application/vnd.github+json");
-            using var res = await _http.SendAsync(req, ct);
-            res.EnsureSuccessStatusCode();
-            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+            // Desktop, web, TV and server releases share the repo's list: read up to 300, newest first.
             var test = _settings().Channel == "test" || Current.Contains("-test", StringComparison.Ordinal);
             WebRelease? best = null;
-            foreach (var r in doc.RootElement.EnumerateArray())
+            for (var page = 1; page <= 3; page++)
             {
-                var tag = r.GetProperty("tag_name").GetString() ?? "";
-                if (!tag.StartsWith("server-v", StringComparison.Ordinal) || r.GetProperty("draft").GetBoolean())
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases?per_page=100&page={page}");
+                req.Headers.UserAgent.ParseAdd("lightcone-server");
+                req.Headers.Accept.ParseAdd("application/vnd.github+json");
+                using var res = await _http.SendAsync(req, ct);
+                res.EnsureSuccessStatusCode();
+                using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+                var count = 0;
+                foreach (var r in doc.RootElement.EnumerateArray())
                 {
-                    continue;
+                    count++;
+                    var tag = r.GetProperty("tag_name").GetString() ?? "";
+                    if (!tag.StartsWith("server-v", StringComparison.Ordinal) || r.GetProperty("draft").GetBoolean())
+                    {
+                        continue;
+                    }
+                    var pre = r.GetProperty("prerelease").GetBoolean();
+                    if (pre && !test)
+                    {
+                        continue;
+                    }
+                    var asset = r.GetProperty("assets").EnumerateArray()
+                        .Select(a => a.GetProperty("name").GetString())
+                        .FirstOrDefault(n => n != null && n == "compose.yml");
+                    var rel = new WebRelease(tag, tag["server-v".Length..], pre, r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "", asset);
+                    if (best == null || Compare(rel.Version, best.Version) > 0)
+                    {
+                        best = rel;
+                    }
                 }
-                var pre = r.GetProperty("prerelease").GetBoolean();
-                if (pre && !test)
+                if (best != null || count < 100)
                 {
-                    continue;
-                }
-                var asset = r.GetProperty("assets").EnumerateArray()
-                    .Select(a => a.GetProperty("name").GetString())
-                    .FirstOrDefault(n => n != null && n == "compose.yml");
-                var rel = new WebRelease(tag, tag["server-v".Length..], pre, r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "", asset);
-                if (best == null || Compare(rel.Version, best.Version) > 0)
-                {
-                    best = rel;
+                    break;
                 }
             }
             Latest = best;

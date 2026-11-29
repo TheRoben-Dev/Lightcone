@@ -106,7 +106,7 @@ if [ -n "$LOCAL" ]; then
   done
 else
   say "Finding the newest $CHANNEL version"
-  tags="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=40" | grep -o '"tag_name": *"server-v[^"]*"' | sed 's/.*"server-v\([^"]*\)"/\1/')" || die "Couldn't reach GitHub."
+  tags="$(for page in 1 2 3; do curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" || exit 1; done | grep -o '"tag_name": *"server-v[^"]*"' | sed 's/.*"server-v\([^"]*\)"/\1/')" || die "Couldn't reach GitHub."
   if [ "$CHANNEL" = test ]; then VERSION="$(echo "$tags" | head -1)"; else VERSION="$(echo "$tags" | grep -v -- -test | head -1)"; fi
   [ -n "$VERSION" ] || die "No Lightcone Server release found${CHANNEL:+ on the $CHANNEL channel}."
   VERSION="${TAG:-$VERSION}"

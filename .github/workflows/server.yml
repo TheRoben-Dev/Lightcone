@@ -123,11 +123,12 @@ jobs:
           [[ "$VERSION" == *-test* ]] && pre="--prerelease"
           notes="server/notes/$VERSION.md"
           [ -f "$notes" ] || { echo "Lightcone Server $VERSION" > /tmp/notes.md; notes=/tmp/notes.md; }
-          gh release create "server-v$VERSION" dist/* --title "Lightcone Server $VERSION" --notes-file "$notes" $pre --target "$GITHUB_SHA"
+          gh release create "server-v$VERSION" dist/* --title "Lightcone Server $VERSION" --notes-file "$notes" $pre --latest=false --target "$GITHUB_SHA"
+          # --latest=false: the desktop updater reads /releases/latest; a server release must never become it.
           # The fixed install URL: .../releases/download/server-install/install.sh
           if ! gh release view server-install >/dev/null 2>&1; then
             printf 'Always the newest Lightcone Server installer:\n\n    curl -fsSL https://github.com/%s/releases/download/server-install/install.sh | sudo bash\n\nAdd `-s -- --channel test` for test builds.\n' "$GITHUB_REPOSITORY" > /tmp/install.md
-            gh release create server-install --title "Lightcone Server installer" --notes-file /tmp/install.md --prerelease --target "$GITHUB_SHA"
+            gh release create server-install --title "Lightcone Server installer" --notes-file /tmp/install.md --prerelease --latest=false --target "$GITHUB_SHA"
           fi
           gh release upload server-install dist/install.sh --clobber
 

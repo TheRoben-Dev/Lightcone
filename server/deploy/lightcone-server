@@ -70,7 +70,7 @@ case "$cmd" in
     channel="$(envval LIGHTCONE_CHANNEL)"
     [ "${1:-}" = "--channel" ] && channel="${2:-stable}"
     say "Checking for the newest ${channel:-stable} version"
-    tags="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=40" | grep -o '"tag_name": *"server-v[^"]*"' | sed 's/.*"server-v\([^"]*\)"/\1/')" || die "Couldn't reach GitHub."
+    tags="$(for page in 1 2 3; do curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" || exit 1; done | grep -o '"tag_name": *"server-v[^"]*"' | sed 's/.*"server-v\([^"]*\)"/\1/')" || die "Couldn't reach GitHub."
     if [ "$channel" = test ]; then latest="$(echo "$tags" | head -1)"; else latest="$(echo "$tags" | grep -v -- -test | head -1)"; fi
     [ -n "$latest" ] || die "No release found."
     [ "$latest" = "$(envval LIGHTCONE_TAG)" ] && { say "Already on $latest."; exit 0; }
