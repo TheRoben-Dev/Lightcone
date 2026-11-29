@@ -499,6 +499,9 @@ internal static class Swedish
 
         // Settings: updates and about
         ["Check for updates"] = "Leta efter uppdateringar",
+        ["Updates are handled by your system"] = "Uppdateringar sköts av ditt system",
+        ["This copy was installed by your package manager, which keeps it up to date."] = "Den här kopian installerades av din pakethanterare, som håller den uppdaterad.",
+        ["This copy can't update itself (development build). Use the installer to update."] = "Den här kopian kan inte uppdatera sig själv (utvecklarversion). Uppdatera med installationsprogrammet.",
         ["Update channel"] = "Uppdateringskanal",
         ["Releases"] = "Utgåvor",
         ["Test builds"] = "Testversioner",

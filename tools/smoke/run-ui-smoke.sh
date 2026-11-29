@@ -53,7 +53,7 @@ if ! grep -q "loaded: " "$OUT/app.log" 2>/dev/null; then
   exit 1
 fi
 # SMOKE_LIBMPV=<path suffix>: fail unless playback used that libmpv (the bundled one, say).
-if [ -n "${SMOKE_LIBMPV:-}" ] && ! grep -q "from [^ ]*${SMOKE_LIBMPV}, render" "$OUT/app.log"; then
+if [ -n "${SMOKE_LIBMPV:-}" ] && ! grep -q "from [^ ]*${SMOKE_LIBMPV}[ ,]" "$OUT/app.log"; then
   echo "::error::playback did not use ${SMOKE_LIBMPV}: $(grep -o 'mpv .* from [^,]*' "$OUT/app.log" | head -1)"
   exit 1
 fi

@@ -59,8 +59,10 @@ public sealed class AppUpdater
     /// <param name="installDir">Folder holding Lightcone.x86_64 (Lightcone.exe); null = the running app's folder.</param>
     /// <param name="package">Which release package to use; null = this OS's.</param>
     /// <param name="currentTest">The running build's test build number (with <paramref name="current"/>); null = a release.</param>
-    public AppUpdater(HttpClient? http = null, string? installDir = null, Version? current = null, UpdatePackage? package = null, int? currentTest = null)
+    /// <param name="packaged">Installed by the system's package manager (null = <see cref="Packaging.IsPackaged"/>): no self-update, rollback or update checks.</param>
+    public AppUpdater(HttpClient? http = null, string? installDir = null, Version? current = null, UpdatePackage? package = null, int? currentTest = null, bool? packaged = null)
     {
+        Packaged = packaged ?? Packaging.IsPackaged;
         Package = package ?? UpdatePackage.Here;
         _http = http ?? DefaultClient();
         InstallDir = installDir ?? DefaultInstallDir(Package);
@@ -81,6 +83,13 @@ public sealed class AppUpdater
     }
 
     public string InstallDir { get; }
+
+    /// <summary>
+    /// The system's package manager owns this install (/usr/share/lightcone/packaged or
+    /// LIGHTCONE_PACKAGED=1): the app never checks for, downloads or installs updates, never rolls
+    /// back, and never writes inside <see cref="InstallDir"/>.
+    /// </summary>
+    public bool Packaged { get; }
     public UpdatePackage Package { get; }
     public Version CurrentVersion { get; }
 
@@ -105,11 +114,11 @@ public sealed class AppUpdater
     /// Self-update only works for the portable install (installer or tarball): a folder with the
     /// app binary and the launcher that we can write next to. Not for dev builds or packages.
     /// </summary>
-    public bool CanSelfUpdate =>
+    public bool CanSelfUpdate => !Packaged &&
         File.Exists(Path.Combine(InstallDir, Package.Binary)) && File.Exists(Path.Combine(InstallDir, Package.Launcher)) &&
         Directory.GetParent(Trim(InstallDir)) is { } parent && IsWritable(parent.FullName);
 
-    public bool CanRollback => Directory.Exists(PreviousDir) && AppBinary(PreviousDir) != null;
+    public bool CanRollback => !Packaged && Directory.Exists(PreviousDir) && AppBinary(PreviousDir) != null;
 
     /// <summary>Version of the copy kept for rollback, from its README.txt (Contents/Resources/README.txt on macOS) ("Lightcone 0.4.0 (Linux x86_64)").</summary>
     public string? PreviousVersion
@@ -180,6 +189,10 @@ public sealed class AppUpdater
     /// </summary>
     public async Task<AppRelease?> CheckAsync(CancellationToken ct = default)
     {
+        if (Packaged)
+        {
+            return null;  // the package manager updates this copy; never ask GitHub
+        }
         using var resp = await _http.GetAsync(TestChannel ? ReleasesApi : LatestApi, ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
         {

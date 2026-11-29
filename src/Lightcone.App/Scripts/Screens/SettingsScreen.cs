@@ -636,7 +636,14 @@ public partial class SettingsScreen : TwoPaneScreen
                     $"Go back to the previous Lightcone{prev}? The app restarts.", "Roll back", App.RollbackApp)));
             }
         }
-        if (updater.CanSelfUpdate)
+        if (updater.Packaged)
+        {
+            // Installed by the system's package manager: no check, channel, rollback or update here.
+            col.AddChild(UiTheme.Label("Updates are handled by your system", UiTheme.FontSize, UiTheme.Text, wrap: true));
+            col.AddChild(UiTheme.Label("This copy was installed by your package manager, which keeps it up to date.",
+                UiTheme.SmallSize + 1, UiTheme.Dim, wrap: true));
+        }
+        if (updater.CanSelfUpdate || updater.Packaged)
         {
             var dir = updater.InstallDir;
             var added = Try(() => SteamSetup.IsAdded(Host.Paths.Home, dir), false, "Steam's shortcuts", col);
@@ -645,7 +652,7 @@ public partial class SettingsScreen : TwoPaneScreen
         }
         else
         {
-            col.AddChild(UiTheme.Label("This copy can't update itself (development build or package). Use the installer to update.",
+            col.AddChild(UiTheme.Label("This copy can't update itself (development build). Use the installer to update.",
                 UiTheme.SmallSize + 1, UiTheme.Dim, wrap: true));
         }
     }

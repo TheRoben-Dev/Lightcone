@@ -61,6 +61,9 @@ public sealed unsafe class MpvPlayer : IDisposable
     public bool Disposed => _ctx == 0;
 
     /// <summary>Runs an mpv command ("loadfile", "seek"...). Throws on error.</summary>
+    /// <summary>mpv's text for an error code (end-file errors, failed commands).</summary>
+    public static string ErrorText(int error) => MpvNative.ErrorText(error);
+
     public void Command(params string[] args)
     {
         var ptrs = stackalloc nint[args.Length + 1];

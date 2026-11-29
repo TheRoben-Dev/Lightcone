@@ -53,6 +53,11 @@ jobs:
           readelf -d build/libmpv/linux/libmpv.so.2 | grep NEEDED
           ! readelf -d build/libmpv/linux/libmpv.so.2 | grep NEEDED | grep -vE '\[(libc|libm|libz|libfontconfig|libva|libva-drm|libdrm|libasound|libpulse|libEGL|ld-linux-x86-64)\.so'
           objdump -T build/libmpv/linux/libmpv.so.2 | grep -oP 'GLIBC_[0-9.]+' | sort -Vu | tail -1
+      - name: Hardware decoders built in (VA-API and NVDEC)
+        run: |
+          grep -qa 'h264_vaapi' build/libmpv/linux/libmpv.so.2
+          grep -qa 'h264_nvdec' build/libmpv/linux/libmpv.so.2
+          grep -qa 'hwdec_cuda' build/libmpv/linux/libmpv.so.2   # mpv's CUDA-GL interop (hwdec=nvdec without a CPU copy)
       - uses: actions/upload-artifact@v4
         with:
           name: libmpv-linux
@@ -184,7 +189,7 @@ jobs:
           sudo apt-get update
           # No system libmpv here: everything below plays through the libmpv this run built.
           sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglu1-mesa libegl1 libgles2 \
-            libva2 libva-drm2 libdrm2 libpulse0 libasound2t64 libfontconfig1
+            libva2 libva-drm2 libdrm2 libpulse0 libasound2t64 libfontconfig1 ffmpeg appstream desktop-file-utils
           cd ~/godot-dl
           unzip -q -o editor.zip -d editor
           echo "GODOT=$(ls ~/godot-dl/editor/*/Godot_v*_mono_linux.x86_64)" >> "$GITHUB_ENV"
@@ -225,6 +230,14 @@ jobs:
 
       - name: UI smoke test (exported build, GLX / opengl3)
         run: SMOKE_DRIVER=opengl3 SMOKE_LIBMPV=build/godot/lib/libmpv.so.2 tools/smoke/run-ui-smoke.sh build/godot/Lightcone.x86_64 "${{ runner.temp }}/shots"
+
+      - name: Desktop entry and AppStream metadata
+        run: |
+          desktop-file-validate data/linux/dev.theroben.lightcone.desktop
+          appstreamcli validate --no-net data/linux/dev.theroben.lightcone.metainfo.xml
+
+      - name: Open-a-file self-test (exported build as a read-only packaged install, CLI, single instance)
+        run: tools/smoke/run-open-selftest.sh build/godot
 
       - name: Export Windows build
         working-directory: src/Lightcone.App
@@ -438,6 +451,8 @@ jobs:
           tools/release/package-windows.sh build/godot-windows "${{ steps.v.outputs.version }}" dist
           grep -q "Lightcone-linux-x86_64.tar.gz" dist/SHA256SUMS && grep -q "Lightcone-windows-x86_64.zip" dist/SHA256SUMS
           tar -tzf dist/Lightcone-linux-x86_64.tar.gz | grep -q "Lightcone/lib/libmpv.so.2"
+          tar -tzf dist/Lightcone-linux-x86_64.tar.gz | grep -q "Lightcone/share/applications/dev.theroben.lightcone.desktop"
+          tar -tzf dist/Lightcone-linux-x86_64.tar.gz | grep -q "Lightcone/share/metainfo/dev.theroben.lightcone.metainfo.xml"
           unzip -l dist/Lightcone-windows-x86_64.zip | grep -q "libmpv-2.dll"
           awk -v v="## ${{ steps.v.outputs.version }}" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > dist/notes.md
           test -s dist/notes.md

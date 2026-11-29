@@ -7,6 +7,9 @@
 #   linux          (default on Linux) <out>/libmpv.so.2. Run it in the Steam Runtime (sniper) SDK so
 #                  the result runs on SteamOS, Bazzite and desktop distros. Needs from the OS at run
 #                  time: glibc, libEGL/libGL, libva + libva-drm, libdrm, PulseAudio or ALSA, fontconfig.
+#                  NVIDIA: NVDEC (FFmpeg's nvdec hwaccel + mpv's CUDA-GL interop) is built in from
+#                  nv-codec-headers; it loads the driver's libcuda / libnvcuvid with dlopen when they
+#                  exist, so nothing new is linked and the library still runs without an NVIDIA GPU.
 #   windows        cross-built with mingw-w64 on Linux: <out>/libmpv-2.dll (system DLLs only).
 #   macos-arm64,   on a Mac (x86_64 cross-built on Apple silicon): <out>/libmpv.2.dylib, install
 #   macos-x86_64   name @rpath/libmpv.2.dylib, system frameworks only. Combine both with lipo.
@@ -151,6 +154,7 @@ fetch_tar libass "$LIBASS_TAR"
 fetch_tar mbedtls "$MBEDTLS_TAR"
 fetch_tar zlib "$ZLIB_TAR"
 [ "$OS" = linux ] && fetch_tar libdrm "$LIBDRM_TAR"
+[ "$OS" = linux ] && fetch_git nv-codec-headers "$NV_CODEC_HEADERS_GIT"
 
 meson_static() {  # name [options...]
   local name=$1; shift
@@ -177,6 +181,12 @@ if [ "$OS" = linux ]; then
   meson_static libdrm -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled \
     -Domap=disabled -Dexynos=disabled -Dfreedreno=disabled -Dtegra=disabled -Dvc4=disabled -Detnaviv=disabled \
     -Dcairo-tests=disabled -Dman-pages=disabled -Dvalgrind=disabled -Dinstall-test-programs=false -Dudev=false -Dtests=false
+fi
+
+# ---- nv-codec-headers (Linux): headers + ffnvcodec.pc only, MIT; no library is built or linked ----
+if [ "$OS" = linux ] && step nv-codec-headers; then
+  make -C "$SRC/nv-codec-headers" PREFIX="$PREFIX" LIBDIR=lib install
+  fin nv-codec-headers
 fi
 
 # ---- text rendering (subtitles) ----
@@ -210,7 +220,8 @@ FF=(--prefix="$PREFIX" --libdir="$PREFIX/lib" --enable-static --disable-shared -
     --disable-devices --enable-indev=lavfi
     --disable-autodetect --enable-zlib)
 case "$OS" in
-  linux) FF+=(--enable-vaapi --enable-libdrm --cc="${CC:-cc}" --cxx="${CXX:-c++}") ;;
+  # NVDEC: --enable-ffnvcodec/cuda/nvdec are LGPL-compatible (only cuda-nvcc, cuda-llvm's nvcc use and libnpp are "nonfree").
+  linux) FF+=(--enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda --enable-nvdec --cc="${CC:-cc}" --cxx="${CXX:-c++}") ;;
   windows) FF+=(--enable-d3d11va --enable-dxva2 --enable-w32threads --extra-libs="-lws2_32 -lbcrypt") ;;  # Mbed TLS needs both
   macos) FF+=(--enable-videotoolbox --enable-audiotoolbox --enable-securetransport --disable-mbedtls) ;;
 esac
@@ -236,6 +247,8 @@ case "$OS" in
     STATIC=(-Dprefer_static=false --native-file "$WORK/native-static.txt")
     # Render API on Godot's EGL (or GLX via plain-gl) context; VAAPI zero-copy through EGL + DRM.
     MPV+=(-Degl=enabled -Ddrm=enabled -Dvaapi=enabled -Dvaapi-drm=enabled -Dpulse=enabled -Dalsa=enabled -Diconv=enabled)
+    # NVIDIA: hwdec=nvdec (CUDA frames copied GPU-to-GPU into a GL texture, no CPU round trip) and nvdec-copy.
+    MPV+=(-Dcuda-hwaccel=enabled -Dcuda-interop=enabled)
     # libplacebo has a little C++ and the link runs through the C driver: add libstdc++ statically
     # (not the host's), keep static symbols private, and refuse to link with anything unresolved.
     LINK="-static-libgcc -Wl,-Bstatic -lstdc++ -Wl,-Bdynamic -Wl,--exclude-libs,ALL -Wl,-z,defs"

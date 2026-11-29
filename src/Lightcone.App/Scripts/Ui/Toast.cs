@@ -33,6 +33,9 @@ public partial class Toast : PanelContainer
     /// <summary>Theme changed: pick up the new font and colours.</summary>
     public void Restyle() => _label.RemoveThemeColorOverride("font_color");
 
+    /// <summary>True until the toast has faded out (shown and not yet dismissed).</summary>
+    public bool Active => _tween != null && _tween.IsValid() && _tween.IsRunning();
+
     public void Show(string text, Color? color = null)
     {
         _label.Text = text;

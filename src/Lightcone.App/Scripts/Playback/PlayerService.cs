@@ -69,6 +69,23 @@ public partial class PlayerService : Node
 
     public string RenderPath => _software ? "software" : $"OpenGL ({GlProc.Api})";
 
+    /// <summary>The GPU vendor the hwdec order was picked for (Linux).</summary>
+    public GpuVendor Vendor { get; private set; } = GpuVendor.Unknown;
+
+    /// <summary>The hwdec modes mpv tries, in order, after dropping ones the loaded libmpv lacks ("nvdec,vaapi-copy,auto-copy-safe").</summary>
+    public string HwdecOrder { get; private set; } = "";
+
+    /// <summary>How the current hwdec's frames reach the screen ("zero-copy", "CPU copy"...), for the stats overlay.</summary>
+    public string FramePath => _software && HwdecCurrent is not ("" or "no") ? "CPU copy (software drawing)" : HwdecPolicy.FramePath(HwdecCurrent);
+
+    /// <summary>Raised when an item can't be opened or played (mpv's end-file error): the item and mpv's reason.</summary>
+    public event Action<MediaItem, string>? LoadFailed;
+
+    /// <summary>Raised on the main thread the first time a frame of the current item is on screen (or, for audio, when it starts).</summary>
+    public event Action<MediaItem>? FirstFrame;
+
+    private bool _decoderLogged;
+
     /// <summary>Raised on load, track changes, end and stop (UI refresh).</summary>
     public event Action? Changed;
 
@@ -627,7 +644,8 @@ public partial class PlayerService : Node
 
     public override void _Ready()
     {
-        _software = OS.GetCmdlineUserArgs().Contains("--video-sw") || OS.GetEnvironment("LIGHTCONE_VIDEO_SW") == "1";
+        _software = OS.GetCmdlineUserArgs().Contains("--video-sw") || OS.GetEnvironment("LIGHTCONE_VIDEO_SW") == "1"
+                    || DisplayServer.GetName() == "headless";  // no GL context to draw into (CI self-test)
     }
 
     /// <summary>True when libmpv can be loaded; otherwise a reason for the user.</summary>
@@ -637,10 +655,13 @@ public partial class PlayerService : Node
     {
         var s = Host.Settings;
         var os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
-        var egl = OperatingSystem.IsLinux() && (RenderingServer.GetCurrentRenderingDriverName() == "opengl3_es" || DisplayServer.GetName() == "Wayland");
+        var egl = UsesEgl;
         var o = new Dictionary<string, string>
         {
+            // The vendor-neutral list every libmpv build accepts; the vendor's own order (NVDEC...)
+            // is set right after start-up, once mpv has said which hwdec names it knows.
             ["hwdec"] = _software ? (s.Hwdec == HwdecPolicy.Off ? "no" : "auto-copy-safe") : HwdecPolicy.Resolve(s.Hwdec, os, egl),
+            ["config"] = "no",
             ["alang"] = string.Join(',', s.AudioLanguages),
             ["slang"] = string.Join(',', s.SubtitleLanguages),
             ["sub-auto"] = "fuzzy",
@@ -661,7 +682,7 @@ public partial class PlayerService : Node
             o["sid"] = "no";
             o["subs-with-matching-audio"] = "forced";
         }
-        if (OS.GetCmdlineUserArgs().Contains("--smoke") || OS.GetEnvironment("LIGHTCONE_AO") is { Length: > 0 })
+        if (OS.GetCmdlineUserArgs().Contains("--smoke") || OS.GetCmdlineUserArgs().Contains("--self-test") || OS.GetEnvironment("LIGHTCONE_SELF_TEST") == "1" || OS.GetEnvironment("LIGHTCONE_AO") is { Length: > 0 })
         {
             o["ao"] = OS.GetEnvironment("LIGHTCONE_AO") is { Length: > 0 } ao ? ao : "null";
         }
@@ -682,7 +703,9 @@ public partial class PlayerService : Node
             {
                 _mpv.Observe(p);
             }
-            AppLog.Info($"mpv {_mpv.GetString("mpv-version")} from {MpvLibrary.LoadedFrom}, render {RenderPath}");
+            AppLog.Info($"mpv {_mpv.GetString("mpv-version")} from {MpvLibrary.LoadedFrom}{(MpvLibrary.FromOverride ? " (LIGHTCONE_LIBMPV)" : "")}, client API {MpvLibrary.ApiVersion}, render {RenderPath}");
+            ApplyCacheDirs();
+            ApplyHwdecOrder();
             ApplySubtitleLook();
         }
         catch (Exception e) when (e is MpvException or DllNotFoundException or EntryPointNotFoundException)
@@ -701,6 +724,65 @@ public partial class PlayerService : Node
             RenderingServer.CallOnRenderThread(Callable.From(CreateGlContext));
         }
         return true;
+    }
+
+    private static bool UsesEgl =>
+        OperatingSystem.IsLinux() && (RenderingServer.GetCurrentRenderingDriverName() == "opengl3_es" || DisplayServer.GetName() == "Wayland");
+
+    /// <summary>
+    /// The hwdec order for this GPU (NVDEC first on NVIDIA's driver, VA-API first on AMD / Intel),
+    /// minus the names this libmpv build doesn't know: mpv rejects a whole list over one unknown name.
+    /// </summary>
+    private void ApplyHwdecOrder()
+    {
+        var s = Host.Settings;
+        var os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+        Vendor = os == "linux"
+            ? HwdecPolicy.DetectVendor(RenderingServer.GetVideoAdapterVendor(), RenderingServer.GetVideoAdapterName(), File.Exists("/proc/driver/nvidia/version"))
+            : GpuVendor.Unknown;
+        var order = _software
+            ? (s.Hwdec == HwdecPolicy.Off ? ["no"] : HwdecPolicy.Order(HwdecPolicy.Copy, os, false, Vendor))
+            : HwdecPolicy.Order(s.Hwdec, os, UsesEgl, Vendor);
+        // Lightcone's bundle has FFmpeg inside: skip what it wasn't built with (a system libmpv: let mpv try).
+        var builtIn = MpvLibrary.BuiltInHwaccels();
+        var ok = HwdecPolicy.Supported(order, name =>
+        {
+            var family = name.EndsWith("-copy", StringComparison.Ordinal) ? name[..^5] : name;
+            if (builtIn != null && !name.StartsWith("auto", StringComparison.Ordinal) && name != "no" && !builtIn.Contains(family))
+            {
+                return false;
+            }
+            try
+            {
+                _mpv!.SetString("hwdec", name);
+                return true;
+            }
+            catch (MpvException)
+            {
+                return false;
+            }
+        });
+        HwdecOrder = string.Join(',', ok);
+        Guard(() => _mpv!.SetString("hwdec", HwdecOrder));
+        var dropped = order.Except(ok).ToList();
+        AppLog.Info($"hwdec order for {Vendor} GPU: {HwdecOrder}{(dropped.Count > 0 ? $" (this libmpv lacks {string.Join(", ", dropped)})" : "")}");
+    }
+
+    /// <summary>Anything libmpv might cache (shaders, ICC profiles, the demuxer's disk cache) goes under Lightcone's XDG cache folder.</summary>
+    private void ApplyCacheDirs()
+    {
+        var dir = Path.Combine(Host.Paths.Cache, "mpv");
+        foreach (var (opt, sub) in new[] { ("gpu-shader-cache-dir", "shaders"), ("icc-cache-dir", "icc"), ("demuxer-cache-dir", "demux") })
+        {
+            try
+            {
+                _mpv!.SetString(opt, Path.Combine(dir, sub));
+            }
+            catch (MpvException)
+            {
+                // older libmpv without this option: it has nothing to cache there either
+            }
+        }
     }
 
     private unsafe void CreateGlContext()
@@ -763,6 +845,7 @@ public partial class PlayerService : Node
         Chapters = [];
         Current = item;
         _frameShown = false;
+        _decoderLogged = false;
         Position = start;
         _seekTarget = null;
         Duration = item.Duration;
@@ -1072,6 +1155,12 @@ public partial class PlayerService : Node
                 case MpvEventId.PropertyChange when e.Property == "pause":
                     Changed?.Invoke();
                     break;
+                case MpvEventId.EndFile when e.EndReason == 4 && Current is { } failed && !_ending:
+                    // An error, not the end: the file is missing, unreadable or nothing in it plays.
+                    var why = e.Error != 0 ? MpvPlayer.ErrorText(e.Error) : "unknown error";
+                    AppLog.Warn($"can't play {failed.Id}: {why}");
+                    LoadFailed?.Invoke(failed, why);
+                    break;
                 case MpvEventId.EndFile when e.EndReason == 0 && Current is { } done && !_ending:
                     if (EndedEarly(done))
                     {
@@ -1127,6 +1216,17 @@ public partial class PlayerService : Node
             }
         }
         DrawFrame();
+        if (Current is { } shown && _frameShown && !_decoderLogged)
+        {
+            // Once per playback, when the decoder has settled: which one, and how frames reach the screen.
+            _decoderLogged = true;
+            if (HasVideo)
+            {
+                HwdecCurrent = _mpv.GetString("hwdec-current") ?? HwdecCurrent;
+                AppLog.Info($"decoder: {(HwdecCurrent is "" or "no" ? "software" : HwdecCurrent)} ({FramePath}) for {_mpv.GetString("video-codec") ?? "?"}, render {RenderPath}, tried {HwdecOrder}");
+            }
+            FirstFrame?.Invoke(shown);
+        }
     }
 
     private void EnsureTexture(Vector2I size)
