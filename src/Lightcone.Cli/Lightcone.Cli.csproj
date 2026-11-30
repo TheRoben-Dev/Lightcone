@@ -7,6 +7,7 @@
     <AssemblyName Condition="$(RuntimeIdentifier.StartsWith('win'))">lightcone-cli</AssemblyName>
     <RootNamespace>Lightcone.Cli</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Lightcone.Core\Lightcone.Core.csproj" />

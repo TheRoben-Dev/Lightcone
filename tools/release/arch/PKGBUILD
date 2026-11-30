@@ -1,0 +1,55 @@
+# Example Arch package for Lightcone, built from the release tarball (what a packager or the
+# AUR would do). It installs the app read-only in /opt/lightcone, the launcher at
+# /usr/bin/lightcone, the desktop entry, icons and AppStream data in /usr/share, and the marker
+# that tells Lightcone updates come from pacman (no in-app updater).
+#
+#   makepkg -si                                  # the release named by pkgver, from GitHub
+#   LIGHTCONE_TARBALL=/path/Lightcone-linux-x86_64.tar.gz makepkg -si --skipchecksums   # a local/test build
+pkgname=lightcone-bin
+pkgver=0.12.1
+pkgrel=1
+pkgdesc="Controller-first media hub for movies, shows and music (Plex, Jellyfin, local files)"
+arch=('x86_64')
+url="https://github.com/TheRoben-Dev/Lightcone"
+license=('MIT' 'LGPL-2.1-or-later')   # the app is MIT; the bundled lib/libmpv.so.2 is LGPL (see lib/libmpv-NOTICE.txt)
+depends=('glibc' 'libglvnd' 'libva' 'libdrm' 'fontconfig' 'hicolor-icon-theme' 'libpulse' 'alsa-lib')
+optdepends=('nvidia-utils: NVDEC hardware decoding on NVIDIA'
+            'libva-mesa-driver: VA-API hardware decoding on AMD'
+            'intel-media-driver: VA-API hardware decoding on Intel'
+            'mpv: a system libmpv for LIGHTCONE_LIBMPV=/usr/lib/libmpv.so.2')
+provides=('lightcone')
+conflicts=('lightcone')
+options=('!strip' '!debug')
+source=("Lightcone-linux-x86_64-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/Lightcone-linux-x86_64.tar.gz")
+sha256sums=('SKIP')   # fill in from the release's SHA256SUMS
+noextract=("Lightcone-linux-x86_64-${pkgver}.tar.gz")
+
+prepare() {
+  local tarball="${LIGHTCONE_TARBALL:-$srcdir/Lightcone-linux-x86_64-${pkgver}.tar.gz}"
+  rm -rf "$srcdir/Lightcone"
+  tar -xzf "$tarball" -C "$srcdir"
+}
+
+package() {
+  local id=dev.theroben.lightcone
+  cd "$srcdir/Lightcone"
+  install -dm755 "$pkgdir/opt/lightcone"
+  cp -a --no-preserve=ownership . "$pkgdir/opt/lightcone/"
+  # Desktop files go to /usr/share; the per-user installer isn't needed in a package.
+  rm -rf "$pkgdir/opt/lightcone/share" "$pkgdir/opt/lightcone/install.sh"
+  chmod -R u=rwX,go=rX "$pkgdir/opt/lightcone"
+  chmod 755 "$pkgdir/opt/lightcone/Lightcone.x86_64" "$pkgdir/opt/lightcone/lightcone"
+
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s /opt/lightcone/lightcone "$pkgdir/usr/bin/lightcone"
+
+  install -Dm644 "share/applications/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+  install -Dm644 "share/icons/hicolor/scalable/apps/$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+  install -Dm644 "share/icons/hicolor/256x256/apps/$id.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$id.png"
+  install -Dm644 "share/metainfo/$id.metainfo.xml" "$pkgdir/usr/share/metainfo/$id.metainfo.xml"
+
+  # Updates come from pacman: Lightcone hides its updater and never writes in /opt/lightcone.
+  install -Dm644 /dev/null "$pkgdir/usr/share/lightcone/packaged"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

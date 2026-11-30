@@ -19,6 +19,23 @@ public static class RendererPick
     public static string Describe() =>
         $"{RenderingServer.GetVideoAdapterVendor()} {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterApiVersion()})";
 
+    /// <summary>Where the GL driver picked for this GPU is remembered when override.cfg can't be written.</summary>
+    public static string DriverFile(Lightcone.Core.AppPaths paths) => Path.Combine(paths.Config, "gl-driver");
+
+    private static void RememberDriver(string driver)
+    {
+        try
+        {
+            var paths = new Lightcone.Core.AppPaths();
+            Directory.CreateDirectory(paths.Config);
+            File.WriteAllText(DriverFile(paths), driver + "\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn("renderer: couldn't remember the driver: " + e.Message);
+        }
+    }
+
     /// <summary>True when the app is restarting on another driver: quit right away.</summary>
     public static bool RestartIfNeeded()
     {
@@ -61,6 +78,11 @@ public static class RendererPick
         var extra = Array.Empty<string>();
         try
         {
+            if (Lightcone.Core.Packaging.IsPackaged)
+            {
+                // Never write inside a packaged install: the `lightcone` launcher passes the driver instead.
+                throw new UnauthorizedAccessException("packaged install");
+            }
             var cfg = Path.Combine(dir, "override.cfg");
             var text = File.Exists(cfg) ? File.ReadAllText(cfg) : "";
             if (!text.Contains("driver.linuxbsd"))
@@ -72,8 +94,10 @@ public static class RendererPick
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Read-only install: ask for the driver on the command line instead (every start).
+            // Read-only or packaged install: ask for the driver on the command line instead, and
+            // remember the choice (in the XDG config folder) so `lightcone` starts on it next time.
             extra = ["--rendering-driver", "opengl3"];
+            RememberDriver("opengl3");
         }
         OS.SetEnvironment(Relaunched, "1");
         var user = OS.GetCmdlineUserArgs();

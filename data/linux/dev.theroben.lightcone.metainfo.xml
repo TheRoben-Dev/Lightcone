@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright Lightcone contributors -->
+<component type="desktop-application">
+  <id>dev.theroben.lightcone</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lightcone</name>
+  <summary>Controller-first media hub for movies, shows and music</summary>
+  <developer id="dev.theroben">
+    <name>TheRoben-Dev</name>
+  </developer>
+  <description>
+    <p>
+      Lightcone plays your movies, TV shows and music from Plex, Jellyfin, a Lightcone Server or
+      folders on your computer. It is built for the couch first: everything works with a game
+      controller, on a Steam Deck in Game Mode or on a TV, and the same features are there with a
+      mouse and keyboard on the desktop.
+    </p>
+    <ul>
+      <li>Continue watching, up next, seasons and episodes, intro skipping and chapters</li>
+      <li>Hardware-accelerated playback through libmpv (VA-API on AMD and Intel, NVDEC on NVIDIA)</li>
+      <li>Audio and subtitle choices per show, subtitle search and styling</li>
+      <li>Cinema touches: pre-show trailers, lights down for smart lights, ticket stubs</li>
+      <li>Open any video or audio file or URL from your file manager or the command line</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.theroben.lightcone.desktop</launchable>
+  <url type="homepage">https://github.com/TheRoben-Dev/Lightcone</url>
+  <url type="bugtracker">https://github.com/TheRoben-Dev/Lightcone/issues</url>
+  <url type="vcs-browser">https://github.com/TheRoben-Dev/Lightcone</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Home in controller mode</caption>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/TheRoben-Dev/Lightcone/main/data/linux/screenshots/lightcone-theme-home.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The movie library in desktop mode</caption>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/TheRoben-Dev/Lightcone/main/data/linux/screenshots/desktop-movies.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A movie's page</caption>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/TheRoben-Dev/Lightcone/main/data/linux/screenshots/movie-detail.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Ticket stubs for the films you finished</caption>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/TheRoben-Dev/Lightcone/main/data/linux/screenshots/ticket-box.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Player</category>
+    <category>Video</category>
+    <category>Audio</category>
+  </categories>
+  <keywords>
+    <keyword>movies</keyword>
+    <keyword>tv</keyword>
+    <keyword>music</keyword>
+    <keyword>jellyfin</keyword>
+    <keyword>plex</keyword>
+    <keyword>media player</keyword>
+  </keywords>
+  <supports>
+    <control>gamepad</control>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">720</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>lightcone</binary>
+    <mediatype>video/mp4</mediatype>
+    <mediatype>video/x-matroska</mediatype>
+    <mediatype>video/webm</mediatype>
+    <mediatype>audio/flac</mediatype>
+    <mediatype>audio/mpeg</mediatype>
+  </provides>
+  <releases>
+    <release version="0.12.1" date="2026-11-29">
+      <description>
+        <p>Works as a system package (files in /opt/lightcone, launcher at /usr/bin/lightcone):</p>
+        <ul>
+          <li>Open files, folders and URLs from the command line or your file manager; a second launch hands them to the running app</li>
+          <li>Package installs leave updates to the system</li>
+          <li>Hardware decoding on NVIDIA (NVDEC)</li>
+          <li>A desktop entry, icons and this AppStream data ship with the Linux download</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.12.0" date="2026-11-28">
+      <description>
+        <p>The cinema round: pre-show trailers, lights down for smart lights, ticket stubs, reviews and festival nights.</p>
+      </description>
+    </release>
+    <release version="0.11.0" date="2026-11-28">
+      <description>
+        <p>Collection shelves, franchise and director collections and the full Plex watchlist.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -655,7 +655,7 @@ public partial class PlayerScreen : Screen
         _info.Visible = _showInfo;
         if (_showInfo)
         {
-            _info.Text = $"Decoding: {(Svc.HwdecCurrent is "" or "no" ? "software" : Svc.HwdecCurrent)}  ·  Drawing: {Svc.RenderPath}  ·  " +
+            _info.Text = $"Decoding: {(Svc.HwdecCurrent is "" or "no" ? "software" : Svc.HwdecCurrent)} ({Svc.FramePath})  ·  Drawing: {Svc.RenderPath}  ·  " +
                          string.Join("  ·  ", Svc.Tracks.Where(t => t.Selected && t.Kind != Lightcone.Playback.TrackKind.Video).Select(t => t.Label));
         }
     }

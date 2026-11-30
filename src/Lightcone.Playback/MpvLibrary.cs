@@ -6,7 +6,9 @@ namespace Lightcone.Playback;
 /// <summary>
 /// Finds and loads libmpv. Release builds bundle it (lib/ next to the app on Linux and Windows,
 /// Contents/Frameworks in the macOS bundle), so the app never depends on what the system has;
-/// development builds fall back to the system's libmpv. LIGHTCONE_LIBMPV overrides both.
+/// development builds fall back to the system's libmpv. LIGHTCONE_LIBMPV=<path> overrides both
+/// (for example a distro's /usr/lib/libmpv.so.2); if that file can't be loaded or its client API is
+/// too old, the bundled library is used and <see cref="OverrideProblem"/> says why.
 /// </summary>
 public static class MpvLibrary
 {
@@ -92,15 +94,39 @@ public static class MpvLibrary
     private static nint Resolve(string name, Assembly asm, DllImportSearchPath? path) =>
         name == MpvNative.Lib && TryLoad(out _) ? _handle : 0;
 
+    /// <summary>The file LIGHTCONE_LIBMPV named, when that is what got loaded.</summary>
+    public static bool FromOverride { get; private set; }
+
+    /// <summary>Why LIGHTCONE_LIBMPV wasn't used (then the bundled library was), or null.</summary>
+    public static string? OverrideProblem { get; private set; }
+
+    /// <summary>The oldest client API Lightcone works with (mpv 0.33+: render API with the options we set).</summary>
+    public static readonly Version MinApi = new(2, 0);
+
+    /// <summary>The environment variable that points Lightcone at another libmpv (a system one, a debug build).</summary>
+    public const string OverrideVariable = "LIGHTCONE_LIBMPV";
+
     private static void Load()
     {
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+        var overridePath = Environment.GetEnvironmentVariable(OverrideVariable);
+        if (!string.IsNullOrWhiteSpace(overridePath))
+        {
+            if (TryCandidate(overridePath, out var h, out var api, out var why))
+            {
+                Use(overridePath, h, api);
+                FromOverride = true;
+                return;
+            }
+            OverrideProblem = $"{OverrideVariable}={overridePath}: {why}; using the bundled libmpv instead";
+        }
         var tried = new List<string>();
         // The app binary's folder first (a Godot export keeps its .NET assemblies, and so
         // AppContext.BaseDirectory, in a data_* subfolder), then the assemblies' folder.
-        var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
-        var candidates = Candidates(exeDir, CurrentOs, Environment.GetEnvironmentVariable("LIGHTCONE_LIBMPV"))
+        var candidates = Candidates(exeDir, CurrentOs, null)
             .Concat(Candidates(AppContext.BaseDirectory, CurrentOs, null))
             .Distinct();
+        string? lastWhy = null;
         foreach (var c in candidates)
         {
             if (Path.IsPathRooted(c) && !File.Exists(c))
@@ -108,24 +134,98 @@ public static class MpvLibrary
                 continue;
             }
             tried.Add(c);
-            if (NativeLibrary.TryLoad(c, out var h))
+            if (TryCandidate(c, out var h, out var api, out var why))
             {
-                if (!NativeLibrary.TryGetExport(h, "mpv_render_context_create", out _))
-                {
-                    continue;  // too old: no render API
-                }
-                _handle = h;
-                LoadedFrom = c;
-                var v = MpvNative.mpv_client_api_version();
-                ApiVersion = $"{v >> 16}.{v & 0xffff}";
-                if (v >> 16 < 2)
-                {
-                    _handle = 0;
-                    _error = $"libmpv at {c} is too old (client API {ApiVersion}, need 2.0 or newer)";
-                }
+                Use(c, h, api);
                 return;
             }
+            lastWhy = $"{c}: {why}";
         }
-        _error = $"libmpv not found (tried {string.Join(", ", tried)})";
+        _error = lastWhy != null && lastWhy.Contains("client API", StringComparison.Ordinal)
+            ? $"libmpv at {lastWhy}"
+            : $"libmpv not found (tried {string.Join(", ", tried)})";
+    }
+
+    private static void Use(string path, nint handle, Version api)
+    {
+        _handle = handle;
+        LoadedFrom = path;
+        ApiVersion = $"{api.Major}.{api.Minor}";
+    }
+
+    /// <summary>
+    /// Loads one candidate and checks it: the render API is there and the client API is new enough.
+    /// The version is read through the candidate's own export, never the P/Invoke binding (which
+    /// would stay bound to a rejected library). A rejected library is unloaded again.
+    /// </summary>
+    private static unsafe bool TryCandidate(string path, out nint handle, out Version api, out string why)
+    {
+        handle = 0;
+        api = new Version(0, 0);
+        if (Path.IsPathRooted(path) && !File.Exists(path))
+        {
+            why = "file not found";
+            return false;
+        }
+        nint h;
+        try
+        {
+            h = NativeLibrary.Load(path);
+        }
+        catch (Exception e) when (e is DllNotFoundException or BadImageFormatException)
+        {
+            why = "could not be loaded (" + e.Message.Split('\n')[0] + ")";
+            return false;
+        }
+        if (!NativeLibrary.TryGetExport(h, "mpv_render_context_create", out _) || !NativeLibrary.TryGetExport(h, "mpv_client_api_version", out var fn))
+        {
+            NativeLibrary.Free(h);
+            why = "not a libmpv with the render API";
+            return false;
+        }
+        var v = ((delegate* unmanaged[Cdecl]<ulong>)fn)();
+        api = new Version((int)(v >> 16), (int)(v & 0xffff));
+        if (api < MinApi)
+        {
+            NativeLibrary.Free(h);
+            why = $"client API {api.Major}.{api.Minor} is too old (need {MinApi.Major}.{MinApi.Minor} or newer)";
+            return false;
+        }
+        handle = h;
+        why = "";
+        return true;
+    }
+
+    /// <summary>
+    /// The hardware decoders FFmpeg was built with, when it is linked into the loaded libmpv (as in
+    /// Lightcone's bundle): found by FFmpeg's hwaccel names in the file ("h264_nvdec"...). Null when
+    /// that can't be told (libmpv not loaded, or a system libmpv with FFmpeg in separate libraries).
+    /// libmpv itself has no way to list them: it accepts any hwdec name and skips missing ones.
+    /// </summary>
+    public static IReadOnlyList<string>? BuiltInHwaccels() => (_hwaccels ??= new(ScanHwaccels)).Value;
+
+    private static Lazy<IReadOnlyList<string>?>? _hwaccels;
+
+    private static IReadOnlyList<string>? ScanHwaccels()
+    {
+        if (LoadedFrom is not { } path || !Path.IsPathRooted(path) || !File.Exists(path))
+        {
+            return null;
+        }
+        var bytes = File.ReadAllBytes(path);
+        var found = new List<string>();
+        foreach (var (name, marker) in new[]
+        {
+            ("vaapi", "h264_vaapi"), ("nvdec", "h264_nvdec"), ("vulkan", "h264_vulkan"), ("vdpau", "h264_vdpau"),
+            ("videotoolbox", "h264_videotoolbox"), ("d3d11va", "h264_d3d11va"), ("dxva2", "h264_dxva2"),
+        })
+        {
+            var m = System.Text.Encoding.ASCII.GetBytes(marker + "\0");
+            if (bytes.AsSpan().IndexOf(m) >= 0)
+            {
+                found.Add(name);
+            }
+        }
+        return found.Count > 0 ? found : null;
     }
 }

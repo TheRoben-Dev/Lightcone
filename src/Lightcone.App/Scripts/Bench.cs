@@ -82,7 +82,8 @@ public partial class Bench : Node
             lines.Add($"file         {svc.Current?.PlayUrl ?? "-"}");
             lines.Add($"render       {svc.RenderPath}");
             lines.Add($"video        {P("video-codec")} {P("width")}x{P("height")} @ {P("container-fps")} fps");
-            lines.Add($"hwdec        {P("hwdec-current")} (asked: {P("hwdec")})");
+            lines.Add($"hwdec        {P("hwdec-current")} ({svc.FramePath}; asked: {P("hwdec")}; GPU {svc.Vendor})");
+            lines.Add($"libmpv       {Lightcone.Playback.MpvLibrary.LoadedFrom} (client API {Lightcone.Playback.MpvLibrary.ApiVersion}){(Lightcone.Playback.MpvLibrary.OverrideProblem is { } why ? " - " + why : "")}");
             lines.Add($"dropped      vo {P("frame-drop-count")}, decoder {P("decoder-frame-drop-count")}, mistimed {P("mistimed-frame-count")}");
             lines.Add($"audio        {P("audio-codec-name")} {P("audio-params/channel-count")} ch");
             // Subtitle tracks as the demuxer found them: Blu-ray rips should list hdmv_pgs_subtitle.

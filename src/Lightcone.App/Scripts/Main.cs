@@ -72,6 +72,11 @@ public partial class Main : Control
 
     public Screen Top => _stack[^1];
 
+    /// <summary>The player page is somewhere on the stack (on top, or under an overlay such as Options).</summary>
+    public bool PlayerOpen => _stack.Any(s => s is PlayerScreen);
+
+    private Lightcone.Core.AppInstance? _instance;
+
     /// <summary>Seconds since the last button, key, click or stick move.</summary>
     public double IdleSeconds => _idle;
 
@@ -120,6 +125,14 @@ public partial class Main : Control
         {
             AppLog.Error("startup: " + startupError);
         }
+        // `Lightcone.x86_64 movie.mkv` while Lightcone already runs: hand it over and leave.
+        var open = OpenFiles.FromCommandLine();
+        if (open.HasItems && OpenFiles.ForwardToRunning(open, host?.Paths ?? new Lightcone.Core.AppPaths()))
+        {
+            SetProcess(false);
+            GetTree().Quit(0);
+            return;
+        }
         if (RendererPick.RestartIfNeeded())
         {
             SetProcess(false);
@@ -151,6 +164,7 @@ public partial class Main : Control
         BuildBackground();
         _player = new PlayerService();
         AddChild(_player);
+        AddChild(new OpenFiles());
         AddChild(new PhoneRemote());
         AddChild(new CinemaDirector());
 
@@ -227,6 +241,7 @@ public partial class Main : Control
         }
         CrashReport.CheckPrevious(Host!.PidFile, Host.Paths.LogsDir);
         WritePidFile();
+        StartInstanceSocket();
         Host!.Library.Changed += () => Callable.From(RefreshLibraryScreens).CallDeferred();
         // Plex servers show what was saved at once; this brings them up to date in the background.
         _ = Host.Plex.RefreshAllAsync();
@@ -243,10 +258,12 @@ public partial class Main : Control
         PrefetchTrivia();
         _player.SleepFired += () => Callable.From(() => Toast("Sleep timer: playback stopped. Your spot is saved.")).CallDeferred();
 
-        if (args.Contains("--open=appearance"))
+        // `-- --open=<settings pane>` (appearance after a theme restart; updates, playback... for screenshots).
+        if (args.FirstOrDefault(a => a.StartsWith("--open=", StringComparison.Ordinal) && a.Length > 7) is { } openPane)
         {
             _tab = Array.IndexOf(TabNames, "Settings");
-            var settings = new SettingsScreen { StartIn = "Appearance" };
+            var pane = openPane[7..];
+            var settings = new SettingsScreen { StartIn = char.ToUpperInvariant(pane[0]) + pane[1..] };
             _stack.Add(settings);
             _content.AddChild(settings);
             UpdateChrome();
@@ -258,7 +275,6 @@ public partial class Main : Control
 
         var smoke = Array.IndexOf(args, "--smoke");
         var sounds = Array.IndexOf(args, "--render-sounds");
-        var play = args.FirstOrDefault(a => a.StartsWith("--play=", StringComparison.Ordinal));
         if (sounds >= 0 && sounds + 1 < args.Length)
         {
             Feedback.WriteAll(args[sounds + 1]);
@@ -278,15 +294,41 @@ public partial class Main : Control
         {
             AddChild(new Bench(bench.Contains('=') ? bench[(bench.IndexOf('=') + 1)..] : null));
         }
-        else if (play != null)
+        else if (open.HasItems)
         {
-            // `Lightcone -- --play=<file or URL>`: open a file straight in the player (also used by "Open with").
-            var url = play["--play=".Length..];
-            MediaActions.Play(new MediaItem { Id = "file:" + url, Title = Path.GetFileNameWithoutExtension(url), Kind = MediaKind.Movie, SourceId = "file", SourceName = "File", PlayUrl = url });
+            // `lightcone <file, folder or URL>...` (or "Open with"): straight to the player, Home underneath.
+            OpenFiles.Instance.Start(open, launchedForFiles: true, selfTest: args.Contains("--self-test") || OS.GetEnvironment("LIGHTCONE_SELF_TEST") == "1");
         }
         else if (!ShowWhatsNew() && Host is { Settings.CheckForUpdates: true, Updater.CanSelfUpdate: true })
         {
             CheckForAppUpdate(silent: true);
+        }
+    }
+
+    /// <summary>Listens for later launches (`lightcone file.mkv`), which hand their items to this app. Linux and macOS.</summary>
+    private void StartInstanceSocket()
+    {
+        if (!Lightcone.Core.AppInstance.Supported || Host == null)
+        {
+            return;
+        }
+        var path = Lightcone.Core.AppInstance.SocketPath(Host.Paths);
+        _instance = Lightcone.Core.AppInstance.Listen(path, msg => Callable.From(() => OpenFiles.Instance.Handle(msg)).CallDeferred());
+        if (_instance == null)
+        {
+            // An app that's restarting (update, renderer) may still hold it for a moment.
+            AppLog.Info("single instance: another Lightcone holds the socket; trying again shortly");
+            var retry = new Godot.Timer { WaitTime = 2, OneShot = false, Autostart = true };
+            var tries = 0;
+            retry.Timeout += () =>
+            {
+                _instance ??= Lightcone.Core.AppInstance.Listen(path, msg => Callable.From(() => OpenFiles.Instance.Handle(msg)).CallDeferred());
+                if (_instance != null || ++tries >= 5)
+                {
+                    retry.QueueFree();
+                }
+            };
+            AddChild(retry);
         }
     }
 
@@ -631,6 +673,10 @@ public partial class Main : Control
             return;
         }
         var updater = Host.Updater;
+        if (updater.Packaged)
+        {
+            return;  // the system's package manager updates this copy
+        }
         AppRelease? release;
         try
         {
@@ -694,8 +740,9 @@ public partial class Main : Control
     public void RestartApp(params string[] extra)
     {
         AppLog.Info($"restart ({string.Join(' ', extra)})");
-        var user = OS.GetCmdlineUserArgs().Where(a => !a.StartsWith("--open=", StringComparison.Ordinal)).Concat(extra).ToList();
-        var args = OS.GetCmdlineArgs().ToList();
+        var cwd = OpenFiles.LaunchDir();
+        var user = Lightcone.Core.OpenArgs.WithoutItems(OS.GetCmdlineUserArgs(), cwd).Where(a => !a.StartsWith("--open=", StringComparison.Ordinal)).Concat(extra).ToList();
+        var args = Lightcone.Core.OpenArgs.WithoutItems(OS.GetCmdlineArgs(), cwd).ToList();
         if (user.Count > 0)
         {
             args.Add("--");
@@ -709,7 +756,7 @@ public partial class Main : Control
     {
         try
         {
-            AppUpdater.Relaunch(exe, OS.GetCmdlineUserArgs());
+            AppUpdater.Relaunch(exe, Lightcone.Core.OpenArgs.WithoutItems(OS.GetCmdlineUserArgs(), OpenFiles.LaunchDir()));
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
         {
@@ -725,6 +772,7 @@ public partial class Main : Control
         AppLog.Info("quit");
         IdleInhibit.Release();
         _gamescope?.Dispose();
+        _instance?.Dispose();
         try
         {
             if (Host != null && File.Exists(Host.PidFile))
@@ -1302,6 +1350,9 @@ public partial class Main : Control
     public void Toast(string text) => _toast.Show(text);
 
     public bool ToastShowing => _toast.Visible;
+
+    /// <summary>A toast (an error, say) is still on screen.</summary>
+    public bool ToastActive => _toast.Active;
 
     private ulong _triviaAt;
 

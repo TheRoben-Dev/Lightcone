@@ -212,6 +212,24 @@ public sealed class SteamShortcuts
         return added;
     }
 
+    /// <summary>Removes every entry <paramref name="match"/> picks (renumbering the rest). Returns how many went.</summary>
+    public int RemoveWhere(Func<VdfMap, bool> match)
+    {
+        var all = Entries.ToList();
+        var kept = all.Where(e => !match(e)).ToList();
+        if (kept.Count == all.Count)
+        {
+            return 0;
+        }
+        var list = new VdfMap();
+        for (var i = 0; i < kept.Count; i++)
+        {
+            list[i.ToString(System.Globalization.CultureInfo.InvariantCulture)] = kept[i];
+        }
+        _root["shortcuts"] = list;
+        return all.Count - kept.Count;
+    }
+
     /// <summary>Removes the shortcut with this app id. Returns true if one was removed.</summary>
     public bool Remove(uint appId)
     {

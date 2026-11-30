@@ -16,10 +16,12 @@ public static class SteamSetup
     /// <summary>The steam-art folder shipped next to the app.</summary>
     public static string ArtDir(string installDir) => Path.Combine(installDir, Platform.IsMacOS ? "Contents/Resources/steam-art" : "steam-art");
 
-    public static SteamShortcut Shortcut(string installDir) => new()
+    /// <param name="launcher">What Steam starts, when not the app binary in <paramref name="installDir"/>
+    /// (a package's /usr/bin/lightcone, which starts the app in the same process).</param>
+    public static SteamShortcut Shortcut(string installDir, string? launcher = null) => new()
     {
         AppName = AppName,
-        Exe = Path.Combine(installDir, Platform.IsMacOS ? "Contents/MacOS/Lightcone" : Platform.AppBinary),
+        Exe = launcher ?? Path.Combine(installDir, Platform.IsMacOS ? "Contents/MacOS/Lightcone" : Platform.AppBinary),
         StartDir = installDir,
         Icon = File.Exists(Path.Combine(ArtDir(installDir), "icon.png")) ? Path.Combine(ArtDir(installDir), "icon.png") : "",
         Tags = ["Media"],
@@ -33,15 +35,60 @@ public static class SteamSetup
         return dirs.Count > 0 && dirs.All(d => SteamShortcuts.Load(d).Find(id) != null);
     }
 
+    /// <summary>
+    /// An entry named Lightcone that isn't <paramref name="current"/> but starts the same install
+    /// (or a Lightcone binary that no longer exists).
+    /// </summary>
+    internal static bool IsStale(Lightcone.Core.Steam.VdfMap e, SteamShortcut current, string installDir)
+    {
+        var name = e.Str("AppName") ?? e.Str("appname") ?? "";
+        if (!name.Equals(AppName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var exe = (e.Str("Exe") ?? e.Str("exe") ?? "").Trim().Trim('"');
+        if (exe.Length == 0 || SteamShortcut.ComputeAppId($"\"{exe}\"", name) == current.AppId || PathEq(exe, current.Exe))
+        {
+            return false;
+        }
+        var file = Path.GetFileName(exe);
+        var ours = file is "Lightcone.x86_64" or "lightcone" or "Lightcone.exe" or "Lightcone";
+        if (!ours)
+        {
+            return false;
+        }
+        if (!File.Exists(exe))
+        {
+            return true;
+        }
+        return PathEq(Path.GetDirectoryName(Real(exe)) ?? "", Real(installDir));
+    }
+
+    private static string Real(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? Path.GetFullPath(path).TrimEnd('/', '\\');
+        }
+        catch (IOException)
+        {
+            return path;
+        }
+    }
+
+    private static bool PathEq(string a, string b) =>
+        string.Equals(a.TrimEnd('/', '\\'), b.TrimEnd('/', '\\'), Platform.PathComparison);
+
     /// <summary>True in Game Mode (gamescope session), where Steam can't be closed from an app.</summary>
     public static bool InGameMode =>
         Platform.IsLinux && (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP")?.Contains("gamescope", StringComparison.OrdinalIgnoreCase) == true ||
         Environment.GetEnvironmentVariable("SteamGamepadUI") == "1");
 
     /// <summary>Adds (or updates) the shortcut and its art. Returns the number of accounts changed.</summary>
-    public static int Add(string home, string installDir)
+    public static int Add(string home, string installDir, string? launcher = null)
     {
-        if (!File.Exists(Shortcut(installDir).Exe))
+        if (!File.Exists(Shortcut(installDir, launcher).Exe))
         {
             throw new InvalidOperationException("Lightcone isn't installed from a release here, so there's no app for Steam to start.");
         }
@@ -56,10 +103,17 @@ public static class SteamSetup
         {
             throw new InvalidOperationException("No Steam account found on this device. Sign in to Steam once, then try again.");
         }
-        var s = Shortcut(installDir);
+        var s = Shortcut(installDir, launcher);
         foreach (var d in dirs)
         {
             var file = SteamShortcuts.Load(d);
+            // One Lightcone per install: drop older shortcuts to this same install under another
+            // path (the app binary vs /usr/bin/lightcone) and ones whose program is gone.
+            var gone = file.RemoveWhere(e => IsStale(e, s, installDir));
+            if (gone > 0)
+            {
+                AppLog.Info($"Steam: removed {gone} old Lightcone shortcut(s) in {d}");
+            }
             file.AddOrUpdate(s);
             file.Save();
             SteamShortcuts.InstallArtwork(d, s.AppId, ArtDir(installDir));

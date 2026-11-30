@@ -3,7 +3,19 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
-## 0.12.0
+## 0.12.1
+
+Lightcone on Linux fits in as a system package, and opens files.
+
+- Open files and links from the command line or your file manager: `lightcone movie.mkv`, several files or a folder (played in order), `file://` links and http(s) URLs. Video plays in the player, music in the music player, and backing out or reaching the end leaves you on Home (or quits, with `--quit-on-end`). Opened files stay out of your library, your watch history and Plex/Jellyfin; only the spot you stopped at is remembered on this device.
+- Only one Lightcone: opening a file while Lightcone runs hands it to the open window and brings it to the front. `--enqueue` adds it to what's playing instead.
+- A missing or broken file shows an error instead of a black player.
+- Linux menu entry with Lightcone's icon, listed under "Open with" for video and audio files, plus AppStream data for software centres. The install script uses these too.
+- Package installs (in /opt/lightcone, with /usr/bin/lightcone) leave updates to your package manager: Settings → Updates says "Updates are handled by your system", there is no update check, and nothing is written inside the install folder.
+- Add to Steam from a package install uses the path you ran it from, never makes a second Lightcone shortcut, and just says so when Steam hasn't been signed in to yet.
+- NVIDIA: video decodes on the GPU with NVDEC, straight into the picture without a trip through system memory. AMD and Intel (Steam Deck, ROG Ally) keep VA-API. Anything that can't be decoded on the GPU quietly falls back to the CPU. The info overlay in the player shows which decoder is in use and how frames get to the screen.
+- `LIGHTCONE_LIBMPV` can point at your system's libmpv. If it doesn't load or is too old, Lightcone says so in the log and uses its own.
+
 
 The cinema round. Everything here is optional: Settings → Cinema turns each part on or off.
 
