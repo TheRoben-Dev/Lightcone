@@ -297,7 +297,7 @@ public class LinuxDesktopTests : IDisposable
         var host = new AppHost(paths, systemDefaults: Reader);
         Assert.Equal(1, reads);
         var folder = Assert.Single(host.Settings.LocalFolders);
-        Assert.Equal(Path.Combine(paths.Home, "Videos/Savefile Clips"), folder.Path);
+        Assert.Equal(paths.Home.TrimEnd('/') + "/Videos/Savefile Clips", folder.Path);
         Assert.True(File.Exists(paths.SettingsFile));
         // The folder doesn't exist yet: kept, listed with nothing in it.
         var source = Assert.Single(host.Folders);
