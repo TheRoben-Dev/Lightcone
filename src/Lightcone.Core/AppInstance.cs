@@ -24,6 +24,7 @@ public sealed class AppInstance : IDisposable
     private readonly string _path;
     private readonly Action<InstanceMessage> _onMessage;
     private readonly CancellationTokenSource _cts = new();
+    private readonly Thread _thread;
 
     public static bool Supported => !OperatingSystem.IsWindows();
 
@@ -34,8 +35,8 @@ public sealed class AppInstance : IDisposable
         _listener = listener;
         _path = path;
         _onMessage = onMessage;
-        var t = new Thread(AcceptLoop) { IsBackground = true, Name = "lightcone-instance" };
-        t.Start();
+        _thread = new Thread(AcceptLoop) { IsBackground = true, Name = "lightcone-instance" };
+        _thread.Start();
     }
 
     /// <summary>
@@ -132,6 +133,12 @@ public sealed class AppInstance : IDisposable
             Socket client;
             try
             {
+                // Poll, never block in accept(): on macOS closing a socket doesn't wake a thread
+                // blocked in accept(), so Dispose would hang waiting for it.
+                if (!_listener.Poll(200_000, SelectMode.SelectRead))
+                {
+                    continue;
+                }
                 client = _listener.Accept();
             }
             catch (Exception e) when (e is SocketException or ObjectDisposedException)
@@ -182,6 +189,10 @@ public sealed class AppInstance : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
+        if (Thread.CurrentThread != _thread)
+        {
+            _thread.Join(TimeSpan.FromSeconds(2));
+        }
         _listener.Dispose();
         try
         {
