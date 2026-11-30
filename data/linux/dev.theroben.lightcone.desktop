@@ -12,4 +12,4 @@ StartupWMClass=Lightcone
 SingleMainWindow=true
 Categories=AudioVideo;Player;Video;Audio;
 Keywords=movies;tv;shows;music;jellyfin;plex;media;player;steam deck;
-MimeType=video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/vnd.avi;video/mpeg;video/mp2t;video/ogg;video/x-ogm+ogg;video/x-flv;video/3gpp;video/x-ms-wmv;audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/x-wav;audio/wav;audio/mp4;audio/aac;audio/x-m4a;audio/x-matroska;audio/x-aiff;audio/x-ms-wma;
+MimeType=video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/vnd.avi;video/mpeg;video/mp2t;video/ogg;video/x-ogm+ogg;video/x-flv;video/3gpp;video/x-ms-wmv;audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/x-wav;audio/wav;audio/mp4;audio/aac;audio/x-m4a;audio/x-matroska;audio/x-aiff;audio/x-ms-wma;x-scheme-handler/lightcone;

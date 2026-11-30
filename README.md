@@ -74,6 +74,44 @@ Lightcone can be packaged with its files in `/opt/lightcone` and the launcher li
 - `lightcone steam-add` writes the path you ran it from (`/usr/bin/lightcone`, or the app binary in `/opt/lightcone`). It replaces older Lightcone shortcuts to the same install, so running it twice doesn't add a second one, and it exits 0 with a note when Steam has no user config yet.
 - Stable releases are tagged `v<version>` with `SHA256SUMS` next to the tarball. Server and TV releases use their own prefixes (`server-v*`, `tizen-v*`, `androidtv-v*`, `web-v*`), so filter on `v[0-9]*`.
 
+### Linux: media keys and desktop controls (MPRIS)
+
+On Linux, Lightcone registers on the D-Bus session bus as `org.mpris.MediaPlayer2.lightcone`, so the KDE Plasma media applet, the lock screen, media keys, KDE Connect, `playerctl` and anything else that speaks MPRIS can see and control it. This works in desktop mode, in controller mode and inside a gamescope session (Steam Deck Game Mode, Bazzite).
+
+- Shown: title, show or artist, season or album, length, and the poster (a `file://` path into `~/.cache/lightcone/art`). Server items are identified by their `lightcone://play/<id>` URI, never by a server URL with its token.
+- Controls: play, pause, play/pause, stop, next, previous (the previous episode, track or queue item), seek, set position, volume, speed (Rate, 0.25 to 4) and shuffle for a show. There's no repeat in Lightcone's queue, so LoopStatus isn't offered. `OpenUri` takes the same items as the command line. Raise brings the window to the front; Quit quits.
+- Property changes are signalled as they happen, and `Seeked` is emitted after any jump (a seek, a chapter, a skipped intro, a resume point), so progress bars stay right without polling.
+- No session bus (some minimal sessions): one line in `app.log`, and the app carries on. `LIGHTCONE_NO_MPRIS=1` turns it off.
+- Lightcone runs once per user, so the name has no `.instance<pid>` suffix. That suffix only appears if a copy that's restarting still holds the plain name.
+
+### Linux: library search from the desktop
+
+```sh
+lightcone search --json "blade runner"   # up to 20 results as JSON
+lightcone search amelie                  # the same, one per line
+lightcone play 'plex-1a2b:4321'          # play a result in the running Lightcone (or start it)
+xdg-open 'lightcone://play/plex-1a2b%3A4321'
+```
+
+- Results: `[{ "id", "kind": "movie|episode|show|album|track|clip", "title", "subtitle", "year", "source": "local|jellyfin|plex", "art": <file path or null>, "uri": "lightcone://play/<id>" }]`.
+- Search matches titles, show names and artists, ignoring case and accents ("amelie" finds "Amélie"), best matches first.
+- It reads only what this device has saved: a small index the app rewrites a few seconds after the library changes (`~/.cache/lightcone/search-index.tsv`), or, before Lightcone has ever run, the Plex and Jellyfin caches and folder indexes. It never starts the app, never touches the single-instance socket and never uses the network. With 30,000 items it answers in about 0.3 s. `art` is a picture already in the art cache, or null.
+- Music results are left out when the Music tab is off. The sample library is never included.
+- A show or album plays its next episode or track, with resume and server sync as if you'd picked it in the app. The desktop entry handles `lightcone://` links.
+
+### Linux: folders and system defaults
+
+A system image or package can give every new user folders in their library. Put this in `/usr/share/lightcone/defaults.json`:
+
+```json
+{ "localFolders": [{ "path": "~/Videos/Savefile Clips", "name": "Clips", "kind": "videos" }] }
+```
+
+- It's read once, when a user's `settings.json` is first created, and never again. After that the user's settings win (Sources → the folder → Remove from Lightcone).
+- `~` is the user's home. A folder that doesn't exist yet is kept and listed empty until it appears, and then it fills in by itself.
+- `kind`: `videos` lists clips (their own Home row named after the folder, never mixed into Movies; a subfolder such as a game's name shows under the title), `movies` lists one movie per file, with the year taken from the file name. Other kinds are listed as `videos` for now.
+- Folders are scanned on this device only (no TMDB lookups yet). They're watched for new files while Lightcone runs.
+
 ### Linux: hardware decoding and `LIGHTCONE_LIBMPV`
 
 The hardware decoders tried depend on the GPU that draws Lightcone:

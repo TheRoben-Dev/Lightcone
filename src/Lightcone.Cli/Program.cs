@@ -16,6 +16,10 @@ internal static class Cli
           lightcone                         start Lightcone (or bring the running one to the front)
           lightcone [options] <item>...     play files, folders or URLs straight away, as a queue in
                                             the order given (Linux and macOS)
+          lightcone search [--json] <text>  find movies, shows, episodes, music and clips in the library
+                                            saved on this device (Linux; no network, doesn't start the app)
+          lightcone play <id>               play a library item (an id from search) in the running
+                                            Lightcone, or start one (Linux)
           lightcone version                 show the installed version
           lightcone settings                print the settings file path and contents
           lightcone probe                   check that libmpv loads, and print its version and decoders
@@ -23,7 +27,8 @@ internal static class Cli
                                             restarts Steam around it)
           lightcone --help                  this help
 
-        Items: local paths (relative or absolute), file:// URIs and http(s):// URLs. A folder plays
+        Items: local paths (relative or absolute), file:// URIs, http(s):// URLs and library items
+        as lightcone://play/<id> (what search --json gives as "uri"). A folder plays
         its video and audio files in natural sort order. Audio opens in the music player. Opened
         items are not added to the library or synced to Jellyfin / Plex; only the resume position
         is kept on this device. When playback ends or you back out, Lightcone stays on Home.
@@ -42,7 +47,7 @@ internal static class Cli
           LIGHTCONE_PACKAGED=1      behave as a package-manager install: no in-app updates
         """;
 
-    private static readonly string[] Commands = ["version", "settings", "probe", "steam-add", "help"];
+    private static readonly string[] Commands = ["version", "settings", "probe", "steam-add", "search", "play", "help"];
 
     /// <summary>The install folder: the folder of this binary, or on macOS the .app bundle around it.</summary>
     private static string InstallDir()
@@ -61,6 +66,21 @@ internal static class Cli
         {
             Console.WriteLine(Usage);
             return 0;
+        }
+        // Search answers from the saved library only: no app, no single-instance socket, no network.
+        if (args.Length > 0 && args[0] == "search" && OperatingSystem.IsLinux())
+        {
+            return Search(args[1..]);
+        }
+        if (args.Length > 0 && args[0] == "play" && OperatingSystem.IsLinux())
+        {
+            if (args.Length != 2 || args[1].Length == 0)
+            {
+                Console.Error.WriteLine("usage: lightcone play <id>   (ids come from `lightcone search --json`)");
+                return 2;
+            }
+            var uri = Lightcone.Core.ItemUri.Is(args[1]) ? args[1] : Lightcone.Core.ItemUri.For(args[1]);
+            return Open(["--", uri]);
         }
         if (OperatingSystem.IsWindows() && args.Length == 0)
         {
@@ -204,6 +224,55 @@ internal static class Cli
         Console.Error.WriteLine($"lightcone: couldn't start {exe} (errno {Marshal.GetLastSystemError()})");
         return 1;
     }
+
+    /// <summary>`lightcone search [--json] &lt;text&gt;`: up to 20 library items, as JSON or one per line.</summary>
+    private static int Search(string[] args)
+    {
+        var json = args.Contains("--json");
+        var text = string.Join(' ', args.Where(a => a != "--json"));
+        var paths = new Lightcone.Core.AppPaths();
+        IReadOnlyList<Lightcone.Host.Desktop.SearchHit> hits = [];
+        if (text.Trim().Length > 0)
+        {
+            // The index the app keeps (fast); before Lightcone has ever run, the saved library itself.
+            IEnumerable<Lightcone.Host.Desktop.SearchEntry> entries;
+            if (Lightcone.Host.Desktop.SearchIndex.Read(paths.SearchIndexFile) is { } index)
+            {
+                entries = index;
+            }
+            else
+            {
+                var host = new AppHost(paths);
+                // A folder never indexed (first run): a quick look, at most half a second.
+                using (var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(500)))
+                {
+                    foreach (var f in host.Folders.Where(f => !f.Indexed && f.Exists))
+                    {
+                        f.ScanNow(budget.Token);
+                    }
+                }
+                var lib = host.Library;
+                var types = lib.Sources.ToDictionary(s => s.Id, s => s.Type);
+                entries = Lightcone.Host.Desktop.DesktopSearch.Entries(lib.All.Where(i => lib.Music || !i.IsMusic), id => types.GetValueOrDefault(id), lib.Find, paths.ArtCacheDir).ToList();
+            }
+            hits = Lightcone.Host.Desktop.DesktopSearch.Search(entries, text);
+        }
+        if (json)
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(hits, SearchJson));
+            return 0;
+        }
+        foreach (var h in hits)
+        {
+            Console.WriteLine($"{h.Id}\t{h.Kind}\t{h.Title}{(h.Subtitle is { } st ? "  ·  " + st : "")}{(h.Year is { } y ? $" ({y})" : "")}");
+        }
+        return 0;
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions SearchJson = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private static string? ReadDriver(Lightcone.Core.AppPaths paths)
     {

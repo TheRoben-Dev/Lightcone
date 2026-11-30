@@ -76,6 +76,7 @@ public partial class Main : Control
     public bool PlayerOpen => _stack.Any(s => s is PlayerScreen);
 
     private Lightcone.Core.AppInstance? _instance;
+    private Lightcone.Host.Desktop.SearchIndexWriter? _searchIndex;
 
     /// <summary>Seconds since the last button, key, click or stick move.</summary>
     public double IdleSeconds => _idle;
@@ -167,6 +168,10 @@ public partial class Main : Control
         AddChild(new OpenFiles());
         AddChild(new PhoneRemote());
         AddChild(new CinemaDirector());
+        if (MprisBridge.Wanted && host != null)
+        {
+            AddChild(new MprisBridge());  // media keys, the Plasma media applet, KDE Connect (Linux)
+        }
 
         _chrome = new Control { MouseFilter = MouseFilterEnum.Ignore };
         _chrome.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -246,6 +251,18 @@ public partial class Main : Control
         // Plex servers show what was saved at once; this brings them up to date in the background.
         _ = Host.Plex.RefreshAllAsync();
         _ = Host.Jellyfin.RefreshAllAsync();
+        // Local folders show their saved index at once; a scan picks up what changed, and they're watched from then on.
+        foreach (var folder in Host.Folders)
+        {
+            folder.Watch();
+            _ = folder.RefreshAsync();
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            // What `lightcone search` reads: rewritten a few seconds after the library changes.
+            _searchIndex = new Lightcone.Host.Desktop.SearchIndexWriter(Host);
+            _searchIndex.Kick();
+        }
         _player.Changed += () => Callable.From(UpdatePlaying).CallDeferred();
         // Downloads carry on from last time; what was watched offline goes back to the servers once they answer.
         Host.Downloads.Kick();
@@ -773,6 +790,7 @@ public partial class Main : Control
         IdleInhibit.Release();
         _gamescope?.Dispose();
         _instance?.Dispose();
+        _searchIndex?.Dispose();
         try
         {
             if (Host != null && File.Exists(Host.PidFile))
@@ -1116,6 +1134,21 @@ public partial class Main : Control
     }
 
     /// <summary>Opens the full-screen player for what's playing now.</summary>
+    /// <summary>
+    /// Brings the window to the front (a second launch, MPRIS Raise). X11 uses _NET_ACTIVE_WINDOW, so
+    /// the desktop may only flash the taskbar entry, by its focus-stealing rules.
+    /// </summary>
+    public void Raise()
+    {
+        var w = GetWindow();
+        if (w.Mode == Window.ModeEnum.Minimized)
+        {
+            w.Mode = Window.ModeEnum.Windowed;
+        }
+        DisplayServer.WindowMoveToForeground();
+        DisplayServer.WindowRequestAttention();
+    }
+
     public void ShowPlayer()
     {
         if (_stack.Count > 0 && _stack[^1] is PlayerScreen)

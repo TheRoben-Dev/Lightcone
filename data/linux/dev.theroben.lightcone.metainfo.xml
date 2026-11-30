@@ -78,6 +78,16 @@
     <mediatype>audio/mpeg</mediatype>
   </provides>
   <releases>
+    <release version="0.12.2" date="2026-11-30">
+      <description>
+        <p>Part of the Linux desktop:</p>
+        <ul>
+          <li>Media keys, the Plasma media controls, the lock screen and KDE Connect control Lightcone (MPRIS), also in Game Mode</li>
+          <li>Search the library from the command line (lightcone search --json) and play a result (lightcone play)</li>
+          <li>Folders on this device in the library, set up by the system on first run</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.12.1" date="2026-11-29">
       <description>
         <p>Works as a system package (files in /opt/lightcone, launcher at /usr/bin/lightcone):</p>
