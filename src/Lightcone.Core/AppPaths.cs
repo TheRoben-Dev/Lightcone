@@ -66,6 +66,9 @@ public sealed class AppPaths
 
     public string LogsDir => Path.Combine(Data, "logs");
 
+    /// <summary>What `lightcone search` reads (written by the app whenever the library changes; Linux).</summary>
+    public string SearchIndexFile => Path.Combine(Cache, "search-index.tsv");
+
     private static string? NonEmpty(string? s) => string.IsNullOrEmpty(s) ? null : s;
 
     private static string Xdg(Func<string, string?> env, string name, string home, string fallback)

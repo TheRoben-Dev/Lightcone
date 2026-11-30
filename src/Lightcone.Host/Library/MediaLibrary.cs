@@ -598,7 +598,7 @@ public sealed partial class MediaLibrary
         {
             rows.Add(new HomeRow("festivals", "Festival nights", festivals));
         }
-        var kinds = _music ? new[] { MediaKind.Movie, MediaKind.Show, MediaKind.Album } : [MediaKind.Movie, MediaKind.Show];
+        var kinds = _music ? new[] { MediaKind.Movie, MediaKind.Show, MediaKind.Album, MediaKind.Clip } : [MediaKind.Movie, MediaKind.Show, MediaKind.Clip];
         foreach (var s in _sources)
         {
             foreach (var kind in kinds)
@@ -606,8 +606,9 @@ public sealed partial class MediaLibrary
                 var items = s.Items.Where(i => i.Kind == kind).OrderByDescending(LastAdded).Take(perRow).ToList();
                 if (items.Count > 0)
                 {
-                    var what = kind switch { MediaKind.Movie => "Movies", MediaKind.Show => "Shows", _ => "Music" };
-                    rows.Add(new HomeRow($"{s.Id}:{kind}", $"{what} · {s.Name}", items));
+                    // A clips folder's row is just its name ("Clips"), with wide tiles like episodes.
+                    var what = kind switch { MediaKind.Movie => "Movies", MediaKind.Show => "Shows", MediaKind.Clip => null, _ => "Music" };
+                    rows.Add(new HomeRow($"{s.Id}:{kind}", what == null ? s.Name : $"{what} · {s.Name}", items, Wide: kind == MediaKind.Clip));
                 }
             }
         }

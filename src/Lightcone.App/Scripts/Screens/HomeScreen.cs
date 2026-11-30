@@ -72,11 +72,21 @@ public partial class HomeScreen : Screen
             col.AddChild(r);
         }
         _first = hero.Play;
-        Callable.From(() =>
+        void Link()
         {
             if (!IsInstanceValid(this))
             {
                 return;
+            }
+            if (!IsInsideTree())
+            {
+                // Rebuilt while the player covers Home (a library refresh): link once it's shown again.
+                Connect(Node.SignalName.TreeEntered, Callable.From(() => Callable.From(Link).CallDeferred()), (uint)ConnectFlags.OneShot);
+                return;
+            }
+            if (!IsInstanceValid(hero.Play) || !hero.Play.IsInsideTree() || mediaRows.Any(r => !IsInstanceValid(r) || !r.IsInsideTree()))
+            {
+                return;  // this build was already replaced by a newer one, which links its own rows
             }
             var firstRow = mediaRows.FirstOrDefault()?.Tiles.FirstOrDefault();
             if (usherButtons is { Count: > 0 })
@@ -90,7 +100,8 @@ public partial class HomeScreen : Screen
                 MediaRow.LinkRows(mediaRows, hero.Play);
                 Focus.Row(heroButtons, below: firstRow);
             }
-        }).CallDeferred();
+        }
+        Callable.From(Link).CallDeferred();
     }
 
     private (Control Panel, Button Play, List<Control> Buttons) BuildHero(MediaItem item, bool resume)
