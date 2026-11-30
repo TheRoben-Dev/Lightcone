@@ -84,7 +84,7 @@ public sealed class MprisServer : IDisposable
         {
             return a;
         }
-        return env("XDG_RUNTIME_DIR") is { Length: > 0 } run && Path.Combine(run, "bus") is var bus && exists(bus) ? "unix:path=" + bus : null;
+        return env("XDG_RUNTIME_DIR") is { Length: > 0 } run && run.TrimEnd('/') + "/bus" is var bus && exists(bus) ? "unix:path=" + bus : null;
     }
 
     /// <summary>

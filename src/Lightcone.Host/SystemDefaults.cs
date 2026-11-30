@@ -60,10 +60,10 @@ public static class SystemDefaults
         return list;
     }
 
-    /// <summary>"~" and "~/x" in the user's home; anything else as given.</summary>
+    /// <summary>"~" and "~/x" in the user's home; anything else as given. Linux paths, so always '/'.</summary>
     public static string Expand(string path, string home) =>
         path == "~" ? home
-        : path.StartsWith("~/", StringComparison.Ordinal) ? System.IO.Path.Combine(home, path[2..])
+        : path.StartsWith("~/", StringComparison.Ordinal) ? home.TrimEnd('/') + "/" + path[2..]
         : path;
 
     /// <summary>

@@ -256,7 +256,9 @@ public sealed partial class LocalFolderSource : IMediaSource, IDisposable
             year = int.Parse(m.Groups["year"].Value, System.Globalization.CultureInfo.InvariantCulture);
         }
         var parent = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file)) ?? "";
-        var inSub = !string.Equals(System.IO.Path.GetDirectoryName(file)?.TrimEnd('/'), folder.Path.TrimEnd('/'), StringComparison.Ordinal);
+        // Windows' GetDirectoryName turns '/' into '\', so compare with one kind of separator.
+        static string? Norm(string? p) => (System.IO.Path.DirectorySeparatorChar == '\\' ? p?.Replace('\\', '/') : p)?.TrimEnd('/');
+        var inSub = !string.Equals(Norm(System.IO.Path.GetDirectoryName(file)), Norm(folder.Path), StringComparison.Ordinal);
         return new MediaItem
         {
             Id = id,
