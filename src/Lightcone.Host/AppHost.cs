@@ -21,6 +21,22 @@ public sealed record AppSettings
     /// <summary>Desktop mode library view: "grid" or "list".</summary>
     public string DesktopView { get; init; } = "grid";
 
+    /// <summary>Desktop mode: interface size in percent of the OS display scale; 0 = follow the OS (Automatic).</summary>
+    public int UiScale { get; init; }
+
+    /// <summary>Desktop mode: hide the mouse cursor after a few idle seconds while a video plays full screen.
+    /// Off by default: Desktop mode never hides the cursor unless asked to.</summary>
+    public bool HideCursorFullscreen { get; init; }
+
+    /// <summary>Desktop mode: the sidebar shows icons only.</summary>
+    public bool SidebarCollapsed { get; init; }
+
+    /// <summary>Desktop mode: poster size in the grid, in percent (80 to 160).</summary>
+    public int PosterSize { get; init; } = 100;
+
+    /// <summary>Desktop mode: the window's last position and size (in screen pixels), maximized flag and screen.</summary>
+    public DesktopWindowState? DesktopWindow { get; init; }
+
     /// <summary>Turns off UI animations.</summary>
     public bool ReduceMotion { get; init; }
 
@@ -331,3 +347,6 @@ public sealed class AppHost
         File.Move(tmp, path, overwrite: true);
     }
 }
+
+/// <summary>Where the Desktop mode window was when Lightcone last closed.</summary>
+public sealed record DesktopWindowState(int X, int Y, int Width, int Height, bool Maximized, int Screen);

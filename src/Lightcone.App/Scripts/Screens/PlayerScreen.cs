@@ -1,3 +1,4 @@
+using Lightcone.App.Desktop;
 using Lightcone.Host;
 using Godot;
 using Lightcone.App.Playback;
@@ -186,10 +187,35 @@ public partial class PlayerScreen : Screen
         Svc.Finished += OnFinished;
         TreeExiting += () =>
         {
+            if (Desktop && Input.MouseMode != Input.MouseModeEnum.Visible)
+            {
+                Input.MouseMode = Input.MouseModeEnum.Visible;  // the opt-in full screen hide ends with the player
+            }
             Svc.Changed -= OnChanged;
             Svc.Finished -= OnFinished;
         };
         OnChanged();
+    }
+
+    private Button? _mute;
+    private HSlider? _volume;
+    private bool _volumeSync;
+    private bool _volumeDrag;
+
+    /// <summary>Keeps the volume slider and mute glyph in step with mpv (wheel, phone remote, sleep fade).</summary>
+    private void SyncVolume()
+    {
+        if (_volume == null || _mute == null || _osd.Modulate.A < 0.01f)
+        {
+            return;
+        }
+        _volumeSync = true;
+        if (!_volumeDrag)
+        {
+            _volume.Value = Svc.Volume;
+        }
+        _volumeSync = false;
+        _mute.Text = Svc.Muted ? "🔇" : _volume.Value < 50 ? "🔉" : "🔊";
     }
 
     private HBoxContainer DesktopControls()
@@ -213,6 +239,30 @@ public partial class PlayerScreen : Screen
         _prevChapter = B("⏮", "Previous chapter (Page Up)", () => StepChapter(-1));
         _nextChapter = B("⏭", "Next chapter (Page Down)", () => StepChapter(1));
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+        _mute = B("🔊", "Mute · the mouse wheel over the picture changes the volume", Svc.ToggleMute);
+        _volume = new HSlider
+        {
+            MinValue = 0,
+            MaxValue = 150,
+            Step = 1,
+            Value = Svc.Volume,
+            CustomMinimumSize = new Vector2(120, 40),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            FocusMode = FocusModeEnum.None,
+            TooltipText = "Volume",
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+        };
+        _volume.ValueChanged += v =>
+        {
+            if (!_volumeSync)
+            {
+                Svc.Volume = v;
+                Poke();
+            }
+        };
+        _volume.DragStarted += () => _volumeDrag = true;
+        _volume.DragEnded += _ => _volumeDrag = false;
+        row.AddChild(_volume);
         B("Options", "Audio, subtitles, speed, timing, sleep timer, Night mode, Clear voices and chapters (A)", () => App.Push(new TrackPickerPage()));
         B("Mini player", "Keep playing in the mini player while you browse", App.MinimizePlayer);
         B("Full screen", "Full screen (F)", ToggleFullscreen);
@@ -228,6 +278,11 @@ public partial class PlayerScreen : Screen
     private static void ToggleFullscreen()
     {
         var w = Main.Instance.GetWindow();
+        if (UiLayout.Desktop)
+        {
+            DesktopWindow.ToggleFullscreen(w);
+            return;
+        }
         w.Mode = w.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen;
     }
 
@@ -601,9 +656,17 @@ public partial class PlayerScreen : Screen
         Svc.Paced = !show && _osd.Modulate.A <= 0.001f && Svc.HasVideo && Main.Instance.TopOrNull == this
             && Main.Instance.IdleSeconds > 1.5 && !Main.Instance.ToastShowing && !_intro.Visible && !_skip.Visible && !_card.Visible && !_preview.Visible;
         _pausedIcon.Visible = paused && Svc.Current != null;
+        SyncVolume();
         if (Desktop)
         {
-            Input.MouseMode = show ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
+            // Desktop mode keeps the cursor. Only an opt-in setting hides it, and only over a full
+            // screen video once the controls have faded.
+            var hide = !show && Host.Settings.HideCursorFullscreen && Svc.HasVideo && DesktopWindow.IsFullscreen(GetWindow());
+            var mode = hide ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
+            if (Input.MouseMode != mode)
+            {
+                Input.MouseMode = mode;
+            }
         }
         var d = Svc.Duration;
         var pos = Svc.DisplayPosition;
@@ -755,6 +818,15 @@ public partial class PlayerScreen : Screen
                 break;
             case InputEventMouseButton { Pressed: true } when _card.Visible && _askStill:
                 break;  // answer the question with its buttons
+            case InputEventMouseButton { Pressed: true } wheel when Desktop && wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown:
+                // The wheel over the picture: volume, like most desktop players.
+                Svc.NudgeVolume(wheel.ButtonIndex == MouseButton.WheelUp ? 5 : -5);
+                if (Svc.VolumeText is { } vol)
+                {
+                    App.Toast(vol);
+                }
+                Poke();
+                break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true } when Desktop:
                 ToggleFullscreen();
                 break;

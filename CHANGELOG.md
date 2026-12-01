@@ -3,6 +3,19 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.13.0
+
+A proper Desktop mode: made for a mouse and keyboard, sharp at any display scaling, and the cursor stays put.
+
+- The mouse cursor is never hidden in the Desktop layout (it used to vanish on every move). Settings → Layout can hide it over a full screen video once the controls fade, off by default.
+- Follows your display scaling: on Linux Lightcone now runs as a native Wayland app on Plasma, GNOME and other Wayland desktops, so 125% / 150% fractional scaling is sharp instead of blurry, and it follows the window to another monitor. X11 sessions use your desktop's scale (Xft.dpi, GDK_SCALE, QT_SCALE_FACTOR); Windows uses each monitor's DPI; macOS Retina as before. Steam's Game Mode stays on X11. `LIGHTCONE_DISPLAY=x11` opts out of Wayland.
+- Interface size (Settings → Layout, or Ctrl + / Ctrl − / Ctrl 0) on top of the display's scale, and Poster size (Settings, or Ctrl + mouse wheel).
+- The window remembers its size, position, monitor and maximized state. F11 or Alt+Enter toggle full screen. Smaller windows work: the sidebar folds to icons, toolbars move to their own line.
+- A bar above every page with a back button and a breadcrumb (click a step to go back to it), full screen and a keyboard shortcut sheet (?). Alt+← goes back too.
+- Posters react to the mouse: they lift, and a play button and a ⋯ menu fade in. Right-click a title (or press M) for quick actions: play, resume or start over, details, the show of an episode, watched, watchlist. With a controller, Start on a title opens the same actions.
+- Rows show ‹ › arrows on hover; the mouse wheel scrolls the page, Shift+wheel scrolls a row.
+- Player: a volume slider and mute button, the mouse wheel over the picture changes the volume, and files dropped on the window play.
+
 ## 0.12.1
 
 Lightcone on Linux fits in as a system package, and opens files.

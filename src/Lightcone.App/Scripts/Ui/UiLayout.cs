@@ -1,5 +1,5 @@
-using Lightcone.Host;
 using Godot;
+using Lightcone.Host;
 
 namespace Lightcone.App.Ui;
 
@@ -13,9 +13,6 @@ public static class UiLayout
     public const string Auto = "auto";
     public const string Controller = "controller";
     public const string DesktopId = "desktop";
-
-    /// <summary>Desktop layout: UI scale relative to the controller layout.</summary>
-    private const float DesktopScale = 0.9f;
 
     /// <summary>True while the desktop layout is in use.</summary>
     public static bool Desktop { get; private set; }
@@ -47,25 +44,17 @@ public static class UiLayout
     {
         var desktop = Resolve(setting);
         var changed = desktop != Desktop;
+        if (Desktop && changed)
+        {
+            Lightcone.App.Desktop.DesktopWindow.Save(window);  // back to the same place next time
+        }
         Desktop = desktop;
         // Mouse tooltips only in the desktop layout: with a controller the (hidden) pointer sits
         // still in the middle of the screen, and a tooltip would pop up under it mid-movie.
         ProjectSettings.SetSetting("gui/timers/tooltip_delay_sec", desktop ? 1.2 : 86400.0);
         if (desktop)
         {
-            var scale = DesktopScale * Math.Max(1f, DisplayServer.ScreenGetScale());
-            window.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
-            window.ContentScaleFactor = scale;
-            window.MinSize = new Vector2I((int)(1280 * scale), (int)(800 * scale));
-            if (window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen)
-            {
-                window.Mode = Window.ModeEnum.Windowed;
-                var screen = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
-                var size = new Vector2I(Math.Min(screen.Size.X, (int)(1600 * scale)), Math.Min(screen.Size.Y, (int)(1000 * scale)));
-                window.Size = size;
-                window.Position = screen.Position + (screen.Size - size) / 2;
-            }
-            window.Unresizable = false;
+            Lightcone.App.Desktop.DesktopWindow.Enter(window, changed);
         }
         else
         {

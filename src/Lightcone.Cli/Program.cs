@@ -184,6 +184,16 @@ internal static class Cli
             argv.Add(driver);
             Environment.SetEnvironmentVariable("LIGHTCONE_GL_RELAUNCHED", "1");
         }
+        // Native Wayland is the default on Linux desktops; Steam's Game Mode (gamescope) and the
+        // LIGHTCONE_DISPLAY=x11 opt out stay on X11 (the app checks too, but this saves a restart).
+        Func<string, string?> env = Environment.GetEnvironmentVariable;
+        if (env("LIGHTCONE_DISPLAY")?.Trim().ToLowerInvariant() == "x11" || env("SteamGamepadUI") == "1"
+            || env("XDG_CURRENT_DESKTOP")?.Contains("gamescope", StringComparison.OrdinalIgnoreCase) == true
+            || !string.IsNullOrEmpty(env("GAMESCOPE_WAYLAND_DISPLAY")))
+        {
+            argv.Add("--display-driver");
+            argv.Add("x11");
+        }
         if (request.HasItems || request.Enqueue || request.QuitOnEnd)
         {
             argv.Add("--");

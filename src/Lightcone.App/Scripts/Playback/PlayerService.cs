@@ -366,6 +366,15 @@ public partial class PlayerService : Node
 
     public void ToggleMute() => Guard(() => _mpv?.Command("cycle", "mute"));
 
+    /// <summary>mpv's volume in percent (100 = as mixed, up to 150), for the desktop player's slider.</summary>
+    public double Volume
+    {
+        get => _mpv?.GetDouble("volume") ?? 100;
+        set => Guard(() => _mpv?.SetString("volume", Math.Clamp(value, 0, 150).ToString("0", System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    public bool Muted => _mpv?.GetString("mute") == "yes";
+
     /// <summary>The last volume change, for a toast.</summary>
     public string? VolumeText { get; private set; }
 

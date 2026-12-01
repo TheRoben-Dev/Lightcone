@@ -8,7 +8,8 @@ namespace Lightcone.App.Ui;
 /// - a finger that moves more than a few pixels in any direction is a swipe, never a press: the
 ///   press on whatever is under it is cancelled, and over a list the list scrolls (with momentum);
 /// - touching a list while it is still flinging only stops it, like on a phone;
-/// - the mouse cursor is never drawn (clicks and taps still work).
+/// - in Controller mode the mouse cursor is never drawn (clicks and taps still work); Desktop mode
+///   always shows it.
 /// </summary>
 public static class TouchScroll
 {
@@ -83,7 +84,7 @@ public static class TouchScroll
     {
         if (!_down)
         {
-            return false;  // hover: nothing to do, the cursor is hidden anyway
+            return false;  // hover: the GUI handles it
         }
         if (_swallowRelease && !_dragging)
         {
@@ -178,7 +179,8 @@ public static class TouchScroll
 
     private static void HideCursor()
     {
-        if (Input.MouseMode != Input.MouseModeEnum.Hidden)
+        // Desktop mode is used with a mouse: the cursor stays (this used to hide it on every move).
+        if (!UiLayout.Desktop && Input.MouseMode != Input.MouseModeEnum.Hidden)
         {
             Input.MouseMode = Input.MouseModeEnum.Hidden;
         }

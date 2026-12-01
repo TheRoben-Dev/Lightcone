@@ -431,6 +431,118 @@ public partial class SmokeTest : Node
         AddRelease10Steps();
         AddRelease11Steps();
         AddRelease12Steps();
+        AddRelease13Steps();
+    }
+
+    /// <summary>0.13 Desktop mode: big window, hover, right-click menu, poster size, breadcrumb, shortcuts, narrow window.</summary>
+    private void AddRelease13Steps()
+    {
+        PosterTile? Tile(string title) => FindFocusable(GetTree().Root, title) as PosterTile;
+        void Mouse(Control? c, MouseButton button)
+        {
+            if (c == null)
+            {
+                throw new InvalidOperationException("nothing to click");
+            }
+            var at = c.GetGlobalRect().GetCenter();
+            var vp = c.GetViewport();
+            vp.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at }, true);
+            vp.PushInput(new InputEventMouseButton { ButtonIndex = button, Pressed = true, Position = at, GlobalPosition = at }, true);
+            vp.PushInput(new InputEventMouseButton { ButtonIndex = button, Pressed = false, Position = at, GlobalPosition = at }, true);
+        }
+        void Wheel(bool up, bool ctrl)
+        {
+            var at = GetViewport().GetVisibleRect().GetCenter();
+            var e = new InputEventMouseButton { ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = true, CtrlPressed = ctrl, Position = at, GlobalPosition = at, Factor = 1 };
+            GetViewport().PushInput(e, true);
+        }
+        Step("v13-desktop-wide", () =>
+        {
+            Main.Instance.ApplyLayout("desktop");
+            var w = GetWindow();
+            w.Size = DisplayServer.ScreenGetSize();
+            w.Position = Vector2I.Zero;
+            Main.Instance.SwitchTab("Movies");
+            GD.Print($"smoke: desktop window {w.Size}, UI scale {Lightcone.App.Desktop.DesktopWindow.Applied}, cursor {Input.MouseMode}");
+        }, wait: 1.5, tab: "Movies");
+        Step("v13-desktop-measure", () =>
+        {
+            var top = Main.Instance.TopOrNull!;
+            void Dump(Node n, int depth)
+            {
+                if (n is Control c && depth < 5)
+                {
+                    GD.Print($"smoke: sb {new string(' ', depth * 2)}{n.GetType().Name} min {c.GetCombinedMinimumSize()} '{(n as Button)?.Text}'");
+                }
+                foreach (var ch in n.GetChildren())
+                {
+                    Dump(ch, depth + 1);
+                }
+            }
+            Dump(FindType<Lightcone.App.Desktop.Sidebar>(GetTree().Root)!, 0);
+            GD.Print($"smoke: viewport {GetViewport().GetVisibleRect()}, window {GetWindow().Size}, scale {GetWindow().ContentScaleFactor}, page {top.GetGlobalRect()}, sidebar {FindType<Lightcone.App.Desktop.Sidebar>(GetTree().Root)?.GetGlobalRect()}");
+        }, wait: 0.3, tab: "Movies");
+        Step("v13-hover-tile", () => HoverOver(Tile("Glass Orbit"), 0.5f), wait: 0.8, tab: "Movies");
+        Step("v13-cursor-visible", () =>
+        {
+            if (Input.MouseMode != Input.MouseModeEnum.Visible)
+            {
+                throw new InvalidOperationException($"cursor is {Input.MouseMode} in Desktop mode");
+            }
+        }, wait: 0.2, tab: "Movies");
+        Step("v13-context-menu", () => Mouse(Tile("Glass Orbit"), MouseButton.Right), wait: 0.8, tab: "Movies");
+        Step("v13-context-close", () => Key(Godot.Key.Escape), wait: 0.6, tab: "Movies");
+        Step("v13-poster-bigger", () =>
+        {
+            Wheel(true, true);
+            Wheel(true, true);
+        }, wait: 1.0, tab: "Movies");
+        Step("v13-poster-reset", () =>
+        {
+            Wheel(false, true);
+            Wheel(false, true);
+        }, wait: 1.0, tab: "Movies");
+        Step("v13-detail", () =>
+        {
+            Tile("Glass Orbit")?.GrabFocus();
+            Key(Godot.Key.Enter);
+        }, wait: 1.2, tab: "Movies");
+        Step("v13-player", () =>
+        {
+            Main.Instance.Host!.SaveSettings(Main.Instance.Host.Settings with { ProjectorIntro = false, PreShowTrailers = 0 });
+            Key(Godot.Key.Enter);
+        }, wait: 2.5, tab: "Movies");
+        Step("v13-player-controls", () => HoverOver(FindType<SeekBar>(GetTree().Root), 0.3f), wait: 0.6, tab: "Movies");
+        Step("v13-player-stop", () =>
+        {
+            PlayerService.Instance.Stop();
+            Main.Instance.GoBack();
+        }, wait: 1.2, tab: "Movies");
+        Step("v13-breadcrumb-back", () => Main.Instance.GoBack(), wait: 1.0, tab: "Movies");
+        Step("v13-home-wide", () => Key(Godot.Key.Key1, ctrl: true), wait: 1.2, tab: "Home");
+        Step("v13-row-hover", () => HoverOver(FindType<MediaRow>(GetTree().Root), 0.5f), wait: 0.8, tab: "Home");
+        Step("v13-shortcuts", Lightcone.App.Desktop.ShortcutSheet.Toggle, wait: 0.8, tab: "Home");
+        Step("v13-shortcuts-close", () => Key(Godot.Key.Escape), wait: 0.6, tab: "Home");
+        Step("v13-zoom-in", () => Key(Godot.Key.Equal, ctrl: true), wait: 1.0, tab: "Home");
+        Step("v13-zoom-reset", () => Key(Godot.Key.Key0, ctrl: true), wait: 1.0, tab: "Home");
+        Step("v13-narrow", () =>
+        {
+            var w = GetWindow();
+            w.Size = new Vector2I(860, 640);
+        }, wait: 1.2, tab: "Home");
+        Step("v13-narrow-movies", () => Key(Godot.Key.Key2, ctrl: true), wait: 1.2, tab: "Movies");
+        Step("v13-settings-layout", () =>
+        {
+            GetWindow().Size = DisplayServer.ScreenGetSize();
+            Main.Instance.SwitchTab("Settings");
+            FindFocusable(GetTree().Root, "Controller or desktop layout, and keyboard shortcuts.")?.GrabFocus();
+            Press(Pad.Accept);
+        }, wait: 1.2, tab: "Settings");
+        Step("v13-done", () =>
+        {
+            GetWindow().Size = new Vector2I(1280, 800);
+            Main.Instance.ApplyLayout("auto");
+        }, wait: 1.2);
     }
 
     /// <summary>Stands in for a signed-in Plex watchlist: two titles the sample library doesn't have.</summary>
