@@ -195,7 +195,8 @@ public static class OpenArgs
     }
 
     /// <summary>
-    /// One argument as something mpv can open: an absolute local path, or an http(s) URL as given.
+    /// One argument as something mpv can open: an absolute local path, or an http(s) URL as given
+    /// (or a library item's lightcone://play/ URI, see <see cref="ItemUri"/>).
     /// Relative paths resolve against <paramref name="cwd"/>; file:// URIs are percent-decoded
     /// (Godot already decodes them in its own argument list, so a path that exists as given wins).
     /// Null for what isn't a path or URL (other schemes).
@@ -209,6 +210,10 @@ public static class OpenArgs
         if (IsUrl(arg))
         {
             return arg;
+        }
+        if (ItemUri.Is(arg))
+        {
+            return ItemUri.IdOf(arg) != null ? arg : null;  // a library item: played from the library
         }
         if (arg.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
@@ -283,7 +288,7 @@ public static class OpenArgs
         var list = new List<string>();
         foreach (var item in items)
         {
-            if (!IsUrl(item) && Directory.Exists(item))
+            if (!IsUrl(item) && !ItemUri.Is(item) && Directory.Exists(item))
             {
                 IEnumerable<string> files;
                 try

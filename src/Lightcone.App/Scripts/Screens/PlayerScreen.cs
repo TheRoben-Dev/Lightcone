@@ -256,7 +256,7 @@ public partial class PlayerScreen : Screen
         {
             if (!_volumeSync)
             {
-                Svc.Volume = v;
+                Svc.SetVolume(v);
                 Poke();
             }
         };

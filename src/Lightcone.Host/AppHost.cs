@@ -224,6 +224,11 @@ public sealed record AppSettings
 
     /// <summary>What fills the bars around scope films: "black", "curtain" or "vignette".</summary>
     public string ScopeMatte { get; init; } = "black";
+
+    // ---- Linux desktop (0.12.2) ----
+
+    /// <summary>Folders on this device in the library (from the system's defaults.json on first run).</summary>
+    public List<LocalFolder> LocalFolders { get; init; } = [];
 }
 
 /// <summary>
@@ -270,12 +275,13 @@ public sealed class AppHost
 
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
-    public AppHost(AppPaths? paths = null, HttpClient? http = null)
+    /// <param name="systemDefaults">Reads the system's defaults.json (tests pass their own; null = <see cref="SystemDefaults.FilePath"/>).</param>
+    public AppHost(AppPaths? paths = null, HttpClient? http = null, Func<string, string?>? systemDefaults = null)
     {
         Paths = paths ?? new AppPaths();
         Directory.CreateDirectory(Paths.Config);
         Directory.CreateDirectory(Paths.Data);
-        Settings = LoadJson<AppSettings>(Paths.SettingsFile) ?? new AppSettings();
+        Settings = LoadJson<AppSettings>(Paths.SettingsFile) ?? FirstSettings(systemDefaults);
         Updater = new AppUpdater(http);
         if (Settings.UpdateChannel is { } channel)
         {
@@ -288,6 +294,7 @@ public sealed class AppHost
             Festivals = Settings.Festivals,
         };
         ApplyDemo(Settings.DemoLibrary);
+        ApplyFolders(Settings.LocalFolders);
         Plex = new Plex.PlexService(Library, Paths.Config, Paths.Data, http);
         Jellyfin = new Jellyfin.JellyfinService(Library, Paths.Config, Paths.Data, http);
         LightconeServer = new Server.LightconeServerLink(Paths.Config, Jellyfin, http);
@@ -314,6 +321,56 @@ public sealed class AppHost
         }
     }
 
+    /// <summary>
+    /// Settings for a user who has none yet: the defaults, plus the system's defaults.json when there
+    /// is one. Saved straight away in that case, so the system file is never read again.
+    /// </summary>
+    private AppSettings FirstSettings(Func<string, string?>? systemDefaults)
+    {
+        if (File.Exists(Paths.SettingsFile))
+        {
+            return new AppSettings();  // there, but unreadable: not a first run
+        }
+        var settings = SystemDefaults.Apply(new AppSettings(), Paths.Home, out var found, systemDefaults);
+        if (found)
+        {
+            try
+            {
+                SaveJson(Paths.SettingsFile, settings);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn($"settings: couldn't save first-run settings ({e.Message})");
+            }
+        }
+        return settings;
+    }
+
+    private readonly List<LocalFolderSource> _folders = [];
+
+    /// <summary>The local folders in the library (one source each).</summary>
+    public IReadOnlyList<LocalFolderSource> Folders => _folders;
+
+    /// <summary>Where each folder's index of files is kept.</summary>
+    public string FolderIndexDir => Path.Combine(Paths.Data, "folders");
+
+    /// <summary>Makes the library's folder sources match <paramref name="folders"/> (indexes load at once; scans are up to the caller).</summary>
+    public void ApplyFolders(IReadOnlyList<LocalFolder> folders)
+    {
+        foreach (var gone in _folders.Where(s => folders.All(f => f != s.Folder)).ToList())
+        {
+            Library.Remove(gone.Id);
+            gone.Dispose();
+            _folders.Remove(gone);
+        }
+        foreach (var f in folders.Where(f => _folders.All(s => s.Folder != f)))
+        {
+            var source = new LocalFolderSource(f, FolderIndexDir);
+            _folders.Add(source);
+            Library.Add(source);
+        }
+    }
+
     /// <summary>The app's pid file (one running instance).</summary>
     public string PidFile => Path.Combine(Paths.Runtime, "lightcone-app.pid");
 
@@ -324,6 +381,7 @@ public sealed class AppHost
         Library.Music = settings.MusicTab;
         Library.AutoCollections = settings.AutoCollections;
         Library.Festivals = settings.Festivals;
+        ApplyFolders(settings.LocalFolders);
         SettingsChanged?.Invoke(settings);
     }
 

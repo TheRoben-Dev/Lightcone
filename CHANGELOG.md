@@ -16,6 +16,14 @@ A proper Desktop mode: made for a mouse and keyboard, sharp at any display scali
 - Rows show ‹ › arrows on hover; the mouse wheel scrolls the page, Shift+wheel scrolls a row.
 - Player: a volume slider and mute button, the mouse wheel over the picture changes the volume, and files dropped on the window play.
 
+## 0.12.2
+
+Lightcone on Linux becomes part of the desktop, on KDE Plasma and in Game Mode.
+
+- Media keys, the Plasma media controls (panel and lock screen), KDE Connect and anything else that speaks MPRIS now show what's playing in Lightcone, with its poster, and control it: play, pause, stop, next, previous, seeking, volume, speed and shuffle. This works in Desktop and Controller mode and in Game Mode.
+- Search your library from the desktop: `lightcone search --json <text>` finds movies, shows, episodes, music and clips by title, show or artist, ignoring case and accents. It works from what's saved on this device, without starting Lightcone or going online. `lightcone play <id>` (or a `lightcone://play/…` link) plays a result in the running Lightcone, or starts it.
+- Folders on this device: a system can set up folders for new users (in /usr/share/lightcone/defaults.json), such as a clips folder. Videos in it get their own Home row and show up in search. A folder that isn't there yet fills in once it appears. Sources lists each folder, can look for new videos and can remove it.
+
 ## 0.12.1
 
 Lightcone on Linux fits in as a system package, and opens files.
