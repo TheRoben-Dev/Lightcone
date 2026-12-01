@@ -366,6 +366,95 @@ public partial class PlayerService : Node
 
     public void ToggleMute() => Guard(() => _mpv?.Command("cycle", "mute"));
 
+    /// <summary>mpv's volume in percent (100 = as mixed; the media volume setting is a separate gain), 0 while muted.</summary>
+    public double Volume
+    {
+        get
+        {
+            if (_mpv == null)
+            {
+                return 100;
+            }
+            if (Property("mute") == "yes")
+            {
+                return 0;
+            }
+            return double.TryParse(Property("volume"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 100;
+        }
+    }
+
+    /// <summary>Sets the volume in percent, 0 to 150 (MPRIS, the desktop's volume slider for Lightcone).</summary>
+    public void SetVolume(double percent)
+    {
+        var v = Math.Clamp(percent, 0, 150);
+        Guard(() =>
+        {
+            _mpv?.SetString("mute", "no");
+            _mpv?.SetString("volume", Num(v));
+        });
+        VolumeText = $"Volume {v:0}%";
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// What plays before the current item: the previous film of a programme or queue, the previous
+    /// episode, or the previous track of the album. Null in a shuffle or at the start.
+    /// </summary>
+    public MediaItem? PreviousFor(MediaItem? cur)
+    {
+        if (cur == null || ShuffleShow != null)
+        {
+            return null;
+        }
+        if (Programme is { } prog && prog.FindIndex(f => f.Id == cur.Id) is var at && at >= 0)
+        {
+            return at > 0 ? prog[at - 1] : null;
+        }
+        if (cur.Kind == MediaKind.Episode)
+        {
+            return Host.Library.PreviousEpisode(cur);
+        }
+        if (cur.Kind == MediaKind.Track && cur.ParentId is { } album)
+        {
+            return Host.Library.Children(album).Where(t => t.Playable).TakeWhile(t => t.Id != cur.Id).LastOrDefault();
+        }
+        return null;
+    }
+
+    /// <summary>Plays <see cref="PreviousFor"/> from its start; null when there is none.</summary>
+    public MediaItem? PlayPrevious()
+    {
+        if (PreviousFor(Current) is not { } prev)
+        {
+            return null;
+        }
+        AutoRun = 0;
+        AppLog.Info($"previous: {prev.Id}");
+        Play(prev, fromStart: true);
+        return prev;
+    }
+
+    /// <summary>
+    /// Turns shuffle on or off for the show playing without interrupting the episode: on, the next
+    /// episode is a random one (as from the show's Shuffle); off, episodes go on in order.
+    /// </summary>
+    public void SetShuffle(bool on)
+    {
+        if (!on)
+        {
+            ShuffleShow = null;
+        }
+        else if (Current is { Kind: MediaKind.Episode, ParentId: { } show } cur && ShuffleShow != show)
+        {
+            ShuffleShow = show;
+            _shufflePlayed.Clear();
+            _shufflePlayed.Add(cur.Id);
+        }
+        Changed?.Invoke();
+    }
+
+    public bool Muted => _mpv?.GetString("mute") == "yes";
+
     /// <summary>The last volume change, for a toast.</summary>
     public string? VolumeText { get; private set; }
 

@@ -23,6 +23,24 @@ public abstract partial class Screen : MarginContainer
     /// <summary>Full-screen pages (the player) hide the app chrome: header, sidebar, hint bar, mini player.</summary>
     public virtual bool FullScreen => false;
 
+    /// <summary>The page's name in Desktop mode's breadcrumb ("Glass Orbit", "Watchlist").</summary>
+    public virtual string Crumb
+    {
+        get
+        {
+            var n = GetType().Name;
+            foreach (var suffix in new[] { "Screen", "Page" })
+            {
+                if (n.EndsWith(suffix, StringComparison.Ordinal) && n.Length > suffix.Length)
+                {
+                    n = n[..^suffix.Length];
+                }
+            }
+            // "TicketBox" -> "Ticket box"
+            return System.Text.RegularExpressions.Regex.Replace(n, "(?<=[a-z])([A-Z])", m => " " + m.Value.ToLowerInvariant());
+        }
+    }
+
     /// <summary>True in Desktop mode (denser layout, mouse first).</summary>
     protected static bool Desktop => UiLayout.Desktop;
 
@@ -82,7 +100,7 @@ public abstract partial class Screen : MarginContainer
         var left = IsInsideTree() ? GetGlobalRect().Position.X : 0;
         if (left <= 0 && Desktop)
         {
-            left = 260;  // before the first layout: about the sidebar's width
+            left = App.ContentLeft;  // before the first layout: where the content area starts
         }
         return Math.Max(200, view - Math.Max(left, Desktop ? 0 : 40) - (Desktop ? 26 : 40));
     }
@@ -165,6 +183,18 @@ public abstract partial class Screen : MarginContainer
             {
                 f.Restore(scrolls[i]);
             }
+        }
+        // Desktop: a grid built before its page was laid out (or while it slid in) guessed the width;
+        // look again once things have settled, so it never runs past the window's edge.
+        if (UsesWidth && Desktop && IsInsideTree())
+        {
+            GetTree().CreateTimer(0.45).Timeout += () =>
+            {
+                if (IsInstanceValid(this) && IsInsideTree() && IsVisibleInTree() && WidthChanged())
+                {
+                    Rebuild();
+                }
+            };
         }
         // (A page under an open card, rebuilt by a pick on that card, leaves the card its focus.)
         if (IsVisibleInTree() && !(Main.Instance?.TopOrNull is { IsOverlay: true } top && top != this))

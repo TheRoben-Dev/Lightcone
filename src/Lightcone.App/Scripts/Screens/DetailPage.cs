@@ -13,6 +13,8 @@ namespace Lightcone.App.Screens;
 /// </summary>
 public partial class DetailPage : Screen
 {
+    public override string Crumb => _item.Title;
+
     private readonly MediaItem _item;
     private Control? _first;
 

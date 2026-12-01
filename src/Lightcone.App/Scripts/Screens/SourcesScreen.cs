@@ -27,7 +27,10 @@ public partial class SourcesScreen : Screen
             var shows = s.Items.Count(i => i.Kind == MediaKind.Show);
             var albums = s.Items.Count(i => i.Kind == MediaKind.Album);
             var source = s;
-            var row = new ListRow(s.Name, $"{s.Type}  ·  {movies} movies, {shows} shows, {albums} albums", s.Status, s.Online ? UiTheme.Good : UiTheme.Warn,
+            var what = s is LocalFolderSource f
+                ? $"Folder  ·  {f.Folder.Path}"
+                : $"{s.Type}  ·  {movies} movies, {shows} shows, {albums} albums";
+            var row = new ListRow(s.Name, what, s.Status, s.Online ? UiTheme.Good : UiTheme.Warn,
                 onPress: () => SourceOptions(source), help: $"{s.Name} ({s.Type}): {s.Status}");
             row.SetMeta(PosterTile.NoHelp, true);
             col.AddChild(row);
@@ -81,6 +84,32 @@ public partial class SourcesScreen : Screen
 
     private void SourceOptions(IMediaSource s)
     {
+        if (s is LocalFolderSource folder)
+        {
+            App.Push(new ChoicePage($"{folder.Name}: {folder.Folder.Path} ({folder.Status}).",
+                ("Look for new videos", () => App.Busy($"Looking in {folder.Name}…", async (_, ct) =>
+                {
+                    await folder.RefreshAsync(ct);
+                    return folder.Exists;
+                }, ok =>
+                {
+                    if (ok)
+                    {
+                        App.Success($"{folder.Name}: {folder.Status}");
+                    }
+                    else
+                    {
+                        App.Error($"{folder.Folder.Path} isn't there yet. It shows up by itself once it exists.");
+                    }
+                })),
+                ("Remove from Lightcone", () => App.Confirm($"Stop showing {folder.Name}? The videos stay where they are.", "Remove", () =>
+                {
+                    Host.SaveSettings(Host.Settings with { LocalFolders = Host.Settings.LocalFolders.Where(f => f != folder.Folder).ToList() });
+                    Rebuild();
+                })),
+                ("Cancel", () => { })));
+            return;
+        }
         if (s is Lightcone.Host.Plex.PlexSource p)
         {
             App.Push(new ChoicePage($"{p.Name} (Plex): {p.Status}.",

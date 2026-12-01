@@ -76,6 +76,7 @@ public partial class Main : Control
     public bool PlayerOpen => _stack.Any(s => s is PlayerScreen);
 
     private Lightcone.Core.AppInstance? _instance;
+    private Lightcone.Host.Desktop.SearchIndexWriter? _searchIndex;
 
     /// <summary>Seconds since the last button, key, click or stick move.</summary>
     public double IdleSeconds => _idle;
@@ -133,7 +134,7 @@ public partial class Main : Control
             GetTree().Quit(0);
             return;
         }
-        if (RendererPick.RestartIfNeeded())
+        if (DisplayPick.RestartIfNeeded() || RendererPick.RestartIfNeeded())
         {
             SetProcess(false);
             GetTree().Quit();
@@ -167,6 +168,10 @@ public partial class Main : Control
         AddChild(new OpenFiles());
         AddChild(new PhoneRemote());
         AddChild(new CinemaDirector());
+        if (MprisBridge.Wanted && host != null)
+        {
+            AddChild(new MprisBridge());  // media keys, the Plasma media applet, KDE Connect (Linux)
+        }
 
         _chrome = new Control { MouseFilter = MouseFilterEnum.Ignore };
         _chrome.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -190,6 +195,8 @@ public partial class Main : Control
         var ambientLayer = new CanvasLayer { Layer = 50 };
         ambientLayer.AddChild(_ambient);
         AddChild(ambientLayer);
+        _popups = new CanvasLayer { Layer = 45 };
+        AddChild(_popups);
         _toast = new Toast();
         AddChild(_toast);
         _feedback = new Feedback(UiTheme.Name)
@@ -204,7 +211,17 @@ public partial class Main : Control
         {
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
         }
+        Lightcone.App.Ui.PosterTile.DesktopSize = Math.Clamp(host?.Settings.PosterSize ?? 100, 70, 170) / 100f;
         UiLayout.Apply(GetWindow(), host?.Settings.Layout, windowed);
+        // Files dropped on the window play (several make a queue), in either layout.
+        GetWindow().FilesDropped += files =>
+        {
+            if (files.Length > 0 && Host != null)
+            {
+                AppLog.Info($"dropped {files.Length} file(s) on the window");
+                OpenFiles.Instance.Start(new Lightcone.Core.OpenRequest(files), launchedForFiles: false);
+            }
+        };
         BuildChrome();
         AppLog.Info("display: " + DisplayCheck.Describe());
         if (DisplayCheck.SteamResolutionTip() is { } tip)
@@ -246,6 +263,18 @@ public partial class Main : Control
         // Plex servers show what was saved at once; this brings them up to date in the background.
         _ = Host.Plex.RefreshAllAsync();
         _ = Host.Jellyfin.RefreshAllAsync();
+        // Local folders show their saved index at once; a scan picks up what changed, and they're watched from then on.
+        foreach (var folder in Host.Folders)
+        {
+            folder.Watch();
+            _ = folder.RefreshAsync();
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            // What `lightcone search` reads: rewritten a few seconds after the library changes.
+            _searchIndex = new Lightcone.Host.Desktop.SearchIndexWriter(Host);
+            _searchIndex.Kick();
+        }
         _player.Changed += () => Callable.From(UpdatePlaying).CallDeferred();
         // Downloads carry on from last time; what was watched offline goes back to the servers once they answer.
         Host.Downloads.Kick();
@@ -358,6 +387,7 @@ public partial class Main : Control
         _header = null;
         _hints = null;
         _sidebar = null;
+        _topBar = null;
         _mini = null;
         _contentMargin = new MarginContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _contentMargin.AddChild(_content);
@@ -380,10 +410,30 @@ public partial class Main : Control
                 Push(new SearchPage(q));
             };
             _sidebar.ControllerMode += () => ApplyLayout(UiLayout.Controller);
+            _sidebar.SearchOpen += () =>
+            {
+                PopAll();
+                OpenSearch();
+            };
+            _sidebar.CollapseToggled += () =>
+            {
+                if (Host != null && _sidebar != null)
+                {
+                    var expand = _sidebar.Compact;
+                    Host.SaveSettings(Host.Settings with { SidebarCollapsed = !expand });
+                    _sidebarForceWide = expand && NarrowWindow;  // » in a narrow window: wide until it grows
+                    UpdateSidebarWidth();
+                }
+            };
+            _sidebar.SetCompact((Host?.Settings.SidebarCollapsed ?? false) || NarrowWindow, animate: false);
             row.AddChild(_sidebar);
             var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             right.AddThemeConstantOverride("separation", 0);
             row.AddChild(right);
+            _topBar = new Lightcone.App.Desktop.TopBar();
+            _topBar.Back += GoBack;
+            _topBar.PopTo += PopTo;
+            right.AddChild(_topBar);
             right.AddChild(_contentMargin);
             _mini = new MiniPlayer();
             right.AddChild(_mini);
@@ -439,6 +489,10 @@ public partial class Main : Control
         {
             _sidebar.Visible = !full;
         }
+        if (_topBar != null)
+        {
+            _topBar.Visible = !full;
+        }
         if (_mini != null)
         {
             _mini.Visible = !full && _player.Active;
@@ -446,7 +500,8 @@ public partial class Main : Control
         var pad = full ? 0 : UiLayout.Desktop ? 26 : 0;
         foreach (var side in new[] { "left", "right", "top", "bottom" })
         {
-            _contentMargin.AddThemeConstantOverride($"margin_{side}", pad);
+            // (The top bar above the page already leaves room at the top.)
+            _contentMargin.AddThemeConstantOverride($"margin_{side}", side == "top" && _topBar != null && !full ? 8 : pad);
         }
         if (full && _chrome.GetChild(0) is MarginContainer m)
         {
@@ -770,9 +825,14 @@ public partial class Main : Control
     public override void _ExitTree()
     {
         AppLog.Info("quit");
+        if (UiLayout.Desktop && Host != null)
+        {
+            Lightcone.App.Desktop.DesktopWindow.Save(GetWindow());
+        }
         IdleInhibit.Release();
         _gamescope?.Dispose();
         _instance?.Dispose();
+        _searchIndex?.Dispose();
         try
         {
             if (Host != null && File.Exists(Host.PidFile))
@@ -912,12 +972,31 @@ public partial class Main : Control
                 Feedback.Play(Cue.Confirm);
             }
         }
+        if (UiLayout.Desktop && e is InputEventKey { Pressed: true, Echo: false } wk && WindowShortcut(wk))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (_stack.Count > 0 && e is InputEventKey { Pressed: true, CtrlPressed: true } key && Shortcut(_stack[^1], key))
         {
             GetViewport().SetInputAsHandled();
             return;
         }
-        // Desktop: right-click a row or tile = A / Enter.
+        // Desktop: Ctrl + wheel grows or shrinks the posters (grids reflow to fit).
+        if (UiLayout.Desktop && e is InputEventMouseButton { Pressed: true, CtrlPressed: true } cw && cw.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown
+            && _stack.Count > 0 && !_stack[^1].FullScreen)
+        {
+            StepPosterSize(cw.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        // Desktop: right-click a title = its menu at the pointer; any other button = A / Enter.
+        if (UiLayout.Desktop && e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } rc
+            && ItemUnder(GetViewport().GuiGetHoveredControl()) is { } rcItem && ItemMenu.ShowAt(rcItem, rc.Position))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (UiLayout.Desktop && e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }
             && ButtonUnder(GetViewport().GuiGetHoveredControl()) is { Disabled: false } target)
         {
@@ -981,6 +1060,11 @@ public partial class Main : Control
 
     public override void _Process(double delta)
     {
+        if (UiLayout.Desktop)
+        {
+            Lightcone.App.Desktop.DesktopWindow.Process(GetWindow(), delta);
+            UpdateSidebarWidth();
+        }
         if (_gamescope != null)
         {
             UpdateFocus("gamescope");
@@ -1043,6 +1127,12 @@ public partial class Main : Control
         {
             OpenSearch();
         }
+        else if (e.IsActionPressed(Pad.Menu) && !e.IsEcho() && !top.FullScreen && !top.IsOverlay
+            && GetViewport().GuiGetFocusOwner() is { } owner && ItemUnder(owner) is { } focusedItem
+            && (UiLayout.Desktop ? ItemMenu.ShowAt(focusedItem, owner.GetGlobalRect().GetCenter()) : ItemMenu.ShowCard(focusedItem)))
+        {
+            // Start / M on a title: its quick actions (a card with a controller, a menu on the desktop).
+        }
         else if (e.IsActionPressed(Pad.Menu) && _player.Active && !_stack.Any(s => s is PlayerScreen))
         {
             ShowPlayer();
@@ -1059,6 +1149,45 @@ public partial class Main : Control
     }
 
     /// <summary>Ctrl+1–6 pick a section, Ctrl+F searches, the rest go to the screen on top.</summary>
+    /// <summary>Desktop window keys: F11 / Alt+Enter full screen, Ctrl + / − / 0 interface size.</summary>
+    private bool WindowShortcut(InputEventKey key)
+    {
+        var w = GetWindow();
+        var typing = GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit;
+        if (!typing && (key.Keycode == Key.Question || key.Unicode == '?') && _stack.Count > 0 && _stack[^1] is not TextEntryPage)
+        {
+            Lightcone.App.Desktop.ShortcutSheet.Toggle();
+            return true;
+        }
+        if (key.AltPressed && key.Keycode == Key.Left && !typing)
+        {
+            GoBack();
+            return true;
+        }
+        if (key.Keycode == Key.F11 || (key.Keycode is Key.Enter or Key.KpEnter && key.AltPressed))
+        {
+            Lightcone.App.Desktop.DesktopWindow.ToggleFullscreen(w);
+            return true;
+        }
+        if (!key.CtrlPressed || key.AltPressed || (_sidebar?.Typing ?? false) && key.Keycode is Key.Minus)
+        {
+            return false;
+        }
+        switch (key.Keycode)
+        {
+            case Key.Equal or Key.Plus or Key.KpAdd:
+                Lightcone.App.Desktop.DesktopWindow.Zoom(w, 1);
+                return true;
+            case Key.Minus or Key.KpSubtract:
+                Lightcone.App.Desktop.DesktopWindow.Zoom(w, -1);
+                return true;
+            case Key.Key0 or Key.Kp0:
+                Lightcone.App.Desktop.DesktopWindow.Zoom(w, 0);
+                return true;
+        }
+        return false;
+    }
+
     private bool Shortcut(Screen top, InputEventKey key)
     {
         if (key.Echo)
@@ -1091,6 +1220,23 @@ public partial class Main : Control
         return top.OnShortcut(key);
     }
 
+    /// <summary>The title a tile or list row under the pointer (or focused) shows, if any.</summary>
+    public static Lightcone.Host.Library.MediaItem? ItemUnder(Control? c)
+    {
+        for (var n = (Node?)c; n != null; n = n.GetParent())
+        {
+            if (n is PosterTile t)
+            {
+                return t.Item.Id == MediaRow.SeeAllId ? null : t.Item;
+            }
+            if (n is VirtualTable.IItemRow r)
+            {
+                return r.Item;
+            }
+        }
+        return null;
+    }
+
     private static BaseButton? ButtonUnder(Control? c)
     {
         for (var n = (Node?)c; n != null; n = n.GetParent())
@@ -1116,6 +1262,21 @@ public partial class Main : Control
     }
 
     /// <summary>Opens the full-screen player for what's playing now.</summary>
+    /// <summary>
+    /// Brings the window to the front (a second launch, MPRIS Raise). X11 uses _NET_ACTIVE_WINDOW, so
+    /// the desktop may only flash the taskbar entry, by its focus-stealing rules.
+    /// </summary>
+    public void Raise()
+    {
+        var w = GetWindow();
+        if (w.Mode == Window.ModeEnum.Minimized)
+        {
+            w.Mode = Window.ModeEnum.Windowed;
+        }
+        DisplayServer.WindowMoveToForeground();
+        DisplayServer.WindowRequestAttention();
+    }
+
     public void ShowPlayer()
     {
         if (_stack.Count > 0 && _stack[^1] is PlayerScreen)
@@ -1323,8 +1484,103 @@ public partial class Main : Control
         }
     }
 
+    private bool _posterRebuildQueued;
+
+    private void StepPosterSize(int dir)
+    {
+        if (Host == null)
+        {
+            return;
+        }
+        var now = Math.Clamp(Host.Settings.PosterSize, 70, 170);
+        var next = Math.Clamp(now + dir * 10, 70, 170);
+        if (next == now)
+        {
+            return;
+        }
+        Host.SaveSettings(Host.Settings with { PosterSize = next });
+        PosterTile.DesktopSize = next / 100f;
+        Toast($"Poster size {next}%");
+        if (!_posterRebuildQueued)
+        {
+            // One rebuild per burst of wheel clicks.
+            _posterRebuildQueued = true;
+            GetTree().CreateTimer(0.12).Timeout += () =>
+            {
+                _posterRebuildQueued = false;
+                if (_stack.Count > 0 && !_stack[^1].FullScreen)
+                {
+                    _stack[^1].Refresh();
+                }
+            };
+        }
+    }
+
+    private Lightcone.App.Desktop.TopBar? _topBar;
+    private bool _sidebarForceWide;
+
+    /// <summary>Desktop: the content area's left edge (the sidebar's width), also before a page is laid out.</summary>
+    public float ContentLeft
+    {
+        get
+        {
+            var x = _contentMargin != null && _contentMargin.IsInsideTree() ? _contentMargin.GetGlobalRect().Position.X : 0;
+            return x > 0 ? x : (_sidebar?.Compact == true ? Lightcone.App.Desktop.Sidebar.Narrow : Lightcone.App.Desktop.Sidebar.Wide);
+        }
+    }
+
+    /// <summary>Under ~1100 UI units wide the sidebar folds to icons, so the page keeps its room.</summary>
+    private bool NarrowWindow => GetViewportRect().Size.X < 1100;
+
+    private void UpdateSidebarWidth()
+    {
+        if (_sidebar == null || Host == null)
+        {
+            return;
+        }
+        if (!NarrowWindow)
+        {
+            _sidebarForceWide = false;
+        }
+        _sidebar.SetCompact(Host.Settings.SidebarCollapsed || (NarrowWindow && !_sidebarForceWide));
+    }
+
+    /// <summary>Back, as B / Esc does it (the top bar's button, Alt+←).</summary>
+    public void GoBack()
+    {
+        if (_stack.Count == 0 || ContextMenu.IsOpen)
+        {
+            return;
+        }
+        var handled = _stack[^1].OnBack();
+        if (!handled && _stack.Count > 1)
+        {
+            Pop();
+            handled = true;
+        }
+        if (handled)
+        {
+            Feedback.Play(Cue.Back);
+        }
+    }
+
+    /// <summary>Closes pages until the one at <paramref name="index"/> is on top (a breadcrumb click).</summary>
+    private void PopTo(int index)
+    {
+        while (_stack.Count > index + 1 && _stack.Count > 1)
+        {
+            var before = _stack.Count;
+            Pop();
+            if (_stack.Count == before)
+            {
+                break;
+            }
+        }
+    }
+
     public void UpdateChrome()
     {
+        _topBar?.SetStack(_stack, _tab >= 0 && _tab < TabNames.Length ? Loc.T(TabNames[_tab]) : "");
         _header?.SetTab(_tab, CanSwitchTabs);
         _sidebar?.SetCurrent(_tab, _stack.Count == 1);
         if (_stack.Count == 0 || _hints == null)
@@ -1348,6 +1604,11 @@ public partial class Main : Control
     // ---- feedback ----
 
     public void Toast(string text) => _toast.Show(text);
+
+    private CanvasLayer _popups = null!;
+
+    /// <summary>Adds a pop-up (context menu, shortcut sheet) above everything but the toast.</summary>
+    public void AddPopup(Control popup) => _popups.AddChild(popup);
 
     public bool ToastShowing => _toast.Visible;
 

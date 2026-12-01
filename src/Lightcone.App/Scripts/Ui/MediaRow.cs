@@ -27,12 +27,16 @@ public partial class MediaRow : VBoxContainer
         {
             FollowFocus = false,
             VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            HorizontalScrollMode = desktop ? ScrollContainer.ScrollMode.Auto : ScrollContainer.ScrollMode.ShowNever,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.ShowNever,  // Desktop: ‹ › arrows on hover instead of a bar
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         // The row fades out at either end while there's more to scroll to, instead of a hard cut.
         var fade = new EdgeFade(horizontal: true, near: 40, far: 64) { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         fade.AddChild(scroll);
+        if (desktop)
+        {
+            fade.AddChild(new RowArrows(scroll));
+        }
         AddChild(fade);
         var hbox = new HBoxContainer();
         hbox.AddThemeConstantOverride("separation", desktop ? 16 : 22);
