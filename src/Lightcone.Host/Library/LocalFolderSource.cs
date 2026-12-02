@@ -373,11 +373,30 @@ public sealed partial class LocalFolderSource : IMediaSource, IDisposable
         {
             foreach (var ext in ImageExtensions)
             {
-                var path = System.IO.Path.Combine(dir, n + ext);
-                if (images.Contains(path))
+                if (Image(images, System.IO.Path.Combine(dir, n + ext)) is { } path)
                 {
                     return path;
                 }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// <paramref name="path"/> as the walk saw it, or null. Windows mixes separators ("C:/x\\y" from
+    /// Path.Combine on a path typed with '/'), so both spellings are tried.
+    /// </summary>
+    private static string? Image(IReadOnlySet<string> images, string path)
+    {
+        if (images.Contains(path))
+        {
+            return path;
+        }
+        foreach (var alt in new[] { path.Replace('\\', '/'), path.Replace('/', '\\') })
+        {
+            if (images.Contains(alt))
+            {
+                return alt;
             }
         }
         return null;
@@ -554,7 +573,7 @@ public sealed partial class LocalFolderSource : IMediaSource, IDisposable
                 // A thumbnail saved next to the episode ("Show S01E02.jpg", "-thumb.jpg").
                 Poster = images.Count == 0 ? null : new[] { "-thumb", "" }
                     .SelectMany(suffix => ImageExtensions.Select(x => System.IO.Path.Combine(dir, OpenArgs.TitleOf(file) + suffix + x)))
-                    .FirstOrDefault(images.Contains),
+                    .Select(p => Image(images, p)).FirstOrDefault(p => p != null),
             });
         }
         foreach (var (key, show) in shows)
