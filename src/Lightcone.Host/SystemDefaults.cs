@@ -53,7 +53,7 @@ public static class SystemDefaults
             {
                 continue;  // relative paths mean nothing for a system-wide file
             }
-            var kind = f.Kind?.Trim().ToLowerInvariant() is LocalFolder.Movies ? LocalFolder.Movies : LocalFolder.Videos;
+            var kind = LocalFolder.NormalizeKind(f.Kind);
             var name = f.Name?.Trim() is { Length: > 0 } n ? n : System.IO.Path.GetFileName(path.TrimEnd('/')) is { Length: > 0 } leaf ? leaf : "Videos";
             list.Add(new LocalFolder(path, name, kind));
         }

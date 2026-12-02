@@ -368,8 +368,49 @@ public sealed class AppHost
             var source = new LocalFolderSource(f, FolderIndexDir);
             _folders.Add(source);
             Library.Add(source);
+            if (_watchFolders)
+            {
+                source.Watch();
+                _ = source.RefreshAsync();
+            }
         }
     }
+
+    private bool _watchFolders;
+
+    /// <summary>
+    /// The app (not the CLI): every folder is scanned now and watched from then on, and so is each
+    /// folder added or changed later on the Sources page.
+    /// </summary>
+    public void WatchFolders()
+    {
+        _watchFolders = true;
+        foreach (var folder in _folders)
+        {
+            folder.Watch();
+            _ = folder.RefreshAsync();
+        }
+    }
+
+    /// <summary>Adds a folder to the library, or replaces <paramref name="replacing"/> (same folder, new name, kind or path).</summary>
+    public void SaveFolder(LocalFolder folder, LocalFolder? replacing = null)
+    {
+        var list = Settings.LocalFolders.ToList();
+        var at = replacing == null ? -1 : list.IndexOf(replacing);
+        list.RemoveAll(f => f == replacing || SamePath(f.Path, folder.Path));
+        list.Insert(at < 0 ? list.Count : Math.Min(at, list.Count), folder);
+        SaveSettings(Settings with { LocalFolders = list });
+    }
+
+    /// <summary>Takes a folder out of the library (its files stay where they are).</summary>
+    public void RemoveFolder(LocalFolder folder) =>
+        SaveSettings(Settings with { LocalFolders = Settings.LocalFolders.Where(f => f != folder).ToList() });
+
+    /// <summary>The folder already in the library at <paramref name="path"/>, if there is one.</summary>
+    public LocalFolder? FolderAt(string path) => Settings.LocalFolders.FirstOrDefault(f => SamePath(f.Path, path));
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(a.TrimEnd('/', '\\'), b.TrimEnd('/', '\\'), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The app's pid file (one running instance).</summary>
     public string PidFile => Path.Combine(Paths.Runtime, "lightcone-app.pid");

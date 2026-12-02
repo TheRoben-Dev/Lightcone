@@ -543,6 +543,98 @@ public partial class SmokeTest : Node
             GetWindow().Size = new Vector2I(1280, 800);
             Main.Instance.ApplyLayout("auto");
         }, wait: 1.2);
+
+        // ---- 0.13.1: folders added on the Sources page (controller, then mouse) ----
+        var practice = System.IO.Path.Combine(Main.Instance.Host!.Paths.Data, "practice-folder");
+        Control? Find(string tip) => FindFocusable(GetTree().Root, tip) ?? throw new InvalidOperationException($"no control with tooltip '{tip}'");
+        // Focus first so a row below the fold scrolls into view, then click it (smaller smoke screens).
+        void Click(Control? c)
+        {
+            if (c == null)
+            {
+                throw new InvalidOperationException("nothing to click");
+            }
+            c.GrabFocus();
+            GetTree().CreateTimer(0.45).Timeout += () => Mouse(c, MouseButton.Left);
+        }
+        Step("v131-sources", () => Main.Instance.SwitchTab("Sources"), wait: 1.0, tab: "Sources");
+        Step("v131-browse", () =>
+        {
+            Find("Folder. ")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.0, tab: "Sources");
+        Step("v131-practice", () =>
+        {
+            Find("Practice folder. ")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 4.0, tab: "Sources");
+        Step("v131-tv-folder", () =>
+        {
+            Find(System.IO.Path.Combine(practice, "TV Shows"))!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.5, expect: "Use this folder", tab: "Sources");
+        Step("v131-season-folder", () =>
+        {
+            Find(System.IO.Path.Combine(practice, "TV Shows", "Lantern Street (2022)"))!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.2, tab: "Sources");
+        Step("v131-up", () => Tap(JoyButton.B), wait: 1.0, expect: "Lantern Street", tab: "Sources");
+        Step("v131-setup", () => Tap(JoyButton.Y), wait: 1.2, expect: "The name shown", tab: "Sources");
+        Step("v131-rename", () => Tap(JoyButton.A), wait: 1.0, tab: "Sources");
+        Step("v131-rename-type", () =>
+        {
+            Press(Pad.Secondary);  // Y adds a space
+            Input.ParseInputEvent(new InputEventKey { Keycode = Godot.Key.Key2, Unicode = '2', Pressed = true });
+            Input.ParseInputEvent(new InputEventKey { Keycode = Godot.Key.Key2, Unicode = '2', Pressed = false });
+        }, wait: 0.8, tab: "Sources");
+        Step("v131-rename-done", () => Find("Use this text")!.EmitSignal(BaseButton.SignalName.Pressed), wait: 1.0, tab: "Sources");
+        Step("v131-add", () =>
+        {
+            Find("Adds the folder")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 3.0, tab: "Sources");
+        Step("v131-shows", () => Main.Instance.SwitchTab("Shows"), wait: 1.5, tab: "Shows");
+        Step("v131-show-detail", () =>
+        {
+            Tile("Lantern Street")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.5, tab: "Shows");
+        Step("v131-play-episode", () =>
+        {
+            Main.Instance.Host!.SaveSettings(Main.Instance.Host.Settings with { ProjectorIntro = false, PreShowTrailers = 0 });
+            Tap(JoyButton.A);
+        }, wait: 2.0, tab: "Shows");
+        Step("v131-play-stop", () =>
+        {
+            GD.Print($"smoke: v131 playing {PlayerService.Instance.Current?.PlayUrl}");
+            PlayerService.Instance.Stop();
+            Main.Instance.GoBack();
+        }, wait: 1.2, tab: "Shows");
+        Step("v131-desktop", () =>
+        {
+            Main.Instance.ApplyLayout("desktop");
+            var w = GetWindow();
+            w.Size = DisplayServer.ScreenGetSize();
+            Main.Instance.SwitchTab("Sources");
+        }, wait: 1.5, tab: "Sources");
+        Step("v131-desktop-browse", () => Click(Find("Folder. ")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-practice", () => Click(Find("Practice folder. ")), wait: 1.8, tab: "Sources");
+        Step("v131-desktop-movies", () => Click(Find(System.IO.Path.Combine(practice, "Movies"))), wait: 1.8, tab: "Sources");
+        Step("v131-desktop-use", () => Click(Find("Adds this folder")), wait: 1.6, tab: "Sources");
+        Step("v131-desktop-add", () => Click(Find("Adds the folder")), wait: 3.0, tab: "Sources");
+        Step("v131-desktop-edit", () => Click(Find("Movies (Folder)")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-edit-page", () => Click(FindButton("Edit name, type or folder")), wait: 1.6, tab: "Sources");
+        Step("v131-desktop-cancel", () => Click(Find("Goes back without")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-movies-tab", () => Main.Instance.SwitchTab("Movies"), wait: 1.8, tab: "Movies");
+        Step("v131-desktop-sources-again", () => Main.Instance.SwitchTab("Sources"), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-type-path", () => Click(Find("Folder. ")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-type-path-keys", () => Click(Find("Type the folder")), wait: 1.4, tab: "Sources");
+        Step("v131-done", () =>
+        {
+            Main.Instance.SwitchTab("Home");
+            GetWindow().Size = new Vector2I(1280, 800);
+            Main.Instance.ApplyLayout("auto");
+        }, wait: 1.2);
     }
 
     /// <summary>Stands in for a signed-in Plex watchlist: two titles the sample library doesn't have.</summary>
@@ -983,6 +1075,27 @@ public partial class SmokeTest : Node
         {
             _steps.Enqueue((name, act, wait, expect, tab));
         }
+    }
+
+    /// <summary>A visible button by its text (ChoicePage options have no tooltip).</summary>
+    private Button? FindButton(string text)
+    {
+        static Button? Walk(Node n, string text)
+        {
+            foreach (var c in n.GetChildren())
+            {
+                if (c is Button b && b.Text == text && b.IsVisibleInTree())
+                {
+                    return b;
+                }
+                if (Walk(c, text) is { } f)
+                {
+                    return f;
+                }
+            }
+            return null;
+        }
+        return Walk(GetTree().Root, text);
     }
 
     private static Control? FindFocusable(Node root, string tooltip)

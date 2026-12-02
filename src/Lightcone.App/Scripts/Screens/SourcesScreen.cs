@@ -28,7 +28,7 @@ public partial class SourcesScreen : Screen
             var albums = s.Items.Count(i => i.Kind == MediaKind.Album);
             var source = s;
             var what = s is LocalFolderSource f
-                ? $"Folder  ·  {f.Folder.Path}"
+                ? $"{LocalFolder.KindLabel(f.Folder.Kind)} folder  ·  {f.Folder.Path}"
                 : $"{s.Type}  ·  {movies} movies, {shows} shows, {albums} albums";
             var row = new ListRow(s.Name, what, s.Status, s.Online ? UiTheme.Good : UiTheme.Warn,
                 onPress: () => SourceOptions(source), help: $"{s.Name} ({s.Type}): {s.Status}");
@@ -55,7 +55,8 @@ public partial class SourcesScreen : Screen
             col.AddChild(row);
             rows.Add(row);
         }
-        Add("Folder", "Movies, shows or music on this device, an SD card or a network share. Artwork and details from TMDB and MusicBrainz.", "Next update");
+        Add("Folder", "Movies, TV shows or clips on this device, a drive, an SD card or a mounted network share. Add as many as you like.",
+            Host.Folders.Count > 0 ? "Add another" : "Add folder", AddFolder);
         if (!plex.Account.SignedIn)
         {
             Add("Plex", "Sign in with a code at plex.tv/link: libraries, continue watching, progress sync, intro and credit skipping.", "Sign in",
@@ -82,11 +83,23 @@ public partial class SourcesScreen : Screen
 
     public override void FocusDefault() => _first?.GrabFocus();
 
+    private void AddFolder() => App.Push(new FolderBrowserPage(null, path =>
+    {
+        if (Host.FolderAt(path) is { } known)
+        {
+            App.Push(new FolderSetupPage(known, known.Path));
+            App.Toast($"{known.Name} is in your library already");
+            return;
+        }
+        App.Push(new FolderSetupPage(null, path));
+    }, this));
+
     private void SourceOptions(IMediaSource s)
     {
         if (s is LocalFolderSource folder)
         {
-            App.Push(new ChoicePage($"{folder.Name}: {folder.Folder.Path} ({folder.Status}).",
+            App.Push(new ChoicePage($"{folder.Name} ({LocalFolder.KindLabel(folder.Folder.Kind)}): {folder.Folder.Path} ({folder.Status}).",
+                ("Edit name, type or folder", () => App.Push(new FolderSetupPage(folder.Folder, folder.Folder.Path))),
                 ("Look for new videos", () => App.Busy($"Looking in {folder.Name}…", async (_, ct) =>
                 {
                     await folder.RefreshAsync(ct);
@@ -104,7 +117,7 @@ public partial class SourcesScreen : Screen
                 })),
                 ("Remove from Lightcone", () => App.Confirm($"Stop showing {folder.Name}? The videos stay where they are.", "Remove", () =>
                 {
-                    Host.SaveSettings(Host.Settings with { LocalFolders = Host.Settings.LocalFolders.Where(f => f != folder.Folder).ToList() });
+                    Host.RemoveFolder(folder.Folder);
                     Rebuild();
                 })),
                 ("Cancel", () => { })));

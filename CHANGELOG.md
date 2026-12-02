@@ -3,6 +3,17 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.13.1
+
+Add your own folders: movies, TV shows and clips from this device, a drive, an SD card or a network share.
+
+- Sources → Add a source → Folder opens a folder browser that works the same with a controller, a mouse or a keyboard. It starts from your home folder, drives, SD cards and USB drives, and network shares your computer has mounted (fstab or mount.cifs, GNOME Files and Dolphin shares, Finder's /Volumes on a Mac, mapped drives and `\\server\share` on Windows). B goes up a folder, Y (or "Use this folder") picks the one you're in, and "Type a path" takes a path on Lightcone's own keyboard (Shift + / types a backslash).
+- Name each folder and say what's in it: **Movies**, **TV shows** or **Videos**. Add as many as you like; choose one on Sources to edit its name, type or location, look for new files, or remove it.
+- TV show folders become real shows with seasons and episodes, like a Plex or Jellyfin library: "Show/Season 1/Show S01E02 - Title.mkv", "Show - 1x02.mkv", "Specials", "Staffel 2/05 - Title.mkv" and similar names all work. Continue watching, up next and marking seasons watched work as with any show.
+- Movies in a folder of their own are named after the folder ("Heat (1995)/heat_disc1.mkv" is Heat, 1995), release tags are dropped from titles, and extras and sample files are skipped.
+- Posters from the folder: poster.jpg, folder.jpg or cover.jpg next to a movie or in a show's folder, "Movie-poster.jpg", and episode thumbnails saved next to the episode.
+- No videos to try it with? The folder browser has a Practice folder: Lightcone makes a few tiny sample movies and episodes (about 25 MB) to add as a Movies folder and a TV shows folder.
+
 ## 0.13.0
 
 A proper Desktop mode: made for a mouse and keyboard, sharp at any display scaling, and the cursor stays put.
