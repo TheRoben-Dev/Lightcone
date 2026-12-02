@@ -264,11 +264,7 @@ public partial class Main : Control
         _ = Host.Plex.RefreshAllAsync();
         _ = Host.Jellyfin.RefreshAllAsync();
         // Local folders show their saved index at once; a scan picks up what changed, and they're watched from then on.
-        foreach (var folder in Host.Folders)
-        {
-            folder.Watch();
-            _ = folder.RefreshAsync();
-        }
+        Host.WatchFolders();
         if (OperatingSystem.IsLinux())
         {
             // What `lightcone search` reads: rewritten a few seconds after the library changes.
