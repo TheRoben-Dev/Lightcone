@@ -547,6 +547,16 @@ public partial class SmokeTest : Node
         // ---- 0.13.1: folders added on the Sources page (controller, then mouse) ----
         var practice = System.IO.Path.Combine(Main.Instance.Host!.Paths.Data, "practice-folder");
         Control? Find(string tip) => FindFocusable(GetTree().Root, tip) ?? throw new InvalidOperationException($"no control with tooltip '{tip}'");
+        // Focus first so a row below the fold scrolls into view, then click it (smaller smoke screens).
+        void Click(Control? c)
+        {
+            if (c == null)
+            {
+                throw new InvalidOperationException("nothing to click");
+            }
+            c.GrabFocus();
+            GetTree().CreateTimer(0.45).Timeout += () => Mouse(c, MouseButton.Left);
+        }
         Step("v131-sources", () => Main.Instance.SwitchTab("Sources"), wait: 1.0, tab: "Sources");
         Step("v131-browse", () =>
         {
@@ -607,18 +617,18 @@ public partial class SmokeTest : Node
             w.Size = DisplayServer.ScreenGetSize();
             Main.Instance.SwitchTab("Sources");
         }, wait: 1.5, tab: "Sources");
-        Step("v131-desktop-browse", () => Mouse(Find("Folder. "), MouseButton.Left), wait: 1.0, tab: "Sources");
-        Step("v131-desktop-practice", () => Mouse(Find("Practice folder. "), MouseButton.Left), wait: 1.5, tab: "Sources");
-        Step("v131-desktop-movies", () => Mouse(Find(System.IO.Path.Combine(practice, "Movies")), MouseButton.Left), wait: 1.5, tab: "Sources");
-        Step("v131-desktop-use", () => Mouse(Find("Adds this folder"), MouseButton.Left), wait: 1.2, tab: "Sources");
-        Step("v131-desktop-add", () => Mouse(Find("Adds the folder"), MouseButton.Left), wait: 3.0, tab: "Sources");
-        Step("v131-desktop-edit", () => Mouse(Find("Movies (Folder)"), MouseButton.Left), wait: 1.0, tab: "Sources");
-        Step("v131-desktop-edit-page", () => Mouse(FindButton("Edit name, type or folder"), MouseButton.Left), wait: 1.2, tab: "Sources");
-        Step("v131-desktop-cancel", () => Mouse(Find("Goes back without"), MouseButton.Left), wait: 1.0, tab: "Sources");
-        Step("v131-desktop-movies-tab", () => Main.Instance.SwitchTab("Movies"), wait: 1.5, tab: "Movies");
-        Step("v131-desktop-sources-again", () => Main.Instance.SwitchTab("Sources"), wait: 1.0, tab: "Sources");
-        Step("v131-desktop-type-path", () => Mouse(Find("Folder. "), MouseButton.Left), wait: 1.0, tab: "Sources");
-        Step("v131-desktop-type-path-keys", () => Mouse(Find("Type the folder"), MouseButton.Left), wait: 1.0, tab: "Sources");
+        Step("v131-desktop-browse", () => Click(Find("Folder. ")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-practice", () => Click(Find("Practice folder. ")), wait: 1.8, tab: "Sources");
+        Step("v131-desktop-movies", () => Click(Find(System.IO.Path.Combine(practice, "Movies"))), wait: 1.8, tab: "Sources");
+        Step("v131-desktop-use", () => Click(Find("Adds this folder")), wait: 1.6, tab: "Sources");
+        Step("v131-desktop-add", () => Click(Find("Adds the folder")), wait: 3.0, tab: "Sources");
+        Step("v131-desktop-edit", () => Click(Find("Movies (Folder)")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-edit-page", () => Click(FindButton("Edit name, type or folder")), wait: 1.6, tab: "Sources");
+        Step("v131-desktop-cancel", () => Click(Find("Goes back without")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-movies-tab", () => Main.Instance.SwitchTab("Movies"), wait: 1.8, tab: "Movies");
+        Step("v131-desktop-sources-again", () => Main.Instance.SwitchTab("Sources"), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-type-path", () => Click(Find("Folder. ")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-type-path-keys", () => Click(Find("Type the folder")), wait: 1.4, tab: "Sources");
         Step("v131-done", () =>
         {
             Main.Instance.SwitchTab("Home");
