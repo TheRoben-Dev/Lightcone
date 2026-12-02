@@ -396,10 +396,15 @@ public abstract partial class Screen : MarginContainer
         var box = UiTheme.Box(UiTheme.Panel, 1, 22, UiTheme.Line);
         box.ShadowColor = new Color(0, 0, 0, 0.55f);
         box.ShadowSize = 28;
+        if (UiTheme.Dossier)
+        {
+            box.ShadowSize = 0;  // hairlines and crosshairs instead of shadows
+        }
         box.ShadowOffset = new Vector2(0, 10);
         box.ContentMarginLeft = box.ContentMarginRight = 30;
         box.ContentMarginTop = box.ContentMarginBottom = 26;
         card.AddThemeStyleboxOverride("panel", box);
+        CornerMarks.On(card);
         center.AddChild(card);
         card.AddChild(content);
         return center;
@@ -407,6 +412,11 @@ public abstract partial class Screen : MarginContainer
 
     protected static Control Section(string text)
     {
+        if (UiTheme.Dossier)
+        {
+            // "01  PLAYBACK ────": indexed, mono caps, rule to the edge.
+            return new SectionHeader(text) { CustomMinimumSize = new Vector2(0, 34), Alignment = BoxContainer.AlignmentMode.End };
+        }
         var l = UiTheme.Label(Loc.Upper(text), UiTheme.SmallSize, UiTheme.Dim);
         l.CustomMinimumSize = new Vector2(0, 34);
         l.VerticalAlignment = VerticalAlignment.Bottom;

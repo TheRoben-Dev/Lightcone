@@ -80,7 +80,14 @@ public partial class PosterArt : Control
             _title = UiTheme.Label(UiTheme.Mono ? item.Title.ToUpperInvariant() : item.Title, big ? 22 : 16, Colors.White, wrap: true);
             _title.VerticalAlignment = VerticalAlignment.Bottom;
             _title.SizeFlagsVertical = SizeFlags.ShrinkEnd;
-            _title.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.6f));
+            if (UiTheme.Dossier)
+            {
+                // A file card: the title set in the display serif, flat on the ink.
+                _title.AddThemeFontOverride("font", DossierFonts.Display);
+                _title.AddThemeFontSizeOverride("font_size", big ? 30 : 21);
+                _title.AddThemeColorOverride("font_color", Dossier.Paper);
+            }
+            _title.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, UiTheme.Dossier ? 0 : 0.6f));
             _title.AddThemeConstantOverride("shadow_offset_y", 2);
             _title.MouseFilter = MouseFilterEnum.Ignore;
             pad.AddChild(_title);
@@ -341,7 +348,11 @@ public partial class PosterArt : Control
             FestivalPoster.Draw(this, Size, _item, r);
         }
         // The generated card shows until artwork arrives (and under it while it fades in).
-        if ((_tex == null || _texAlpha < 1) && !_festival)
+        if ((_tex == null || _texAlpha < 1) && !_festival && UiTheme.Dossier)
+        {
+            DrawFileCard(rect);
+        }
+        else if ((_tex == null || _texAlpha < 1) && !_festival)
         {
             var baseColor = UiTheme.TileColor(_item.Title);
             var top = baseColor.Lightened(0.18f);
@@ -394,7 +405,16 @@ public partial class PosterArt : Control
                 DrawTextureRectRegion(_tex, rect, new Rect2((ts - src) / 2, src), tint);
             }
         }
-        if (_progress is { } p and > 0)
+        if (_progress is { } dp and > 0 && UiTheme.Dossier)
+        {
+            // A 1 px trace on an ink strip; the red "now" square is kept for the player.
+            var h = Mathf.Max(6, Size.Y * 0.03f);
+            DrawRect(new Rect2(0, Size.Y - h, Size.X, h), Dossier.Ink0 with { A = 0.85f });
+            Dossier.Trace(this, new Rect2(0, Size.Y - h, Size.X, h), (float)dp, now: false);
+            var x = Mathf.Round((float)(Size.X * Math.Clamp(dp, 0, 1)));
+            DrawRect(new Rect2(x - 1, Size.Y - h + 1, 2, h - 2), Dossier.Paper);
+        }
+        else if (_progress is { } p and > 0)
         {
             var h = Mathf.Max(4, Size.Y * 0.025f);
             var track = new Rect2(0, Size.Y - h, Size.X, h);
@@ -410,10 +430,25 @@ public partial class PosterArt : Control
             var h = fs + 10;
             var w = Mathf.Max(h, tw + 14);
             var pill = new Rect2(Size.X - w - 8, 8, w, h);
-            var box = new StyleBoxFlat { BgColor = badge == "✓" ? UiTheme.Accent : new Color(0, 0, 0, 0.72f), AntiAliasing = true };
-            box.SetCornerRadiusAll((int)(h / 2));
-            DrawStyleBox(box, pill);
-            DrawString(font, new Vector2(pill.Position.X + (w - tw) / 2, pill.Position.Y + h / 2 + fs * 0.36f), badge, HorizontalAlignment.Left, -1, fs, Colors.White);
+            if (UiTheme.Dossier)
+            {
+                // A square tag: ink, hairline, mono figure (inverted for watched).
+                var mono = DossierFonts.Numbers;
+                tw = mono.GetStringSize(badge, HorizontalAlignment.Left, -1, fs).X;
+                w = Mathf.Max(h, tw + 12);
+                pill = new Rect2(Mathf.Round(Size.X - w - 8), 8, Mathf.Round(w), h);
+                var done = badge == "✓";
+                DrawRect(pill, done ? Dossier.Paper : Dossier.Ink0);
+                DrawRect(pill.Grow(-0.5f), done ? Dossier.Paper : Dossier.Rule, false, 1);
+                DrawString(done ? font : mono, new Vector2(pill.Position.X + (w - tw) / 2, pill.Position.Y + h / 2 + fs * 0.36f), badge, HorizontalAlignment.Left, -1, fs, done ? Dossier.Ink0 : Dossier.Paper);
+            }
+            else
+            {
+                var box = new StyleBoxFlat { BgColor = badge == "✓" ? UiTheme.Accent : new Color(0, 0, 0, 0.72f), AntiAliasing = true };
+                box.SetCornerRadiusAll((int)(h / 2));
+                DrawStyleBox(box, pill);
+                DrawString(font, new Vector2(pill.Position.X + (w - tw) / 2, pill.Position.Y + h / 2 + fs * 0.36f), badge, HorizontalAlignment.Left, -1, fs, Colors.White);
+            }
         }
         if (OnWatchlist)
         {
@@ -428,7 +463,65 @@ public partial class PosterArt : Control
             var ring = new StyleBoxFlat { DrawCenter = false, BorderColor = _focused ? UiTheme.Accent : UiTheme.Accent with { A = 0.6f }, AntiAliasing = true };
             ring.SetBorderWidthAll(_focused ? 3 : 2);
             ring.SetCornerRadiusAll((int)r);
+            if (UiTheme.Dossier)
+            {
+                ring.SetBorderWidthAll(2);
+                ring.AntiAliasing = false;
+            }
             DrawStyleBox(ring, rect);
+        }
+    }
+
+    /// <summary>
+    /// The Dossier theme's stand-in for missing artwork: a file card. Raised ink with a hairline
+    /// frame, the empty picture area hatched, a reel drawn as a line circle with degree ticks, and
+    /// the kind and year as a mono caps code along the top.
+    /// </summary>
+    private void DrawFileCard(Rect2 rect)
+    {
+        DrawRect(rect, Dossier.Ink2);
+        Dossier.Hatch(this, rect.Grow(-1), Dossier.Rule with { A = 0.28f }, Mathf.Max(7, Mathf.Round(Size.Y / 40)));
+        DrawRect(rect.Grow(-0.5f), Dossier.Rule, false, 1);
+        var min = Mathf.Min(Size.X, Size.Y);
+        if (_glyph.Length > 0 && !_item.Id.StartsWith("person:", StringComparison.Ordinal))
+        {
+            var c = new Vector2(Size.X / 2, _title != null ? Size.Y * 0.42f : Size.Y / 2);
+            var rr = min * (_title != null ? 0.17f : 0.2f);
+            DrawCircle(c, rr + 14, Dossier.Ink2);
+            Dossier.Gauge(this, c, rr, 0, null);
+            // Reel spokes: three windows at 120°.
+            for (var i = 0; i < 3; i++)
+            {
+                var a = -Mathf.Pi / 2 + i * Mathf.Tau / 3;
+                var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                DrawCircle(c + d * rr * 0.62f, rr * 0.17f, Dossier.Rule, false, 1, true);
+            }
+            DrawCircle(c, Mathf.Max(1.5f, rr * 0.06f), Dossier.Paper2);
+        }
+        else if (_glyph.Length > 0)
+        {
+            var f = DossierFonts.Display;
+            var gs = Mathf.Clamp((int)(min * 0.34f), 18, 90);
+            var w = f.GetStringSize(_glyph, HorizontalAlignment.Left, -1, gs).X;
+            DrawString(f, new Vector2((Size.X - w) / 2, Size.Y / 2 + gs * 0.3f), _glyph, HorizontalAlignment.Left, -1, gs, Dossier.Paper2);
+        }
+        if (Size.Y >= 120)
+        {
+            var kind = _item.Id.StartsWith("person:", StringComparison.Ordinal) ? "PERSON" : _item.Kind switch
+            {
+                MediaKind.Movie => "FILM",
+                MediaKind.Show => "SERIES",
+                MediaKind.Episode => "EPISODE",
+                MediaKind.Album => "ALBUM",
+                MediaKind.Track => "TRACK",
+                MediaKind.Artist => "ARTIST",
+                _ => "FILE",
+            };
+            var code = _item.Year is { } y ? $"{kind} · {y}" : kind;
+            var fs = Mathf.Clamp((int)(Size.Y * 0.04f), 9, 13);
+            // Clear of the watchlist ribbon when there is one.
+            var x0 = OnWatchlist ? 14 + Mathf.Clamp(Size.X * 0.09f, 12, 20) : 10;
+            DrawString(DossierFonts.Caps, new Vector2(x0, 10 + fs), code, HorizontalAlignment.Left, Size.X - x0 - 10, fs, Dossier.Paper3);
         }
     }
 }

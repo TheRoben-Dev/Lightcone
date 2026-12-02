@@ -130,10 +130,15 @@ public partial class ContextMenu : Control
         var box = UiTheme.Box(UiTheme.Panel.Lightened(0.04f), 1, 12, UiTheme.Line);
         box.ShadowColor = new Color(0, 0, 0, 0.45f);
         box.ShadowSize = 18;
+        if (UiTheme.Dossier)
+        {
+            box.ShadowSize = 0;  // hairlines and crosshairs instead of shadows
+        }
         box.ShadowOffset = new Vector2(0, 6);
         box.ContentMarginLeft = box.ContentMarginRight = 6;
         box.ContentMarginTop = box.ContentMarginBottom = 6;
         _panel.AddThemeStyleboxOverride("panel", box);
+        CornerMarks.On(_panel);
         AddChild(_panel);
         var col = new VBoxContainer();
         col.AddThemeConstantOverride("separation", 2);

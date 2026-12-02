@@ -3,6 +3,20 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.14.0
+
+A new theme, **Dossier**: "Light, on record." Settings → Appearance → Theme.
+
+- Neutral ink and paper colours with one signal red, used only for what matters on a screen: the "now" mark on the player's timeline, the live dot while something plays, the full stop in the wordmark, the ADMITTED stamp.
+- Three typefaces, bundled (all SIL Open Font License): Instrument Serif for titles, the wordmark and clocks (italic for status messages), JetBrains Mono for times, numbers and spaced-out caps labels, and Inter for everything else.
+- 1 px hairline frames with + crosshairs at the corners instead of glow and shadows, square corners with one cut corner, and a 2 px paper-white focus frame. Sections are numbered (01 Recently added, 02 Collections, ...) with a rule to the edge. Disabled buttons are hatched.
+- The background is a dot-matrix night sky, drawn once for your screen size: stars, a faint nebula, and a halftone planet lit by the projector's beam, which splits into rays on the far side. One ray is red and drifts slowly outward (8 second loop, 10 frames a second). It holds still while something plays, when the window is in the background, and with Animated background off.
+- The cinema parts get the same treatment: posters without artwork become file cards (a reel drawn in fine lines over a hatched field, with the kind and year), the Feature presentation card counts down like a film leader, ticket stubs are printed on paper in serif and mono with a real barcode of the admission number (any barcode scanner reads it), the projector intro shows the title as a headline and the tip in italics, and festival posters become programme sheets.
+- Player: the timeline is a fine line with the played part in white, chapters as ticks and skippable parts hatched. In Desktop mode the volume also shows as a dial.
+- A clock in the top bar (Desktop mode: the bar above the page), updated once a minute. Settings → Updates prints this build on record as a barcode (host, version, channel and system).
+- Button glyphs are plain outlines in this theme, without the coloured face buttons. Menu sounds are short, high ticks.
+- Works the same in Controller and Desktop mode.
+
 ## 0.13.1
 
 Add your own folders: movies, TV shows and clips from this device, a drive, an SD card or a network share.

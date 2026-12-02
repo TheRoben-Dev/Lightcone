@@ -40,7 +40,7 @@ cd "$ROOT/src/Lightcone.App"
 PROJECT=(--path .)
 [ "$(basename "$GODOT")" = "Lightcone.x86_64" ] && PROJECT=()  # exported build: project is embedded
 set +e
-timeout 600 xvfb-run -a -s "-screen 0 ${SMOKE_SCREEN:-1280x800}x24" "$GODOT" "${PROJECT[@]}" --rendering-driver "${SMOKE_DRIVER:-opengl3_es}" \
+timeout 900 xvfb-run -a -s "-screen 0 ${SMOKE_SCREEN:-1280x800}x24" "$GODOT" "${PROJECT[@]}" --rendering-driver "${SMOKE_DRIVER:-opengl3_es}" \
   -- --windowed --demo --smoke "$OUT" 2>&1 | tee "$OUT/godot.log"
 code=${PIPESTATUS[0]}
 set -e

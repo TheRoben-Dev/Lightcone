@@ -34,6 +34,7 @@ public partial class Header : HBoxContainer
         AddThemeConstantOverride("separation", 22);
         var name = UiTheme.Label(UiTheme.Spec.Wordmark, 22, UiTheme.Nightgrid ? UiTheme.Text : UiTheme.AccentText);
         name.CustomMinimumSize = new Vector2(120, 0);
+        Dossier.Wordmark(name);
         AddChild(name);
         // Search (View button), and what's playing in the background.
         _game.AddThemeConstantOverride("separation", 10);
@@ -62,7 +63,7 @@ public partial class Header : HBoxContainer
                     TabClicked?.Invoke(index);
                 }
             };
-            var l = UiTheme.Label(UiTheme.Mono ? Loc.Upper(t) : t, UiTheme.Nightgrid ? 19 : 22);
+            var l = UiTheme.Label(UiTheme.Mono || UiTheme.Dossier ? Loc.Upper(t) : t, UiTheme.Nightgrid ? 19 : UiTheme.Dossier ? 17 : 22);
             l.HorizontalAlignment = HorizontalAlignment.Center;
             l.MouseFilter = MouseFilterEnum.Ignore;
             l.AddThemeColorOverride("font_color", UiTheme.Dim);
@@ -78,7 +79,17 @@ public partial class Header : HBoxContainer
         AddChild(_tabRow);
         // Balances the left spacer so the tabs sit centred. (The version is in Settings → Updates;
         // there is no room for it at 1280x800.)
-        AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        if (UiTheme.Dossier)
+        {
+            // The dossier puts its telemetry (clock and live dot) in the balancing space.
+            var right = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.End, MouseFilter = MouseFilterEnum.Ignore };
+            right.AddChild(new Telemetry());
+            AddChild(right);
+        }
+        else
+        {
+            AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        }
 
         // The underline floats over the row (not laid out by it) so it can glide between tabs.
         _underline.TopLevel = true;
@@ -228,7 +239,7 @@ public partial class Header : HBoxContainer
         _left = left;
         _right = right;
         _underline.GlobalPosition = new Vector2(left, y);
-        _underline.Size = new Vector2(Math.Max(0, right - left), 3);
+        _underline.Size = new Vector2(Math.Max(0, right - left), UiTheme.Dossier ? 2 : 3);
         _underline.QueueRedraw();
     }
 

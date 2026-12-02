@@ -51,11 +51,15 @@ public partial class Main : Control
     private int _tab;
     /// <summary>True while controller input is ours: the window has focus and, in Game Mode, gamescope agrees.</summary>
     private bool _appFocused = true;
+
+    /// <summary>False while the window is in the background (timers and telemetry hold still).</summary>
+    public bool AppFocused => _appFocused;
     private bool _windowFocused = true;
     private Lightcone.Core.GamescopeFocus? _gamescope;
     private bool? _gamescopeSaid;
     private bool _gamescopeOverruled;
     private AnimatedBackground? _animBg;
+    private PhotonField? _photon;
     private Scanlines? _crt;
     private ulong _navAtMs;
     private AmbientMode _ambient = null!;
@@ -100,6 +104,10 @@ public partial class Main : Control
         if (_crt != null && IsInstanceValid(_crt))
         {
             _crt.Paused = paused;
+        }
+        if (_photon != null && IsInstanceValid(_photon))
+        {
+            _photon.Paused = paused;
         }
     }
 
@@ -565,7 +573,15 @@ public partial class Main : Control
         }
         _animBg = null;
         _crt = null;
-        if (Host?.Settings.AnimatedBackground != false)
+        _photon = null;
+        if (UiTheme.Dossier)
+        {
+            // The dossier's wallpaper is a still, pre-rendered dot-matrix sky; "Animated background"
+            // only decides whether its red ray drifts.
+            _photon = new PhotonField(animate: Host?.Settings.AnimatedBackground != false);
+            _bgLayer.AddChild(_photon);
+        }
+        else if (Host?.Settings.AnimatedBackground != false)
         {
             _animBg = new AnimatedBackground(UiTheme.Spec);
             _bgLayer.AddChild(_animBg);

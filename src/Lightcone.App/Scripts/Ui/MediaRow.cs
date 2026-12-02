@@ -21,8 +21,16 @@ public partial class MediaRow : VBoxContainer
     public MediaRow(HomeRow row, MediaLibrary lib, bool desktop, Action<MediaItem> open, float scale = 1, Action? seeAll = null, string? seeAllDetail = null)
     {
         AddThemeConstantOverride("separation", 10);
-        var title = UiTheme.Label(UiTheme.Mono ? Loc.Upper(row.Title) : row.Title, desktop ? UiTheme.FontSize : UiTheme.FontSize + 4, UiTheme.Text);
-        AddChild(title);
+        if (UiTheme.Dossier)
+        {
+            // Rows are the home page's indexed sections: number, caps label, rule to the edge.
+            SetMeta(SectionHeader.IndexMeta, true);
+            AddChild(new SectionHeader(row.Title, size: desktop ? UiTheme.SmallSize : UiTheme.SmallSize + 1));
+        }
+        else
+        {
+            AddChild(UiTheme.Label(UiTheme.Mono ? Loc.Upper(row.Title) : row.Title, desktop ? UiTheme.FontSize : UiTheme.FontSize + 4, UiTheme.Text));
+        }
         var scroll = _scroll = new ScrollContainer
         {
             FollowFocus = false,

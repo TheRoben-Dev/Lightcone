@@ -941,6 +941,7 @@ public partial class PlayerService : Node
         HasVideo = item.Kind is not (MediaKind.Track or MediaKind.Album);
         ActiveMarker = null;
         _ending = false;
+        _saveClock = 0;
         AppLog.Info($"play {item.Id} '{item.Title}' from {start:0}s");
         try
         {
@@ -1188,7 +1189,11 @@ public partial class PlayerService : Node
     {
         if (Current is { } item && Position > 0 && item.SourceId != ExtraSource)
         {
-            Host.Library.Report(item, Position, Duration, state);
+            // A stream that is dropping reports only the part that arrived as its length; judge
+            // the place against the whole film, or a save just before the drop reads as watched.
+            var full = item.Duration is { } d && d >= 120 && Duration is { } got && got < d * 0.9
+                && item.PlayUrl?.StartsWith("av://", StringComparison.Ordinal) != true ? d : Duration;
+            Host.Library.Report(item, Position, full, state);
             NoteDownload(item);
         }
     }

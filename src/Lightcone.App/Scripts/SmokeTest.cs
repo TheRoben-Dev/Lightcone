@@ -432,6 +432,123 @@ public partial class SmokeTest : Node
         AddRelease11Steps();
         AddRelease12Steps();
         AddRelease13Steps();
+        AddDossierSteps();
+    }
+
+    /// <summary>0.14: the Dossier theme across the app, controller then desktop.</summary>
+    private void AddDossierSteps()
+    {
+        Lightcone.Host.AppHost H() => Main.Instance.Host!;
+        Lightcone.Host.Library.MediaItem Movie(string title) => H().Library.Section(Lightcone.Host.Library.MediaKind.Movie).First(m => m.Title == title);
+        void Category(string summary)
+        {
+            FindFocusable(GetTree().Root, summary)?.GrabFocus();
+            Press(Pad.Accept);
+        }
+        Step("ngd-home", () =>
+        {
+            Main.Instance.ApplyLayout("auto");
+            SetTheme("dossier");
+            SetAnimatedBackground(true);
+            H().SaveSettings(H().Settings with { ProjectorIntro = false, PreShowTrailers = 0 });
+            Main.Instance.SwitchTab("Home");
+        }, wait: 1.6, tab: "Home");
+        Step("ngd-home-row", () => Tap(JoyButton.DpadDown), wait: 0.9, tab: "Home");
+        Step("ngd-home-more", () => Tap(JoyButton.DpadDown, 2), wait: 0.9, tab: "Home");
+        Step("ngd-movies", () => Main.Instance.SwitchTab("Movies"), wait: 1.2, tab: "Movies");
+        Step("ngd-detail", () =>
+        {
+            FindFocusable(GetTree().Root, "Glass Orbit")?.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.3, tab: "Movies");
+        Step("ngd-detail-down", () => Tap(JoyButton.DpadDown, 2), wait: 0.9, tab: "Movies");
+        Step("ngd-shows", () => Main.Instance.SwitchTab("Shows"), wait: 1.2, tab: "Shows");
+        Step("ngd-intro", () =>
+        {
+            ProjectorIntro.Hold = true;
+            H().SaveSettings(H().Settings with { ProjectorIntro = true });
+            PlayerService.Instance.Play(Movie("Projector Dreams"), fromStart: true);
+            Main.Instance.ShowPlayer();
+        }, wait: 2.4);
+        Step("ngd-player", () =>
+        {
+            PlayerService.Instance.SeekTo(30);
+            ProjectorIntro.Hold = false;
+        }, wait: 4.0);
+        Step("ngd-player-osd", () => Tap(JoyButton.A), wait: 1.0);
+        Step("ngd-player-options", () => Tap(JoyButton.Start), wait: 1.0);
+        Step("ngd-player-stop", () =>
+        {
+            Tap(JoyButton.B);
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+        }, wait: 1.2);
+        Step("ngd-feature-card", () =>
+        {
+            H().SaveSettings(H().Settings with { ProjectorIntro = false, PreShowTrailers = 1, FeatureCard = true });
+            MediaActions.Play(Movie("Signal & Noise"), fromStart: true);
+        }, wait: 2.5);
+        Step("ngd-feature-leader", () => Tap(JoyButton.Start), wait: 1.4);
+        Step("ngd-feature-stop", () =>
+        {
+            PreShow.Cancel();
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+            H().SaveSettings(H().Settings with { PreShowTrailers = 0 });
+        }, wait: 1.2);
+        Step("ngd-review", () =>
+        {
+            var film = Movie("Harbor Lights");
+            var ticket = H().Tickets.Add(film, DateTime.Now);
+            Main.Instance.Push(new ReviewPage(film, ticket, true));
+        }, wait: 2.2);
+        Step("ngd-review-stars", () => Tap(JoyButton.DpadRight, 3), wait: 0.8);
+        Step("ngd-review-stamp", () => Tap(JoyButton.A), wait: 0.35);
+        Step("ngd-review-done", () => { }, wait: 2.0);
+        Step("ngd-ticket-box", () => Main.Instance.Push(new TicketBoxPage()), wait: 1.5);
+        Step("ngd-ticket-box-back", () => Tap(JoyButton.B), wait: 1.0);
+        Step("ngd-settings", () => Main.Instance.SwitchTab("Settings"), wait: 1.2, tab: "Settings");
+        Step("ngd-settings-appearance", () => Category("Theme, accent colour, CRT effect and animations."), wait: 1.2, tab: "Settings");
+        Step("ngd-settings-back", () => Tap(JoyButton.B), wait: 0.8, tab: "Settings");
+        Step("ngd-settings-updates", () => Category("Version, changelog and updates."), wait: 1.2, tab: "Settings");
+        Step("ngd-toast", () =>
+        {
+            Tap(JoyButton.B);
+            Main.Instance.Toast("Subtitles found and loaded.");
+        }, wait: 0.8, tab: "Settings");
+        Step("ngd-sources", () => Main.Instance.SwitchTab("Sources"), wait: 1.2, tab: "Sources");
+        // Desktop parity.
+        Step("ngd-desktop-home", () =>
+        {
+            Main.Instance.ApplyLayout("desktop");
+            Main.Instance.SwitchTab("Home");
+        }, wait: 1.6, tab: "Home");
+        Step("ngd-desktop-movies", () => Key(Godot.Key.Key2, ctrl: true), wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-list", () => Click(FindFocusable(GetTree().Root, "List")), wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-grid", () => Click(FindFocusable(GetTree().Root, "Grid")), wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-detail", () =>
+        {
+            FindFocusable(GetTree().Root, "Glass Orbit")?.GrabFocus();
+            Key(Godot.Key.Enter);
+        }, wait: 1.3, tab: "Movies");
+        Step("ngd-desktop-player", () => Key(Godot.Key.Enter), wait: 2.5, tab: "Movies");
+        Step("ngd-desktop-player-controls", () => HoverOver(FindType<SeekBar>(GetTree().Root), 0.3f), wait: 0.7, tab: "Movies");
+        Step("ngd-desktop-player-stop", () =>
+        {
+            PlayerService.Instance.Stop();
+            Main.Instance.GoBack();
+        }, wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-settings", () =>
+        {
+            Main.Instance.SwitchTab("Settings");
+            Click(FindFocusable(GetTree().Root, "Theme, accent colour, CRT effect and animations."));
+        }, wait: 1.4, tab: "Settings");
+        Step("ngd-done", () =>
+        {
+            Main.Instance.ApplyLayout("auto");
+            SetTheme("dark");
+            SetAnimatedBackground(false);
+        }, wait: 1.2);
     }
 
     /// <summary>0.13 Desktop mode: big window, hover, right-click menu, poster size, breadcrumb, shortcuts, narrow window.</summary>

@@ -55,6 +55,7 @@ public partial class Sidebar : PanelContainer
         mark.CustomMinimumSize = new Vector2(0, 40);
         mark.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         mark.ClipText = true;
+        Dossier.Wordmark(mark);
         top.AddChild(mark);
         _collapse = new Button { Text = "«", Flat = true, FocusMode = FocusModeEnum.None, TooltipText = "Collapse the sidebar", CustomMinimumSize = new Vector2(36, 36), MouseDefaultCursorShape = CursorShape.PointingHand };
         _collapse.AddThemeColorOverride("font_color", UiTheme.Dim);

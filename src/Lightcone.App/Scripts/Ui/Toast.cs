@@ -7,6 +7,7 @@ public partial class Toast : PanelContainer
 {
     private readonly Label _label;
     private Tween? _tween;
+    private bool _marked;
 
     public Toast()
     {
@@ -39,7 +40,27 @@ public partial class Toast : PanelContainer
     public void Show(string text, Color? color = null)
     {
         _label.Text = text;
-        AddThemeStyleboxOverride("panel", UiTheme.Box(UiTheme.PanelHi, 2, 12, color ?? UiTheme.Accent));
+        if (UiTheme.Dossier)
+        {
+            // One-line status: Instrument Serif italic in a hairline frame with crosshairs.
+            _label.AddThemeFontOverride("font", DossierFonts.Italic);
+            _label.AddThemeFontSizeOverride("font_size", 25);
+            var box = UiTheme.Box(Dossier.Ink0, 1, 12, color is { } c && c != UiTheme.Accent ? c : Dossier.Rule);
+            box.ContentMarginTop = 12;
+            box.ContentMarginBottom = 14;
+            AddThemeStyleboxOverride("panel", box);
+            if (!_marked)
+            {
+                _marked = true;
+                CornerMarks.On(this, 0, Dossier.Paper2);
+            }
+        }
+        else
+        {
+            _label.RemoveThemeFontOverride("font");
+            _label.AddThemeFontSizeOverride("font_size", UiTheme.FontSize);
+            AddThemeStyleboxOverride("panel", UiTheme.Box(UiTheme.PanelHi, 2, 12, color ?? UiTheme.Accent));
+        }
         _tween?.Kill();
         _tween = CreateTween().SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
         if (Anim.Enabled)

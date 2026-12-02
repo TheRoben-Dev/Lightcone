@@ -35,7 +35,12 @@ public partial class UpNextCard : PanelContainer
         box.ContentMarginLeft = box.ContentMarginRight = box.ContentMarginTop = box.ContentMarginBottom = 14;
         box.ShadowColor = new Color(0, 0, 0, 0.5f);
         box.ShadowSize = 18;
+        if (UiTheme.Dossier)
+        {
+            box.ShadowSize = 0;  // hairlines and crosshairs instead of shadows
+        }
         AddThemeStyleboxOverride("panel", box);
+        CornerMarks.On(this);
         _row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         _row.AddThemeConstantOverride("separation", 16);
         AddChild(_row);

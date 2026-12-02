@@ -60,7 +60,11 @@ public partial class FocusHighlight : Control
         _fillStyle = UiTheme.Focus();
         var outline = UiTheme.Focus();
         outline.DrawCenter = false;
-        outline.SetCornerRadiusAll(Math.Min(14, Math.Max(UiTheme.Spec.Radius, 2)));
+        outline.SetCornerRadiusAll(UiTheme.Dossier ? 0 : Math.Min(14, Math.Max(UiTheme.Spec.Radius, 2)));
+        if (UiTheme.Dossier)
+        {
+            outline.CornerRadiusBottomRight = 8;
+        }
         outline.ExpandMarginLeft = outline.ExpandMarginRight = outline.ExpandMarginTop = outline.ExpandMarginBottom = 2;
         _outlineStyle = outline;
         _ring.Style = _fillStyle;
@@ -200,6 +204,11 @@ public partial class FocusHighlight : Control
             if (_style != null)
             {
                 DrawStyleBox(_style, new Rect2(Vector2.Zero, Size));
+                if (UiTheme.Dossier)
+                {
+                    // Registration marks just outside the active frame's corners.
+                    Dossier.Crosshairs(this, new Rect2(Vector2.Zero, Size).Grow(_style is StyleBoxFlat { ExpandMarginLeft: > 0 } ? 7 : 5), Dossier.Paper2, 4);
+                }
             }
         }
     }

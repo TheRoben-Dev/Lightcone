@@ -63,7 +63,12 @@ public partial class ShortcutSheet : Control
         box.ContentMarginTop = box.ContentMarginBottom = 22;
         box.ShadowColor = new Color(0, 0, 0, 0.5f);
         box.ShadowSize = 24;
+        if (UiTheme.Dossier)
+        {
+            box.ShadowSize = 0;  // hairlines and crosshairs instead of shadows
+        }
         _card.AddThemeStyleboxOverride("panel", box);
+        CornerMarks.On(_card);
         center.AddChild(_card);
         var col = new VBoxContainer();
         col.AddThemeConstantOverride("separation", 14);

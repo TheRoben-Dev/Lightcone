@@ -66,7 +66,7 @@ public partial class HintBar : HBoxContainer
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 8);
             row.AddChild(new ButtonGlyph(Pad.Glyph(action)));
-            var text = UiTheme.Label(UiTheme.Mono ? Loc.Upper(label) : label, UiTheme.SmallSize + 1, UiTheme.Dim);
+            var text = UiTheme.Label(UiTheme.Mono || UiTheme.Dossier ? Loc.Upper(label) : label, UiTheme.SmallSize + 1, UiTheme.Dim);
             text.VerticalAlignment = VerticalAlignment.Center;
             row.AddChild(text);
             // Desktop: every hint is also a click target, so mouse-only users reach the same

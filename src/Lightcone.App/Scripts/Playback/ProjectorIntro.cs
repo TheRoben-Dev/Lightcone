@@ -77,13 +77,31 @@ public partial class ProjectorIntro : Control
         col.OffsetRight = -80;
         col.AddThemeConstantOverride("separation", 10);
         AddChild(col);
+        if (UiTheme.Dossier)
+        {
+            var code = UiTheme.Label("NOW SHOWING", UiTheme.SmallSize, Dossier.Paper3);
+            code.HorizontalAlignment = HorizontalAlignment.Center;
+            col.AddChild(code);
+        }
         _title = UiTheme.Label("", UiTheme.FontSize + 4, UiTheme.Text);
         _title.HorizontalAlignment = HorizontalAlignment.Center;
+        if (UiTheme.Dossier)
+        {
+            // Dossier: the title as a serif headline, the tip as an italic status line.
+            _title.AddThemeFontOverride("font", DossierFonts.Display);
+            _title.AddThemeFontSizeOverride("font_size", 44);
+        }
         _title.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
         col.AddChild(_title);
         _tipLabel = UiTheme.Label("", UiTheme.SmallSize + 2, UiTheme.Dim, wrap: true);
         _tipLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _tipLabel.MaxLinesVisible = 2;
+        if (UiTheme.Dossier)
+        {
+            _tipLabel.AddThemeFontOverride("font", DossierFonts.Italic);
+            _tipLabel.AddThemeFontSizeOverride("font_size", 22);
+            _tipLabel.AddThemeColorOverride("font_color", Dossier.Paper2);
+        }
         col.AddChild(_tipLabel);
         Resized += () => _mat.SetShaderParameter("size", Size);
         var toScreen = Homography.Solve(ScreenCorners, Frame);  // resting scene → the screen's 0..1
@@ -113,7 +131,7 @@ public partial class ProjectorIntro : Control
                 _title.Text = cur!.Title;
                 _tipLabel.Text = _tip;
                 _mat.SetShaderParameter("size", Size);
-                _mat.SetShaderParameter("warm", new Color(1f, 0.85f, 0.64f));  // tungsten-warm in every theme
+                _mat.SetShaderParameter("warm", UiTheme.Dossier ? new Color(0.95f, 0.94f, 0.92f) : new Color(1f, 0.85f, 0.64f));  // tungsten-warm; the dossier's is paper-white
                 Visible = true;
                 Feedback.PlayProjector();
             }
