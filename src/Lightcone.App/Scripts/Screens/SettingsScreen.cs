@@ -614,7 +614,7 @@ public partial class SettingsScreen : TwoPaneScreen
             Host.SaveSettings(Host.Settings with { AnimatedBackground = on });
             App.RefreshBackground();
         }, "A slow animation behind the menus that matches the theme. It stops while something plays full screen.",
-            "Each theme has its own: drifting lights, a pulsing grid, phosphor rain, pixel clouds, a scrolling floor, an LCD shimmer or spinning shapes.",
+            "Each theme has its own: drifting lights, a pulsing grid, phosphor rain, pixel clouds, a scrolling floor, an LCD shimmer, spinning shapes or a drifting red ray across a dot-matrix sky.",
             "A plain background. Uses a little less battery."));
         var crt = new Stepper("CRT effect", [("off", "Off"), ("1", "Subtle"), ("2", "Medium"), ("3", "Strong")],
             Host.Settings.Crt ? Host.Settings.CrtLevel.ToString() : "off",
@@ -647,6 +647,22 @@ public partial class SettingsScreen : TwoPaneScreen
     {
         var updater = Host.Updater;
         col.AddChild(UiTheme.Label($"Lightcone {updater.CurrentDisplay}", UiTheme.FontSize + 6, UiTheme.Text));
+        if (UiTheme.Dossier)
+        {
+            // The build on record: a Code 128 barcode of host, build and channel, with the text it encodes.
+            var host = (System.Environment.MachineName is { Length: > 0 } m ? m : "host").ToLowerInvariant();
+            var os = OS.GetName().ToLowerInvariant();
+            var record = $"{host}/{updater.CurrentDisplay}/{(updater.TestChannel ? "test" : "stable")}/{os}";
+            var code = new Control { CustomMinimumSize = new Vector2(0, 62), MouseFilter = MouseFilterEnum.Ignore };
+            code.Draw += () =>
+            {
+                var w = Mathf.Min(code.Size.X, 460);
+                var bw = Dossier.Barcode(code, new Rect2(0, 6, w, 36), record, Dossier.Paper2);
+                code.DrawString(DossierFonts.Numbers, new Vector2(0, 58), record, HorizontalAlignment.Left, Mathf.Max(bw, w), 10, Dossier.Paper3);
+            };
+            code.Resized += code.QueueRedraw;
+            col.AddChild(code);
+        }
         Add(new ActionButton("Changelog", App.ShowChangelog, "What changed in each version of Lightcone."));
         if (updater.CanSelfUpdate)
         {

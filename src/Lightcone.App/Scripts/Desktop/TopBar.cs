@@ -37,6 +37,10 @@ public partial class TopBar : PanelContainer
         _crumbs = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Begin };
         _crumbs.AddThemeConstantOverride("separation", 4);
         row.AddChild(_crumbs);
+        if (UiTheme.Dossier)
+        {
+            row.AddChild(new Telemetry());
+        }
         row.AddChild(Icon("?", "Keyboard shortcuts (?)", ShortcutSheet.Toggle));
         _full = Icon("⛶", "Full screen (F11)", () => DesktopWindow.ToggleFullscreen(GetWindow()));
         row.AddChild(_full);
