@@ -34,6 +34,8 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.
+- **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
+  read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
 
 ## Managing
 

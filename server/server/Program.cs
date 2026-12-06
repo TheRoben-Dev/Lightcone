@@ -49,7 +49,8 @@ var jellyfin = new JellyfinAdmin(server.JellyfinUrl, opts.DataDir, http);
 var households = new Households(opts, images, http, jellyfin);
 var hostHelper = new HostHelper(server.HelperSocket);
 var ingest = new Ingest(server, jellyfin, households, Path.Combine(opts.DataDir, "inbox.json"));
-var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http);
+var monitorTokens = new MonitorTokens(Path.Combine(opts.DataDir, "monitor-tokens.json"));
+var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens);
 
 if (!accounts.Any)
 {
@@ -146,6 +147,26 @@ app.Use(async (ctx, next) =>
     var api = path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/stream/", StringComparison.Ordinal);
     if (!api || ServerContext.IsOpen(path))
     {
+        await next();
+        return;
+    }
+    // Monitor tokens (read-only keys for dashboards) open the GET stats endpoints and nothing else.
+    if (BearerOf(ctx) is { } bearer && bearer.StartsWith(MonitorTokens.TokenPrefix, StringComparison.Ordinal))
+    {
+        if (!Stats.IsStatsPath(path) || !HttpMethods.IsGet(ctx.Request.Method))
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "A monitor token only reads /api/stats." });
+            return;
+        }
+        if (monitorTokens.Check(bearer, ctx.Connection.RemoteIpAddress?.ToString()) is not { } monitor)
+        {
+            ctx.Response.StatusCode = 401;
+            await ctx.Response.WriteAsJsonAsync(new { error = "bad-token" });
+            return;
+        }
+        ctx.Items["monitor"] = monitor;
+        ctx.Response.Headers.CacheControl = "no-store";
         await next();
         return;
     }
@@ -320,6 +341,7 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
     }
     var state = b.State switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing };
     Cur.Host.Library.Report(item, b.Position, b.Duration, state);
+    Cur.Streams.Report(Dev(ctx).Id, item.Id, b.Position, b.State);
     var r = Cur.Cinema.Report(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing");
     return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, lights = Cur.Cinema.Lights });
 });
@@ -763,6 +785,7 @@ app.MapGet("/api/log", () =>
 });
 
 ServerApi.Map(app, ctxs);
+new Stats(ctxs, updater).Map(app);
 
 // ---------------- the app ----------------
 
