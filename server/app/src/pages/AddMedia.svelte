@@ -1,19 +1,20 @@
 <script lang="ts">
-  // Add media: drop files (or a whole season folder) and they go up to the server's Inbox. The server
-  // works out what each one is, names it the way Jellyfin likes and files it into the library. Files
-  // it isn't sure about wait here for a quick confirm.
+  // Add media: say what the files are and which drive they go to, then drop them (or a whole season
+  // folder). They're written straight onto that drive; the server works out what each one is, names it
+  // the way Jellyfin likes and files it into the library. Files it isn't sure about wait here for a quick confirm.
   import { onDestroy } from 'svelte';
   import { get, post, del } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
-  import { uploads, fmtBytes, type Upload } from '../lib/uploads.svelte';
+  import { uploads, fmtBytes, type Upload, type UploadKind, type LibraryType, type UploadTarget } from '../lib/uploads.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
 
   type Guess = { kind: 'movie' | 'episode'; title: string; year?: number | null; season?: number | null; episode?: number | null; quality?: string | null };
   type Candidate = { name: string; year?: number | null; overview?: string | null; image?: string | null; tmdbId?: string | null; tvdbId?: string | null; imdbId?: string | null };
-  type Entry = { id: string; name: string; size: number; added: string; status: 'waiting' | 'review' | 'filed' | 'failed'; guess?: Guess | null; candidates?: Candidate[] | null; message?: string | null; target?: string | null; duplicate: boolean };
+  type Entry = { id: string; name: string; size: number; added: string; status: 'waiting' | 'review' | 'filed' | 'failed'; guess?: Guess | null; candidates?: Candidate[] | null; message?: string | null; target?: string | null; duplicate: boolean; wantKind?: string | null; library?: string | null };
+  type Dest = { type: LibraryType; library: string; path: string; free?: number | null; total?: number | null; network: boolean; writable: boolean };
   type Inbox = { entries: Entry[]; watched?: string[] | null; autoFile: boolean; inbox?: string | null; free: number };
 
   let inbox = $state<Inbox | null>(null);
@@ -30,8 +31,88 @@
     }
   }
   load();
+
+  // ---- where uploads go
+  let dests = $state<Dest[] | null>(null);
+  let best = $state<Partial<Record<LibraryType, string | null>>>({});
+  const DEST_KEY = 'lc-upload-dest';
+  const saved = ((): UploadTarget => {
+    try {
+      return { kind: 'auto', ...JSON.parse(localStorage.getItem(DEST_KEY) ?? '{}') };
+    } catch {
+      return { kind: 'auto' };
+    }
+  })();
+  let kind = $state<UploadKind>(saved.kind);
+  let chosen = $state<Partial<Record<LibraryType, string | null>>>({ movies: saved.movies, tvshows: saved.tvshows, music: saved.music });
+
+  async function loadDests() {
+    try {
+      const r = await get<{ destinations: Dest[]; best: Partial<Record<LibraryType, string | null>> }>('/api/media/destinations');
+      dests = r.destinations;
+      best = r.best;
+    } catch {
+      /* the next tick tries again */
+    }
+  }
+  loadDests();
+
+  const ofType = (t: LibraryType) => dests?.filter((d) => d.type === t) ?? [];
+  /** The folder a type goes to: the saved pick if it still exists, else the server's choice (most room). */
+  const pathFor = (t: LibraryType) => {
+    const list = ofType(t);
+    const c = chosen[t];
+    return c && list.some((d) => d.path === c && d.writable) ? c : (best[t] ?? list[0]?.path ?? null);
+  };
+  const typesFor = (k: UploadKind): LibraryType[] =>
+    k === 'movie' ? ['movies'] : k === 'episode' ? ['tvshows'] : k === 'music' ? ['music'] : ['movies', 'tvshows'];
+  const kinds = $derived<{ k: UploadKind; label: string }[]>([
+    { k: 'auto', label: 'Auto-detect' },
+    { k: 'movie', label: 'Movie' },
+    { k: 'episode', label: 'TV show' },
+    ...(ofType('music').length ? [{ k: 'music' as UploadKind, label: 'Music' }] : []),
+  ]);
+  const typeLabel: Record<LibraryType, string> = { movies: 'Movies', tvshows: 'TV shows', music: 'Music' };
+  const missing = $derived(dests ? typesFor(kind).filter((t) => !ofType(t).length) : []);
+  const ready = $derived(!!dests && typesFor(kind).some((t) => pathFor(t)));
+
+  function target(): UploadTarget {
+    return { kind, movies: pathFor('movies'), tvshows: pathFor('tvshows'), music: pathFor('music') };
+  }
+  function save() {
+    try {
+      localStorage.setItem(DEST_KEY, JSON.stringify({ kind, ...chosen }));
+    } catch {
+      /* private mode */
+    }
+  }
+  function setKind(k: UploadKind) {
+    kind = k;
+    sound.play('move');
+    save();
+  }
+  function choose(t: LibraryType, path: string) {
+    chosen = { ...chosen, [t]: path };
+    sound.play('move');
+    save();
+  }
+  const shortPath = (p: string) => {
+    const parts = p.split('/').filter(Boolean);
+    return parts.length > 3 ? `…/${parts.slice(-3).join('/')}` : p;
+  };
+  const used = (d: Dest) => (d.total && d.free != null ? Math.min(100, Math.max(0, Math.round((1 - d.free / d.total) * 100))) : 0);
+  const destOf = (path?: string | null) => dests?.find((d) => d.path === path);
+  const where = (u: Upload) => {
+    const d = destOf(u.library ?? (u.target.kind === 'auto' ? null : pathFor(typesFor(u.target.kind)[0])));
+    return d ? ` → ${d.library} · ${shortPath(d.path)}` : '';
+  };
+
   if (app.isAdmin) get<{ enabled: boolean; active: boolean; share: string }>('/api/admin/samba').then((s) => (samba = s)).catch(() => {});
-  const timer = setInterval(load, 4000);
+  let ticks = 0;
+  const timer = setInterval(() => {
+    load();
+    if (++ticks % 5 === 0) loadDests();   // free space moves as files arrive
+  }, 4000);
   onDestroy(() => clearInterval(timer));
 
   const review = $derived(inbox?.entries.filter((e) => e.status === 'review' || e.status === 'failed') ?? []);
@@ -40,8 +121,12 @@
 
   function pick(files: FileList | null) {
     if (!files?.length) return;
+    if (!ready) {
+      app.notify(missing.length ? `Add a ${typeLabel[missing[0]]} library first.` : 'Pick where the files go first.', 'error');
+      return;
+    }
     sound.play('confirm');
-    uploads.add(files);
+    uploads.add(files, target());
   }
   function onDrop(e: DragEvent) {
     e.preventDefault();
@@ -67,6 +152,8 @@
   let fPick = $state<Candidate | null>(null);
   let fBusy = $state(false);
   let fSearched = $state(false);
+  let fLibrary = $state<string | null>(null);
+  const fType = $derived<LibraryType>(fKind === 'episode' ? 'tvshows' : 'movies');
 
   function openFix(e: Entry) {
     fixing = e;
@@ -78,6 +165,7 @@
     fResults = e.candidates ?? [];
     fPick = fResults[0] ?? null;
     fSearched = false;
+    fLibrary = e.library ?? null;
   }
   async function search() {
     fBusy = true;
@@ -103,6 +191,7 @@
         episode: fKind === 'episode' ? Number(fEpisode) || 1 : null,
         pick: fPick,
         mode,
+        library: fLibrary && ofType(fType).some((d) => d.path === fLibrary) ? fLibrary : pathFor(fType),
       });
       if (r.status === 'filed') {
         sound.play('success');
@@ -130,6 +219,48 @@
 <PageHeader title="Add media" />
 
 <div class="wrap">
+  <div class="dest panel">
+    <div class="dest-head">
+      <span class="dim small">What is it?</span>
+      <div class="seg" role="radiogroup" aria-label="What is it?">
+        {#each kinds as o (o.k)}
+          <button role="radio" aria-checked={kind === o.k} class:on={kind === o.k} onclick={() => setKind(o.k)}>{o.label}</button>
+        {/each}
+      </div>
+    </div>
+    {#if !dests}
+      <p class="dim small">Looking at your library folders…</p>
+    {:else}
+      {#each typesFor(kind) as t (t)}
+        <div class="drives">
+          <span class="dim small">{kind === 'auto' ? `${typeLabel[t]} go to` : 'Goes to'}</span>
+          {#if !ofType(t).length}
+            <p class="small none">No {typeLabel[t]} library yet.{#if app.isAdmin} <button class="inline" onclick={() => app.navigate('/settings/libraries')}>Add one in Settings › Libraries</button>{/if}</p>
+          {:else}
+            <div class="drive-list">
+              {#each ofType(t) as d (d.path)}
+                <button class="drive" class:on={pathFor(t) === d.path} disabled={!d.writable} onclick={() => choose(t, d.path)} title={d.path}>
+                  <span class="ico"><Icon name={d.network ? 'wifi' : 'disk'} size={18} /></span>
+                  <span class="text">
+                    <span class="name">{#if new Set(ofType(t).map((x) => x.library)).size > 1}{d.library} <span class="dim">· {d.network ? 'Network' : 'Local disk'}</span>{:else}{d.network ? 'Network share' : 'Local disk'}{/if}</span>
+                    <span class="dim small path">{shortPath(d.path)}</span>
+                    {#if d.writable}
+                      <span class="bar meter" class:low={d.free != null && d.free < 50e9}><i style="width: {used(d)}%"></i></span>
+                      <span class="dim small">{d.free != null ? `${fmtBytes(d.free)} free` : 'Free space unknown'}{d.total ? ` of ${fmtBytes(d.total)}` : ''}</span>
+                    {:else}
+                      <span class="small warn-text">Lightcone Server can't write here</span>
+                    {/if}
+                  </span>
+                  {#if pathFor(t) === d.path}<span class="tick"><Icon name="check" size={16} /></span>{/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/each}
+    {/if}
+  </div>
+
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="drop panel"
@@ -140,15 +271,14 @@
   >
     <div class="cone" aria-hidden="true"></div>
     <Icon name="upload" size={34} />
-    <h2>Drop movies and episodes here</h2>
-    <p class="dim">Lightcone recognises each file, names it properly and puts it in Movies or Shows. Big files are fine: an upload picks up where it stopped.</p>
+    <h2>{kind === 'movie' ? 'Drop movies here' : kind === 'episode' ? 'Drop episodes or a season folder here' : kind === 'music' ? 'Drop music here' : 'Drop movies and episodes here'}</h2>
+    <p class="dim">{kind === 'music' ? 'Artist and album folders are kept as they are.' : 'Lightcone recognises each file, names it properly and files it in the folder picked above.'} Files go straight to that drive, and an upload picks up where it stopped.</p>
     <div class="btns">
       <button class="btn primary" onclick={() => fileInput.click()}><Icon name="plus" size={18} />Choose files</button>
       <button class="btn" onclick={() => folderInput.click()}><Icon name="folder" size={18} />Choose a folder</button>
     </div>
     <input bind:this={fileInput} type="file" multiple accept="video/*,.mkv,.avi,.m2ts,.ts,.srt,.ass,.vtt,.sub,.idx" hidden onchange={(e) => { pick((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = ''; }} />
     <input bind:this={folderInput} type="file" webkitdirectory hidden onchange={(e) => { pick((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = ''; }} />
-    {#if inbox}<p class="free dim">{fmtBytes(inbox.free)} free on the server</p>{/if}
   </div>
 
   {#if uploads.list.length}
@@ -160,8 +290,8 @@
           <span class="text">
             <span class="name">{u.name}</span>
             <span class="dim small">
-              {#if u.state === 'uploading'}{fmtBytes(u.sent)} of {fmtBytes(u.size)} · {eta(u)}
-              {:else if u.state === 'queued'}Waiting · {fmtBytes(u.size)}
+              {#if u.state === 'uploading'}{fmtBytes(u.sent)} of {fmtBytes(u.size)} · {eta(u)}{where(u)}
+              {:else if u.state === 'queued'}Waiting · {fmtBytes(u.size)}{where(u)}
               {:else if u.state === 'done'}Uploaded, sorting it now
               {:else}{u.error}{/if}
             </span>
@@ -170,7 +300,7 @@
             {/if}
           </span>
           {#if u.state === 'failed'}
-            <button class="btn small" onclick={() => uploads.retry(u)}>Retry</button>
+            <button class="btn small" onclick={() => uploads.retry(u, target())}>Retry</button>
           {:else if u.state !== 'done'}
             <button class="btn ghost small" onclick={() => uploads.cancel(u)} aria-label="Cancel">Cancel</button>
           {/if}
@@ -255,6 +385,15 @@
           <label class="mini"><span class="dim">Episode</span><input class="input" bind:value={fEpisode} inputmode="numeric" maxlength="3" /></label>
         </div>
       {/if}
+      {#if ofType(fType).length > 1}
+        <label class="mini"><span class="dim">Goes to</span>
+          <select class="input" value={fLibrary && ofType(fType).some((d) => d.path === fLibrary) ? fLibrary : pathFor(fType)} onchange={(e) => (fLibrary = (e.target as HTMLSelectElement).value)}>
+            {#each ofType(fType) as d (d.path)}
+              <option value={d.path} disabled={!d.writable}>{d.library} · {shortPath(d.path)}{d.free != null ? ` · ${fmtBytes(d.free)} free` : ''}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <button class="btn" disabled={fBusy || !fTitle} onclick={search}><Icon name="search" size={18} />Search</button>
       {#if fResults.length}
         <div class="results">
@@ -286,6 +425,89 @@
   .wrap {
     padding: 0 var(--gutter) 40px;
     max-width: 860px;
+  }
+  .dest {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .dest-head,
+  .drives {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .dest .seg {
+    flex-wrap: wrap;
+  }
+  .dest .seg button {
+    min-width: 96px;
+  }
+  .drive-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 8px;
+  }
+  .drive {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px;
+    border-radius: var(--radius);
+    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    background: var(--panel);
+    text-align: left;
+    transition: border-color 0.2s, background-color 0.2s, transform 0.2s var(--ease);
+  }
+  .drive:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  }
+  .drive:not(:disabled):active {
+    transform: scale(0.985);
+  }
+  .drive.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+    box-shadow: 0 0 0 1px var(--accent), 0 0 22px rgba(var(--accent-rgb), 0.14);
+  }
+  .drive:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .drive .name {
+    padding-right: 20px;
+  }
+  .drive .path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono, ui-monospace, monospace);
+    font-size: 12px;
+  }
+  .meter {
+    margin: 4px 0 1px;
+  }
+  .meter.low i {
+    background: var(--warn, #e8a33d);
+    box-shadow: none;
+  }
+  .tick {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    color: var(--accent-text);
+  }
+  .none {
+    margin: 0;
+  }
+  .warn-text {
+    color: var(--warn, #e8a33d);
+  }
+  select.input {
+    width: 100%;
   }
   .drop {
     position: relative;
@@ -324,9 +546,6 @@
     max-width: 480px;
     line-height: 1.45;
     font-size: 14.5px;
-  }
-  .free {
-    font-size: 12.5px !important;
   }
   .btns {
     display: flex;
