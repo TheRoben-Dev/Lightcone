@@ -304,7 +304,8 @@ app.MapGet("/api/search", (string q) => Results.Ok(Cur.Map.Items(Cur.Host.Librar
 app.MapGet("/api/watchlist", () => Results.Ok(new { items = Cur.Map.Items(Cur.Host.Library.Watchlist()), offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()) }));
 app.MapGet("/api/collections", (string? kind) =>
     Results.Ok(Cur.Map.Items(Cur.Host.Library.Collections(Enum.TryParse<MediaKind>(kind, true, out var k) ? k : null))));
-app.MapGet("/api/stats", () => Results.Ok(WatchStats.Compute(Cur.Host.Library)));
+// Personal watch stats (this account). /api/stats is the server-wide stats API (Stats.cs).
+app.MapGet("/api/me/stats", () => Results.Ok(WatchStats.Compute(Cur.Host.Library)));
 
 app.MapPost("/api/watched", (IdFlagBody b) =>
 {
