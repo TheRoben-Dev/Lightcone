@@ -74,6 +74,23 @@ done
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
 
+step "Stats API and monitor tokens"
+st="$(api GET /api/stats)"
+echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \
+  || fail "stats snapshot incomplete"
+mk="$(api POST /api/admin/monitor-tokens -d '{"name":"CI dashboard"}')"
+mtok="$(echo "$mk" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+mid="$(echo "$mk" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"]["id"])')"
+mcode() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $mtok" "$@"; }
+[ "$(mcode "$URL/api/stats")" = 200 ] || fail "monitor token can't read /api/stats"
+[ "$(mcode "$URL/api/stats/sessions")" = 200 ] || fail "monitor token can't read /api/stats/sessions"
+[ "$(mcode "$URL/api/admin/accounts")" = 403 ] || fail "monitor token reached the admin API"
+[ "$(mcode "$URL/api/me")" = 403 ] || fail "monitor token reached /api/me"
+[ "$(mcode -X POST "$URL/api/stats")" = 403 ] || fail "monitor token could POST"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/stats")" = 401 ] || fail "stats open without a key"
+api DELETE "/api/admin/monitor-tokens/$mid" >/dev/null
+[ "$(mcode "$URL/api/stats")" = 401 ] || fail "revoked monitor token still works"
+
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"
