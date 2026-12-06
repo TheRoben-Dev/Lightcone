@@ -39,10 +39,12 @@ api GET /api/admin/mounts | tee /dev/stderr | grep -q '"mounts"' || fail "mounts
 api GET /api/admin/samba | grep -q '"installed"' || fail "samba.status"
 
 step "Upload a movie"
+api GET /api/media/destinations | tee /dev/stderr | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(x["type"]=="movies" for x in d["destinations"]), d; assert d["best"]["movies"], d' \
+  || fail "no Movies destination"
 docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc=duration=4:size=640x360:rate=24 \
   -f lavfi -i sine=duration=4 -c:v libx264 -preset ultrafast -c:a aac -shortest "/out/Big Buck Bunny 2008 1080p.mkv"
 f="$WORK/Big Buck Bunny 2008 1080p.mkv"; size="$(stat -c %s "$f")"
-id="$(api POST /api/media/uploads -d "{\"name\":\"$(basename "$f")\",\"size\":$size}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+id="$(api POST /api/media/uploads -d "{\"name\":\"$(basename "$f")\",\"size\":$size,\"kind\":\"movie\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 half=$((size / 2))
 head -c "$half" "$f" | api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @- >/dev/null
 api GET "/api/media/uploads/$id" | grep -q "\"offset\":$half" || fail "resume offset"
@@ -59,7 +61,9 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 echo "$s"
-find /srv/lightcone/media/Movies -name '*.mkv' | grep -q . || fail "nothing filed under Movies"
+find /srv/lightcone/media/Movies -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . || fail "nothing filed under Movies"
+find /srv/lightcone/inbox -name '*.part' | grep -q . && fail "upload bytes went to the Inbox instead of the library drive"
+test -f /srv/lightcone/media/Movies/.lightcone-incoming/.ignore || fail "staging folder has no .ignore"
 
 step "Jellyfin sees it (through the /jellyfin proxy, as the app would)"
 login="$(curl -fsS -X POST "$URL/api/native/login" -H 'content-type: application/json' -d '{"username":"ci","password":"ci-password-1","deviceName":"CI probe"}')"

@@ -11,6 +11,14 @@ die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 need_root() { [ "$(id -u)" -eq 0 ] || die "Run this with sudo: sudo lightcone-server $*"; }
 dc() { (cd "$INSTALL" && docker compose "$@"); }
 envval() { grep -E "^$1=" "$INSTALL/.env" 2>/dev/null | tail -1 | cut -d= -f2-; }
+# The version the companion container is really running (its image tag), which can lag .env when an update failed.
+# docker compose renames a container to "<id>_name" while it recreates it; an interrupted recreate leaves that
+# copy behind and every later "up" fails with a name conflict. Those leftovers are never the live container.
+clean_leftovers() {
+  docker ps -a --format '{{.ID}} {{.Names}}' 2>/dev/null | awk '$2 ~ /^[0-9a-f]+_lightcone-(server|jellyfin)$/ {print $1}' \
+    | while read -r id; do docker rm -f "$id" >/dev/null && echo "Removed a leftover container from an interrupted update ($id)."; done
+}
+running() { docker inspect -f '{{.Config.Image}}' lightcone-server 2>/dev/null | sed -n 's/.*:\([^:/]*\)$/\1/p'; }
 
 usage() {
   cat <<EOF
@@ -37,6 +45,10 @@ case "$cmd" in
   status)
     port="$(envval LIGHTCONE_PORT)"; port="${port:-8650}"
     echo "Lightcone Server $(envval LIGHTCONE_TAG) ($(envval LIGHTCONE_CHANNEL) channel)"
+    run="$(running)"
+    if [ -n "$run" ] && [ "$run" != "$(envval LIGHTCONE_TAG)" ]; then
+      echo "Warning: the server is still running $run. Finish the update with: sudo lightcone-server update"
+    fi
     echo "Hardware transcoding: $(envval LIGHTCONE_HWACCEL) $(envval LIGHTCONE_GPU)"
     echo "Helper: $(systemctl is-active lightcone-host 2>/dev/null || echo missing)"
     dc ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' 2>/dev/null || dc ps
@@ -63,6 +75,7 @@ case "$cmd" in
     ;;
   restart)
     need_root "$cmd"
+    clean_leftovers
     dc up -d --force-recreate
     ;;
   update)
@@ -73,7 +86,14 @@ case "$cmd" in
     tags="$(for page in 1 2 3; do curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" || exit 1; done | grep -o '"tag_name": *"server-v[^"]*"' | sed 's/.*"server-v\([^"]*\)"/\1/')" || die "Couldn't reach GitHub."
     if [ "$channel" = test ]; then latest="$(echo "$tags" | head -1)"; else latest="$(echo "$tags" | grep -v -- -test | head -1)"; fi
     [ -n "$latest" ] || die "No release found."
-    [ "$latest" = "$(envval LIGHTCONE_TAG)" ] && { say "Already on $latest."; exit 0; }
+    if [ "$latest" = "$(envval LIGHTCONE_TAG)" ]; then
+      run="$(running)"
+      if [ -z "$run" ] || [ "$run" = "$latest" ]; then say "Already on $latest."; exit 0; fi
+      # The files say $latest but the containers were never moved over (a pull that failed, say): finish it here,
+      # in the foreground, so any error shows.
+      say "$latest is installed but the server is still running $run. Starting it on $latest"
+      exec "$0" apply-update
+    fi
     echo "{\"cmd\":\"update\",\"version\":\"$latest\",\"channel\":\"${channel:-stable}\"}" | python3 -c '
 import json, socket, sys
 s = socket.socket(socket.AF_UNIX); s.connect("/run/lightcone/host.sock"); s.sendall(sys.stdin.read().encode())
@@ -83,22 +103,31 @@ r = json.loads(s.makefile().readline()); print(r.get("error") or "Installing " +
     # Run by the helper in its own systemd unit so the containers it replaces can't cut it off.
     need_root "$cmd"
     install -m 755 "$INSTALL/lightcone-server" /usr/local/bin/lightcone-server 2>/dev/null || true
+    clean_leftovers
     if ! dc pull --quiet || ! dc up -d --remove-orphans; then
       echo "Update failed; going back to the previous stack." >&2
-      for f in compose.yml lightcone-host.py lightcone-server; do
+      for f in .env compose.yml lightcone-host.py lightcone-server; do
         [ -f "$INSTALL/$f.previous" ] && cp "$INSTALL/$f.previous" "$INSTALL/$f"
       done
       install -m 755 "$INSTALL/lightcone-server" /usr/local/bin/lightcone-server 2>/dev/null || true
+      clean_leftovers
       dc up -d --remove-orphans || true
       systemctl restart lightcone-host || true
       exit 1
     fi
+    run="$(running)"
+    if [ -n "$run" ] && [ "$run" != "$(envval LIGHTCONE_TAG)" ]; then
+      echo "Update didn't take: the server is running $run, not $(envval LIGHTCONE_TAG)." >&2
+      exit 1
+    fi
+    say "Lightcone Server is on $(envval LIGHTCONE_TAG)."
     systemctl restart lightcone-host || true
     docker image prune -f >/dev/null 2>&1 || true
     ;;
   apply-compose)
     # After a folder is added or removed: recreate the containers with the new mounts.
     need_root "$cmd"
+    clean_leftovers
     dc up -d --remove-orphans
     ;;
   add-folder|remove-folder)
