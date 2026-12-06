@@ -836,7 +836,8 @@ public sealed class Ingest
         }
         // Jellyfin skips (and doesn't watch) a library folder that was empty when it last scanned, so the
         // first file in a library needs a full scan; after that a targeted "this folder changed" is enough.
-        var firstInLibrary = !Directory.Exists(library) || !Directory.EnumerateFileSystemEntries(library).Any();
+        // (Our hidden upload staging folder doesn't count: Jellyfin ignores it, so the library still looks empty to it.)
+        var firstInLibrary = !Directory.Exists(library) || !Directory.EnumerateFileSystemEntries(library).Any(x => !Path.GetFileName(x).StartsWith('.'));
         try
         {
             Directory.CreateDirectory(dir);
