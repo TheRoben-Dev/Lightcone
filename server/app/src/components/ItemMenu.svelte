@@ -15,7 +15,7 @@
   }
 </script>
 
-<Sheet open={!!item} onclose={() => menu.close()} title={item?.kind === 'episode' ? `${item?.parentTitle} · ${item?.title}` : item?.title}>
+<Sheet raw open={!!item} onclose={() => menu.close()} title={item?.kind === 'episode' ? `${item?.parentTitle} · ${item?.title}` : item?.title}>
   {#if item}
     <div class="list">
       {#if item.playable}

@@ -1,6 +1,7 @@
 <script lang="ts">
   // The server at a glance: is everything up, what's playing, what Jellyfin is busy with, disk
   // space, and hardware transcoding.
+  import { locale } from '../../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
   import { get, post, del } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
@@ -92,7 +93,7 @@
       app.notify((err as Error).message, 'error');
     }
   }
-  const when = (d?: string | null) => (d ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
+  const when = (d?: string | null) => (d ? new Date(d).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
   load();
   get<ServerInfo>('/api/admin/server').then((i) => (info = i));
   const timer = setInterval(load, 5000);
@@ -162,7 +163,7 @@
         {#each h.jellyfin.tasks.filter((t) => t.state !== 'Idle') as t (t.key)}
           <div class="srow">
             <span class="ico"><Icon name="refresh" size={18} /></span>
-            <span class="stext"><span>{t.name}</span><span class="meter"><i style="width: {t.progress ?? 0}%"></i></span></span>
+            <span class="stext"><span translate="no">{t.name}</span><span class="meter"><i style="width: {t.progress ?? 0}%"></i></span></span>
           </div>
         {/each}
       </div>

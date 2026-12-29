@@ -43,7 +43,7 @@
     {#if r.ticket}
       <TicketStub bind:this={stub} ticket={r.ticket} stars={shown} small={app.size !== 'regular'} />
     {:else}
-      <p class="dim film">{r.item.title}</p>
+      <p class="dim film" translate="no">{r.item.title}</p>
     {/if}
     {#if r.rate}
       <div class="stars" role="radiogroup" aria-label="Rating">

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Usher's pick (desktop HomeScreen.BuildUsher): one film tonight that ends before the time the
   // evening should be over. "Another pick" rolls again; the pick holds for an hour on the server.
+  import { locale } from '../lib/i18n.svelte';
   import { api, type UsherPick } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { play } from '../lib/actions';
@@ -28,18 +29,18 @@
 
   const times: string[] = [];
   for (let m = 20 * 60; m <= 26 * 60; m += 30) times.push(`${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   const film = $derived(pick?.item);
 </script>
 
 {#if pick && film}
   <section class="usher panel" class:busy>
     <button class="poster chamfer" onclick={() => app.navigate(itemPath(film.id))} aria-label="{film.title}: details">
-      {#if film.poster}<img src={film.poster} alt="" />{:else}<span class="ph">{film.title}</span>{/if}
+      {#if film.poster}<img src={film.poster} alt="" />{:else}<span class="ph" translate="no">{film.title}</span>{/if}
     </button>
     <div class="text">
       <span class="kicker label">{pick.lateShow ? 'Usher’s pick · The late show' : 'Usher’s pick · What’s on tonight'}</span>
-      <h3>{film.title}{film.year ? ` (${film.year})` : ''}</h3>
+      <h3 translate="no">{film.title}{film.year ? ` (${film.year})` : ''}</h3>
       <p class="dim">
         {pick.lateShow
           ? `Short enough for tonight: ${film.durationText ?? ''}. Ends around ${hhmm(pick.endsAt)}.`

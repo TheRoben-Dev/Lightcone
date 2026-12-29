@@ -1,6 +1,7 @@
 <script lang="ts">
   // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
   // info; on phones everything stacks.
+  import { locale } from '../lib/i18n.svelte';
   import { api, fmtTime, type ItemPage, type Item, type Person, type About } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Row from '../components/Row.svelte';
@@ -131,7 +132,7 @@
   const asked = $derived(about?.request?.status === 'open' ? about.request : null);
   const askedMissing = $derived(!!asked && (asked.seasons.length === 0 || missing.every((n) => asked.seasons.includes(n))));
   const creator = $derived(page?.people?.filter((p) => p.job === 'Creator').map((p) => p.name).join(', '));
-  const outDate = $derived(about && !about.released && about.releaseDate ? new Date(about.releaseDate + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'long' }) : '');
+  const outDate = $derived(about && !about.released && about.releaseDate ? new Date(about.releaseDate + 'T12:00:00').toLocaleDateString(locale(), { dateStyle: 'long' }) : '');
   async function ask(seasons: number[] = []) {
     if (!about || asking) return;
     asking = true;
@@ -171,13 +172,14 @@
     </div>
 
     <section class="info">
+     <div class="stay">
       <div class="head">
         <div class="poster chamfer">
           {#if item.poster}<img src={item.poster} alt="" />{:else}<Poster {item} showTitle={false} />{/if}
         </div>
         <div class="titles">
           {#if item.kind === 'episode' && page?.show}
-            <button class="kicker label" onclick={() => app.navigate(itemPath(page!.show!.id))}>{page.show.title} ›</button>
+            <button class="kicker label" translate="no" onclick={() => app.navigate(itemPath(page!.show!.id))}>{page.show.title} ›</button>
           {:else if item.kind === 'collection'}
             <span class="kicker label">Collection</span>
           {/if}
@@ -195,7 +197,7 @@
             {#if item.kind === 'show' || item.kind === 'collection'}
               {resumable ? 'Resume' : 'Play'} {target.kind === 'episode' ? `S${target.season ?? '?'} E${target.index ?? '?'}` : ''}
             {:else}
-              {resumable ? `Resume · ${fmtTime(left)} left` : 'Play'}
+              {resumable ? (left > 0 ? `Resume · ${fmtTime(left)} left` : 'Resume') : 'Play'}
             {/if}
           </button>
           {#if tracks.length > 1}
@@ -281,6 +283,7 @@
           <a class="dim src" href={trivia.url} target="_blank" rel="noopener">{trivia.source}</a>
         </aside>
       {/if}
+     </div>
     </section>
 
     {#if page?.seasons?.length}
@@ -331,7 +334,7 @@
                 </span>
                 <span class="tt">
                   <span class="ttl1" translate="no">{t.title}</span>
-                  {#if t.subtitle && t.subtitle !== item?.subtitle}<span class="dim small">{t.subtitle}</span>{/if}
+                  {#if t.subtitle && t.subtitle !== item?.subtitle}<span class="dim small" translate="no">{t.subtitle}</span>{/if}
                 </span>
                 <span class="td dim">{t.duration ? fmtTime(t.duration) : ''}</span>
               </button>
@@ -352,7 +355,7 @@
                 <div class="sposter" style="--tile: {tileColor(s.title, app.theme)}">
                   {#if s.poster}<img src={s.poster} alt="" loading="lazy" />{:else}<span>{s.number}</span>{/if}
                 </div>
-                <span class="pname">{s.title}</span>
+                <span class="pname" translate="no">{s.title}</span>
                 <span class="prole dim">{[s.year, `${s.episodes} episode${s.episodes === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
               </div>
             {/each}
@@ -366,7 +369,7 @@
             {#each cast.slice(0, 20) as p (p.key + p.name)}
               <button class="person" onclick={() => openPerson(p)}>
                 <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
-                  {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}<span>{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
+                  {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}<span translate="no">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
                 </div>
                 <span class="pname" translate="no">{p.name}</span>
                 <span class="prole dim" translate="no">{p.role ?? ''}</span>
@@ -386,7 +389,7 @@
                   <span class="playicon"><Icon name="play" size={18} /></span>
                   {#if x.duration}<span class="xdur">{fmtTime(x.duration)}</span>{/if}
                 </span>
-                <span class="pname">{x.title}</span>
+                <span class="pname" translate="no">{x.title}</span>
                 <span class="prole dim">{x.kind}</span>
               </button>
             {/each}
@@ -685,7 +688,9 @@
     column-gap: 8px;
   }
   .split .top { grid-area: top; }
-  .split .info { grid-area: info; align-self: start; position: sticky; top: calc(64px + var(--safe-top)); }
+  /* The column is as tall as the episodes beside it; its content stays in view inside it and stops at its end. */
+  .split .info { grid-area: info; }
+  .split .stay { position: sticky; top: calc(64px + var(--safe-top)); }
   .split .head { flex-direction: column; align-items: flex-start; }
   .split .episodes { grid-area: eps; padding-top: 8px; }
   .split .rows { grid-area: rows; }

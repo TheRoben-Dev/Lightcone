@@ -61,7 +61,7 @@
       <div class="who">
         <Avatar account={app.account} size={56} />
         <div>
-          <b>{app.account.name}</b>
+          <b translate="no">{app.account.name}</b>
           <div class="dim small">{app.account.username} · {roleText[app.account.role]}</div>
         </div>
       </div>

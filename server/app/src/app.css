@@ -399,6 +399,9 @@ html[data-theme='dossier'] :is(h3, h4, .kicker, .sect, .badge, .sub, .meta, .gen
 }
 html[data-theme='dossier'] :is(h3, h4, .kicker, .sect) { font-size: 11.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
 html[data-theme='dossier'] :is(.meta, .genres, .sub, .epmeta) { font-size: 12px; }
+/* A film's own name in a heading is reading text, not data. */
+html[data-theme='dossier'] :is(h3, h4)[translate='no'] { font-family: inherit; font-size: 1.15em; letter-spacing: 0; text-transform: none; color: var(--text); }
+html[data-theme='dossier'] .sw:not(.on) .knob { background: var(--dim); }
 html[data-theme='dossier'] :is(.btn, .chip, .badge, .tab, .sw, .knob, .btn.round, .cbtn, .search, .input) { border-radius: 0 !important; }
 html[data-theme='dossier'] .btn { font-weight: 500; }
 html[data-theme='dossier'] .btn.primary { box-shadow: none; }
@@ -422,8 +425,8 @@ html[data-theme='dossier'] .shelf { counter-increment: shelf; }
 html[data-theme='dossier'] .shelf header { align-items: center; gap: 14px; justify-content: flex-start; }
 html[data-theme='dossier'] .shelf header::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 html[data-theme='dossier'] .shelf header .more { order: 2; font-size: 12px; }
-html[data-theme='dossier'] .shelf h2 { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
-html[data-theme='dossier'] .shelf h2::before { content: counter(shelf, decimal-leading-zero); margin-right: 14px; color: var(--text); }
+html[data-theme='dossier'] main .shelf header h2.label { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+html[data-theme='dossier'] main .shelf header h2.label::before { content: counter(shelf, decimal-leading-zero); margin-right: 14px; color: var(--text); }
 /* No artwork: diagonal hatch and a film reel in line. */
 html[data-theme='dossier'] .tile .gen {
   background:

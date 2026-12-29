@@ -55,7 +55,7 @@
 
 <Sheet {open} {onclose} title={on ? `Playing on ${on.name}` : 'Play on…'}>
   {#if on}
-    <p class="dim what">{item.title}</p>
+    <p class="dim what" translate="no">{item.title}</p>
     <div class="remote">
       <button class="rb" onclick={() => ctl('SkipBack')} aria-label="Back"><Icon name="replay" size={26} /></button>
       <button class="rb main" onclick={() => ctl('PlayPause')} aria-label="Play or pause"><Icon name="play" size={30} /><Icon name="pause" size={30} /></button>
@@ -72,7 +72,7 @@
       {#each targets ?? [] as t (t.key)}
         <button class="opt" disabled={!!busy} onclick={() => pick(t)}>
           <span class="ico"><Icon name="tv" size={19} /></span>
-          <span class="st"><span>{t.name}</span><span class="dim small">{t.product}</span></span>
+          <span class="st"><span translate="no">{t.name}</span><span class="dim small">{t.product}</span></span>
           {#if busy === t.key}<span class="dim small">Sending…</span>{/if}
         </button>
       {/each}
