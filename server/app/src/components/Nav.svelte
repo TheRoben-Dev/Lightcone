@@ -12,6 +12,7 @@
     { id: 'shows', path: '/shows', label: 'Shows', icon: 'tv' },
     ...(app.settings?.musicTab ? [{ id: 'music', path: '/music', label: 'Music', icon: 'music' }] : []),
     { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
+    { id: 'memories', path: '/memories', label: 'Memories', icon: 'ticket' },
     { id: 'search', path: '/search', label: 'Search', icon: 'search' },
   ]);
   const current = $derived(app.route.name === 'item' ? '' : app.route.name);
@@ -27,7 +28,7 @@
 </script>
 
 {#if app.size === 'compact'}
-  <nav class="tabbar" aria-label="Main">
+  <nav class="tabbar" class:tight={tabs.length > 6} aria-label="Main">
     {#each tabs as t (t.id)}
       <button class="tab" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label}>
         <Icon name={t.icon} size={23} />
@@ -101,6 +102,9 @@
     font-size: 10.5px;
     font-weight: 600;
     transition: color 0.2s, transform 0.2s var(--ease);
+  }
+  .tight .tab {
+    font-size: 9.5px;
   }
   .tab:active {
     transform: scale(0.9);

@@ -158,6 +158,8 @@ export const api = {
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
     post<ProgressResult>('/api/progress', { id, position, duration, state }),
+  memories: () => get<Memories>('/api/memories'),
+  saveMemory: (b: { id: string; number: number; stars?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
   usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
@@ -180,7 +182,14 @@ export const api = {
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
 };
 
-export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null }
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; inLibrary: boolean }
+/** Every movie watched, for the Memories page. */
+export interface Memories {
+  tickets: Ticket[];
+  undated: Item[];
+  shows: { episodes: number; finished: number; top: { title: string; hours: number; count: number; itemId?: string | null }[] };
+  week: { hours: number; streak: number; longestStreak: number };
+}
 /** Marking a movie watched asks for its rating, like finishing it in the player. */
 export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean }
 export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }

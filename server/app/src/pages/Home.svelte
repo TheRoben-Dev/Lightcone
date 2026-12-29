@@ -62,7 +62,7 @@
   {#if hero}<Hero item={hero} resume={heroResume} />{/if}
   {#if app.settings?.usherPick !== false}<Usher />{/if}
   {#each rows as r (r.id)}
-    <Row title={r.title} items={r.items} wide={r.wide} />
+    <Row title={r.title} items={r.items} wide={r.wide} onmore={r.id === 'tickets' ? () => app.navigate('/memories') : undefined} />
   {/each}
   {#if rows.every((r) => !r.items.length)}
     <div class="empty panel">

@@ -1,0 +1,110 @@
+<script lang="ts">
+  // One remembered film: its ticket, your stars, the day you saw it, and a note to yourself.
+  import { onDestroy } from 'svelte';
+  import { api, type Ticket } from '../lib/api';
+  import { app, itemPath } from '../lib/store.svelte';
+  import { sound } from '../lib/sound';
+  import { tv } from '../lib/tv';
+  import Icon from './Icon.svelte';
+  import Sheet from './Sheet.svelte';
+  import Stars from './Stars.svelte';
+  import TicketStub from './TicketStub.svelte';
+
+  let { ticket, onclose, onsaved }: { ticket: Ticket; onclose: () => void; onsaved: (t: Ticket) => void } = $props();
+
+  // svelte-ignore state_referenced_locally
+  let note = $state(ticket.note ?? '');
+  // svelte-ignore state_referenced_locally
+  let saved = ticket.note ?? '';
+  let status = $state('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const day = $derived(iso(new Date(ticket.when)));
+
+  async function save(b: { stars?: number; note?: string; when?: string }) {
+    try {
+      onsaved(await api.saveMemory({ id: ticket.itemId, number: ticket.number, ...b }));
+      return true;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+      return false;
+    }
+  }
+  async function saveNote() {
+    clearTimeout(timer);
+    const text = note.trim();
+    if (text === saved.trim()) return;
+    const before = saved;
+    saved = text;
+    status = 'Saving…';
+    if (await save({ note: text })) status = 'Saved';
+    else {
+      saved = before;
+      status = 'Not saved';
+    }
+  }
+  function typed() {
+    status = '';
+    clearTimeout(timer);
+    timer = setTimeout(saveNote, 900);
+  }
+  onDestroy(saveNote);
+
+  function rate(n: number) {
+    sound.play('success');
+    void save({ stars: n });
+  }
+  function redate(e: Event) {
+    const v = (e.currentTarget as HTMLInputElement).value;
+    if (!v || v === day) return;
+    const [y, m, d] = v.split('-').map(Number);
+    const when = new Date(ticket.when);
+    when.setFullYear(y, m - 1, d);
+    void save({ when: when.toISOString() });
+  }
+</script>
+
+<Sheet open={true} wide {onclose} title={ticket.title}>
+  <div class="mem">
+    <TicketStub {ticket} />
+    <div class="rate">
+      <Stars value={ticket.stars} size={30} onrate={rate} />
+      {#if !tv.on}
+        <label class="day dim">Watched on <input type="date" class="date" value={day} max={iso(new Date())} onchange={redate} /></label>
+      {/if}
+    </div>
+    <div class="note">
+      <textarea class="input" rows="3" maxlength="1000" bind:value={note} oninput={typed} onblur={saveNote} aria-label="Your note"
+        placeholder="Who were you with? What stuck with you?"></textarea>
+      <span class="status dim" aria-live="polite">{status}</span>
+    </div>
+    <div class="actions">
+      {#if ticket.inLibrary}
+        <button class="btn" onclick={() => { onclose(); sound.play('launch'); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
+        <button class="btn" onclick={() => { onclose(); app.navigate(itemPath(ticket.itemId)); }}>Movie page</button>
+      {/if}
+      <button class="btn primary done" onclick={onclose}>Done</button>
+    </div>
+  </div>
+</Sheet>
+
+<style>
+  .mem { display: flex; flex-direction: column; gap: 14px; padding: 4px; }
+  .day { white-space: nowrap; }
+  .rate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
+  .rate :global(.stars) { margin-left: -7px; }
+  .day { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+  .date { min-height: 40px; padding: 0 10px; border-radius: var(--radius); background: var(--panel-hi); border: 1px solid var(--line); color: var(--text); font-size: 16px; }
+  .note { position: relative; }
+  textarea { display: block; padding: 12px 14px 26px; line-height: 1.45; resize: vertical; min-height: 104px; }
+  .status { position: absolute; right: 12px; bottom: 7px; font-size: 12px; pointer-events: none; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .done { margin-left: auto; }
+  @media (max-width: 480px) {
+    .actions { gap: 8px; }
+    .actions .btn { padding: 0 11px; font-size: 14px; }
+    .actions .btn :global(svg) { display: none; }
+  }
+</style>

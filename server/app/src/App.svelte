@@ -16,6 +16,7 @@
   import Search from './pages/Search.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
+  import Memories from './pages/Memories.svelte';
   import Tickets from './pages/Tickets.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
@@ -120,6 +121,8 @@
           <Search />
         {:else if r.name === 'watchlist'}
           <Watchlist />
+        {:else if r.name === 'memories'}
+          <Memories />
         {:else if r.name === 'tickets'}
           <Tickets />
         {:else if r.name === 'add' && app.account?.mayUpload}
