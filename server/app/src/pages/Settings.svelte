@@ -404,7 +404,7 @@
           <h3 class="label dim">Plex</h3>
           <div class="group panel padded">
             {#if srv?.plex.signedIn}
-              <p>Signed in as <b>{srv.plex.name}</b>.</p>
+              <p>Signed in as <b translate="no">{srv.plex.name}</b>.</p>
               <button class="btn" onclick={plexSignOut}>Sign out of Plex</button>
             {:else if plexPin}
               <p>Go to <b>plex.tv/link</b> on any device and enter:</p>
@@ -423,7 +423,7 @@
               <input class="input" placeholder="Server address, e.g. 192.168.0.10:8096" bind:value={jfUrl} autocapitalize="off" autocomplete="off" spellcheck="false" />
               <button class="btn" disabled={busy || !jfUrl} onclick={jfFind}>Find server</button>
             {:else}
-              <p>Found <b>{jfFound.name}</b>.</p>
+              <p>Found <b translate="no">{jfFound.name}</b>.</p>
               {#if jfCode}
                 <p>Enter this code in Jellyfin under Quick Connect:</p>
                 <div class="bigcode">{jfCode}</div>
@@ -448,7 +448,7 @@
             {#each devices as d}
               <div class="srow">
                 <span class="ico"><Icon name={d.kind === 'app' ? 'tv' : 'devices'} size={19} /></span>
-                <span class="stext"><span>{d.name}{#if d.current} <span class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
+                <span class="stext"><span translate="no">{d.name}{#if d.current} <span class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
                 <button class="btn ghost small" onclick={() => revoke(d.id, d.name, d.current)}>Unpair</button>
               </div>
             {/each}

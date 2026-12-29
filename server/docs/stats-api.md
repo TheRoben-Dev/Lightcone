@@ -128,7 +128,7 @@ Google TV apps). Playing sessions come first.
     "by": "jellyfin",              // jellyfin | lightcone (companion ffmpeg, always CPU)
     "hardware": "qsv",             // qsv | vaapi | nvenc | … | null = CPU
     "reasons": ["VideoCodecNotSupported"],   // Jellyfin's TranscodeReasons; companion: Video/AudioCodecNotSupported
-    "reasonText": null,            // companion streams: a sentence, e.g. "Repackaged for Safari, … EAC3 audio converted."
+    "reasonText": null,            // companion streams: a sentence, e.g. "Repackaged for this device, … EAC3 audio converted."
     "videoCodec": "h264", "audioCodec": "aac", "container": "ts",
     "width": 1920, "height": 800, "framerate": 23.976, "progress": 12.5, "bitrateKbps": 8000
   },

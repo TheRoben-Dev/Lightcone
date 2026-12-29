@@ -82,7 +82,7 @@
         {#each at.dirs as d (d.path)}
           <button class="dir" onclick={() => go(d.path)}>
             <Icon name="folder" size={18} />
-            <span>{d.name}</span>
+            <span translate="no">{d.name}</span>
             {#if d.free}<span class="dim small">{fmtBytes(d.free)} free</span>{/if}
           </button>
         {:else}

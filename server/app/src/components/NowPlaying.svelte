@@ -68,7 +68,7 @@
               <li>
                 <button class="qrow" class:now={i === music.index} onclick={() => music.jump(i)}>
                   <span class="qn">{i === music.index ? '♪' : i + 1}</span>
-                  <span class="qt"><span>{q.title}</span><span class="dim">{q.subtitle ?? ''}</span></span>
+                  <span class="qt"><span translate="no">{q.title}</span><span class="dim" translate="no">{q.subtitle ?? ''}</span></span>
                   <span class="dim qd">{q.duration ? fmtTime(q.duration) : ''}</span>
                 </button>
               </li>
@@ -83,7 +83,7 @@
 
       <div class="controls">
         <div class="meta">
-          <h2>{t.title}</h2>
+          <h2 translate="no">{t.title}</h2>
           <p>{[t.subtitle, t.parentTitle].filter(Boolean).join(' · ')}</p>
         </div>
 

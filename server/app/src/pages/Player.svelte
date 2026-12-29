@@ -1009,7 +1009,7 @@
     <div class="topbar">
       <button class="btn round glass" onclick={close} aria-label="Close"><Icon name="back" /></button>
       <div class="ttl">
-        <span class="t label">{title}</span>
+        <span class="t label" translate="no">{title}</span>
         {#if subtitle}<span class="s">{subtitle}</span>{/if}
       </div>
       {#if sleepText}<span class="sleep">{sleepText}</span>{/if}
@@ -1158,7 +1158,7 @@
   <div class="opts">
     {#each res?.audioTracks ?? [] as a}
       <button class="opt" class:on={a.index === res?.audio} onclick={() => { sheet = ''; pickAudio(a.index); }}>
-        <span>{a.title ?? (a.language ?? 'Unknown').toUpperCase()} <span class="dim">· {a.codec.toUpperCase()} {a.channels > 2 ? `${a.channels - 1}.1` : a.channels === 2 ? 'stereo' : 'mono'}</span></span>
+        <span translate="no">{a.title ?? (a.language ?? 'Unknown').toUpperCase()} <span class="dim">· {a.codec.toUpperCase()} {a.channels > 2 ? `${a.channels - 1}.1` : a.channels === 2 ? 'stereo' : 'mono'}</span></span>
         {#if a.index === res?.audio}<Icon name="check" size={18} />{/if}
       </button>
     {/each}
@@ -1196,7 +1196,7 @@
     <button class="opt" class:on={subIndex == null} onclick={() => { sheet = ''; pickSub(null); }}><span>Off</span>{#if subIndex == null}<Icon name="check" size={18} />{/if}</button>
     {#each res?.subtitles ?? [] as s}
       <button class="opt" class:on={s.index === subIndex} onclick={() => { sheet = ''; pickSub(s.index); }}>
-        <span>{s.title ?? (s.language ?? 'Unknown').toUpperCase()} <span class="dim">· {s.forced ? 'Forced · ' : ''}{s.image ? 'Image' : s.codec.toUpperCase()}</span></span>
+        <span translate="no">{s.title ?? (s.language ?? 'Unknown').toUpperCase()} <span class="dim">· {s.forced ? 'Forced · ' : ''}{s.image ? 'Image' : s.codec.toUpperCase()}</span></span>
         {#if s.index === subIndex}<Icon name="check" size={18} />{/if}
       </button>
     {/each}
@@ -1232,7 +1232,7 @@
     {#each subFound ?? [] as r (r.id)}
       <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
         <span class="stext">
-          <span class="stitle">{r.title}</span>
+          <span class="stitle" translate="no">{r.title}</span>
           <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
         </span>
         {#if subBusy === r.id}<span class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}

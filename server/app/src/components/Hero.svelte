@@ -31,9 +31,9 @@
     {/if}
     <div class="text">
       <span class="kicker label">{resume ? 'Continue watching' : 'Recently added'}</span>
-      <h2 class="label">{title}</h2>
+      <h2 class="label" translate="no">{title}</h2>
       <p class="meta dim">{meta}</p>
-      {#if item.overview && app.size !== 'compact'}<p class="ov">{item.overview}</p>{/if}
+      {#if item.overview && app.size !== 'compact'}<p class="ov" translate="no">{item.overview}</p>{/if}
       <div class="buttons">
         {#if item.playable}
           <button class="btn primary" onclick={() => play(item)}>

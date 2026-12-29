@@ -1037,7 +1037,7 @@ app.UseStaticFiles(new StaticFileOptions
         ctx.Context.Response.Headers.CacheControl = name is "index.html" or "sw.js" or "manifest.webmanifest" ? "no-cache" : "public, max-age=31536000, immutable";
     },
 });
-app.MapFallback((HttpContext ctx) =>
+IResult Page(HttpContext ctx)
 {
     var path = ctx.Request.Path.Value ?? "";
     if (path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/stream/", StringComparison.Ordinal))
@@ -1047,7 +1047,13 @@ app.MapFallback((HttpContext ctx) =>
     var index = Path.Combine(opts.WebRoot, "index.html");
     ctx.Response.Headers.CacheControl = "no-cache";
     return File.Exists(index) ? Results.File(index, "text/html; charset=utf-8") : Results.Text("Lightcone Server: the app isn't built (server/app: npm run build).", "text/plain");
-});
+}
+app.MapFallback(Page);
+// The fallback skips paths that look like a file, but an item's id can hold a file name.
+foreach (var page in new[] { "item", "play", "cast" })
+{
+    app.MapGet($"/{page}/{{**id}}", Page);
+}
 
 app.Lifetime.ApplicationStopping.Register(() =>
 {

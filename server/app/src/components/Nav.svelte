@@ -70,7 +70,7 @@
     {#if app.account}
       <button class="item who" onclick={() => (app.switching = true)} aria-label="Switch profile" title="Switch profile">
         <Avatar account={app.account} size={app.size === 'regular' ? 28 : 30} />
-        {#if app.size === 'regular'}<span class="label">{app.account.name}</span>{/if}
+        {#if app.size === 'regular'}<span class="label" translate="no">{app.account.name}</span>{/if}
       </button>
     {/if}
   </nav>

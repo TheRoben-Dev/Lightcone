@@ -123,7 +123,7 @@
     {#each clipQueue.list as s (s.key)}
       <div class="q">
         <span class="qt">
-          <span class="name">{s.title || s.file.name}</span>
+          <span class="name" translate="no">{s.title || s.file.name}</span>
           {#if s.state === 'failed'}<span class="bad small">{s.error}</span>
           {:else}<span class="meter"><i style="width: {pct(s)}%"></i></span>{/if}
         </span>
@@ -224,7 +224,7 @@
   {:else}
     {#each bin ?? [] as c (c.id)}
       <div class="q">
-        <span class="qt"><span class="name">{c.title}</span><span class="dim small">{c.by.name} · deleted {ago(c.deleted!)} · {fmtBytes(c.size)}</span></span>
+        <span class="qt"><span class="name" translate="no">{c.title}</span><span class="dim small" translate="no">{c.by.name} · deleted {ago(c.deleted!)} · {fmtBytes(c.size)}</span></span>
         <button class="btn small" onclick={() => act(c, false)}>Restore</button>
         <button class="btn round ghost" onclick={() => act(c, true)} aria-label="Delete {c.title} for good"><Icon name="trash" size={18} /></button>
       </div>

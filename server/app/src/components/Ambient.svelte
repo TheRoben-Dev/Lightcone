@@ -2,6 +2,7 @@
   // Ambient mode (desktop AmbientMode): after a few idle minutes on the menus, a slow slideshow of
   // the library's artwork with a clock, moving a little each time so nothing burns in on an OLED.
   // Any touch or key brings the menus back without doing anything else.
+  import { locale } from '../lib/i18n.svelte';
   import { onMount } from 'svelte';
   import { api, type Item } from '../lib/api';
   import { app } from '../lib/store.svelte';
@@ -95,8 +96,8 @@
     else if (!showing) arm();
   });
 
-  const time = $derived(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-  const date = $derived(now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }));
+  const time = $derived(now.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }));
+  const date = $derived(now.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }));
 </script>
 
 {#if showing}
@@ -106,12 +107,12 @@
       <div class="slide" style="--x: {s.x}vw; --y: {s.y}vh">
         <div class="wash" style="--tile: {tileColor(s.item.title, app.theme)}">{#if s.item.poster}<img src={s.item.poster} alt="" />{/if}</div>
         <div class="card">
-          {#if s.item.poster}<img class="poster" src={s.item.poster} alt="" />{:else}<div class="poster ph" style="--tile: {tileColor(s.item.title, app.theme)}"><span>{s.item.title}</span></div>{/if}
+          {#if s.item.poster}<img class="poster" src={s.item.poster} alt="" />{:else}<div class="poster ph" style="--tile: {tileColor(s.item.title, app.theme)}"><span translate="no">{s.item.title}</span></div>{/if}
           <div class="txt">
             <span class="kick label">From your library</span>
-            <h2>{s.item.title}</h2>
+            <h2 translate="no">{s.item.title}</h2>
             <p class="meta">{[s.item.year, ...(s.item.genres ?? []).slice(0, 3)].filter(Boolean).join(' · ')}</p>
-            {#if s.item.overview && !(app.settings?.hideSpoilers && s.item.kind === 'episode')}<p class="ov">{s.item.overview}</p>{/if}
+            {#if s.item.overview && !(app.settings?.hideSpoilers && s.item.kind === 'episode')}<p class="ov" translate="no">{s.item.overview}</p>{/if}
           </div>
         </div>
       </div>

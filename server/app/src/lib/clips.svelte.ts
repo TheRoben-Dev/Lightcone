@@ -1,3 +1,4 @@
+import { locale } from './i18n.svelte';
 // Shared game clips: their own list and their own endpoints, apart from the media library, and the
 // queue for clips added in the browser (Savefile sends its clips straight to the server).
 import { del, get, patch, post, put, deviceCaps } from './api';
@@ -206,7 +207,7 @@ export function ago(iso: string): string {
   if (mins < 60) return `${mins} min ago`;
   if (mins < 24 * 60) return `${Math.floor(mins / 60)} h ago`;
   if (mins < 7 * 24 * 60) return `${Math.floor(mins / 1440)} d ago`;
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 
 /** Works on plain http too, where the Clipboard API is missing. */

@@ -24,7 +24,7 @@
     {/if}
     <span class="hover"><Icon name="play" size={26} /></span>
   </span>
-  <span class="t">{clip.title}</span>
+  <span class="t" translate="no">{clip.title}</span>
   <span class="s dim">{[clip.game && clip.title !== `${clip.game} clip` ? clip.game : null, clip.by.name, ago(clip.added)].filter(Boolean).join(' · ')}</span>
 </button>
 

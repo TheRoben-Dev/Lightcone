@@ -46,6 +46,7 @@
   onclick={open}
   use:longpress={() => menu.open(item)}
   aria-label={item.title}
+  data-raw
 >
   <div class="art chamfer">
     {#if item.poster && !failed}

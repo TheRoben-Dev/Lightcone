@@ -78,6 +78,20 @@ done
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
 
+step "Download the movie from the site"
+mid=""
+for _ in $(seq 1 40); do
+  mid="$(api GET /api/library/movie | python3 -c 'import json,sys; i=json.load(sys.stdin)["items"]; print(i[0]["id"] if i else "")')"
+  [ -n "$mid" ] && break; sleep 3
+done
+[ -n "$mid" ] || fail "the site never listed the movie"
+q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$mid")"
+api GET "/api/download?id=$q" -D "$WORK/head" -o "$WORK/film" || fail "download failed"
+grep -i '^content-disposition: attachment' "$WORK/head" || fail "download has no file name"
+cmp "$f" "$WORK/film" || fail "the downloaded file differs from the uploaded one"
+part="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$URL/api/download?id=$q")"
+[ "$part" = 206 ] || fail "a partial download answered $part, not 206"
+
 step "Stats API and monitor tokens"
 st="$(api GET /api/stats)"
 echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \

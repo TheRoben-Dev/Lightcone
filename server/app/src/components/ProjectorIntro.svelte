@@ -299,7 +299,7 @@ void main() {
 <div class="intro" style="opacity: {fade}">
   <canvas bind:this={canvas}></canvas>
   <div class="text">
-    <p class="title label" style="opacity: {labels}">{title}</p>
+    <p class="title label" style="opacity: {labels}" translate="no">{title}</p>
     {#if tip}<p class="tip" style="opacity: {tipLabels}">{tip}</p>{/if}
   </div>
 </div>

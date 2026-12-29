@@ -2,6 +2,7 @@
   // Usher's pick: one film that is over in time. By day any length goes until you choose a time; in
   // the evening the usual end applies. A long window also gets a line-up of films to watch in order.
   // The server counts on this device's clock; end times are counted again every minute.
+  import { locale } from '../lib/i18n.svelte';
   import { api, type UsherPick } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { play } from '../lib/actions';
@@ -70,7 +71,7 @@
     void load();
   }
 
-  const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '');
+  const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '');
   const film = $derived(pick?.item);
   const lineup = $derived(pick?.lineup);
   const kicker = $derived(pick?.lateShow ? 'The late show' : pick?.evening ? 'What’s on tonight' : 'Matinee');
@@ -94,13 +95,13 @@
     <div class="one">
       {#if film}
         <button class="poster chamfer" onclick={() => app.navigate(itemPath(film.id))} aria-label="{film.title}: details">
-          {#if film.poster}<img src={film.poster} alt="" />{:else}<span class="ph">{film.title}</span>{/if}
+          {#if film.poster}<img src={film.poster} alt="" />{:else}<span class="ph" translate="no">{film.title}</span>{/if}
         </button>
       {/if}
       <div class="text">
         <span class="kicker label">Usher’s pick · {kicker}</span>
-        <h3>{film ? `${film.title}${film.year ? ` (${film.year})` : ''}` : 'Nothing short enough'}</h3>
-        <p class="dim">{when}{film?.genres.length ? ` · ${film.genres.slice(0, 2).join(', ')}` : ''}</p>
+        {#if film}<h3 translate="no">{film.title}{film.year ? ` (${film.year})` : ''}</h3>{:else}<h3>Nothing short enough</h3>{/if}
+        <p class="dim"><span>{when}</span>{#if film?.genres.length}<span>{` · ${film.genres.slice(0, 2).join(', ')}`}</span>{/if}</p>
         <div class="buttons">
           {#if film}
             <button class="btn primary" onclick={() => play(film)}><Icon name="play" size={18} />Play</button>
@@ -122,7 +123,7 @@
       <div class="lineup">
         <span class="kicker label">Or fill the time until {hhmm(pick.by)}</span>
         <h3>{lineup.title}</h3>
-        <p class="dim">{lineup.why} Ends around {hhmm(lineup.endsAt)}, with 10-minute breaks.</p>
+        <p class="dim"><span>{lineup.why}</span> <span>Ends around {hhmm(lineup.endsAt)}, with 10-minute breaks.</span></p>
         <ol>
           {#each lineup.films as f (f.item.id)}
             <li>
@@ -130,7 +131,7 @@
                 <span class="thumb">{#if f.item.poster}<img src={f.item.poster} alt="" />{/if}</span>
                 <span class="what">
                   <span class="time">{hhmm(f.startsAt)}</span>
-                  <span class="name">{f.item.title}</span>
+                  <span class="name" translate="no">{f.item.title}</span>
                   <span class="dim len">{f.item.year ?? ''}{f.item.year && f.item.durationText ? ' · ' : ''}{f.item.durationText ?? ''}</span>
                 </span>
               </button>

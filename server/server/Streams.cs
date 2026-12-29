@@ -260,7 +260,7 @@ public sealed class Streams : IDisposable
     }
 
     /// <summary>Chapters worth showing: more than one, with generic names ("Chapter 01", "00:10:00.000") left out.</summary>
-    private static IReadOnlyList<Chapter> ParseChapters(JsonElement root)
+    internal static IReadOnlyList<Chapter> ParseChapters(JsonElement root)
     {
         var list = new List<Chapter>();
         if (root.TryGetProperty("chapters", out var chapters) && chapters.ValueKind == JsonValueKind.Array)
@@ -464,7 +464,7 @@ public sealed class Streams : IDisposable
         var session = new Session { Id = id, Device = device, ItemId = item.Id, Mode = videoOk ? "remux" : "transcode", Dir = dir, Input = url, Subtitles = probe.Subtitles };
         var args = FfmpegArgs(url, lavfi, start, probe, audio, caps, videoOk, dir, af);
         var reason = videoOk
-            ? $"Repackaged for Safari, video untouched ({probe.VideoCodec.ToUpperInvariant()}{(probe.Hdr ? " HDR" : "")})" + (audio != null && !AudioOk(audio, caps) ? $", {audio.Codec.ToUpperInvariant()} audio converted." : ".")
+            ? $"Repackaged for this device, video untouched ({probe.VideoCodec.ToUpperInvariant()}{(probe.Hdr ? " HDR" : "")})" + (audio != null && !AudioOk(audio, caps) ? $", {audio.Codec.ToUpperInvariant()} audio converted." : ".")
             : $"Converted to H.264 by Lightcone ({probe.VideoCodec.ToUpperInvariant()} isn't playable here).";
         if (af != "")
         {

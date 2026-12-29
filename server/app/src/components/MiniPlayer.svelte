@@ -24,8 +24,8 @@
         {#if t.poster}<img src={t.poster} alt="" />{:else}<Icon name="music" size={18} />{/if}
       </span>
       <span class="txt">
-        <span class="tt">{t.title}</span>
-        <span class="ta">{t.subtitle ?? t.parentTitle ?? ''}</span>
+        <span class="tt" translate="no">{t.title}</span>
+        <span class="ta" translate="no">{t.subtitle ?? t.parentTitle ?? ''}</span>
       </span>
     </button>
     <button class="ctl" onclick={() => music.toggle()} aria-label={music.playing ? 'Pause' : 'Play'}>
