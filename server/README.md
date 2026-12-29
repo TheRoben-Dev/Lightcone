@@ -2,8 +2,10 @@
 
 Your own Lightcone at home: a headless [Jellyfin](https://jellyfin.org) plus the Lightcone
 companion, installed together on one Ubuntu or Debian machine. Everyone in the household gets an
-account; media goes in from any browser. The Lightcone app is the best way to watch it; the web
-app (any browser, installable on iPhone and iPad) is the compatible option.
+account; media goes in from any browser. Its web app, the Lightcone site, is the way to watch on
+anything with touch or a mouse and keyboard (any browser, installable on iPhone and iPad), and it's
+where new features go. The native Lightcone app is in maintenance mode, and recommended only for TV
+PCs, handheld PCs and other devices used with a controller.
 
 ## Install
 

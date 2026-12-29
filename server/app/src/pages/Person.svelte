@@ -22,7 +22,7 @@
   <header>
     {#if person.photo}<img src={person.photo} alt="" />{/if}
     <div>
-      <h1 class="label">{person.name}</h1>
+      <h1 class="label" translate="no">{person.name}</h1>
       {#if person.bio}
         <p class="bio" class:full>{person.bio}</p>
         {#if person.bio.length > 260}<button class="more" onclick={() => (full = !full)}>{full ? 'Less' : 'More'}</button>{/if}

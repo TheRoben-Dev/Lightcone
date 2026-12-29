@@ -1,5 +1,6 @@
 <script lang="ts">
   // One clip: the player (loop, speed, frame steps, full screen, next and previous) and its details.
+  import { locale } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
@@ -7,6 +8,7 @@
   import { fmtBytes } from '../lib/uploads.svelte';
   import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
+  import { music } from '../lib/music.svelte';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
 
@@ -177,7 +179,7 @@
               playsinline
               preload="auto"
               onloadedmetadata={ready}
-              onplay={() => (paused = false)}
+              onplay={() => { paused = false; music.pause(); }}
               onpause={() => (paused = true)}
               ontimeupdate={() => (time = video?.currentTime ?? 0)}
               onerror={() => (bad = 'This clip didn’t load.')}
@@ -222,7 +224,7 @@
     {#if clip}
       <div class="info">
         <div class="head">
-          <h1>{clip.title}</h1>
+          <h1 translate="no">{clip.title}</h1>
           <div class="acts">
             <button class="btn" onclick={link}><Icon name="link" size={18} />Copy link</button>
             {#if !tv.on}<a class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the original" title="Download the original"><Icon name="update" size={19} /></a>{/if}
@@ -239,7 +241,7 @@
         </p>
         {#if clip.description}<p class="desc">{clip.description}</p>{/if}
         {#if clip.tags.length}<p class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
-        <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
+        <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
         {#if clip.state === 'processing' && src}<p class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
       </div>
     {/if}

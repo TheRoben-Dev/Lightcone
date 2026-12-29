@@ -91,29 +91,34 @@ public partial class OpenFiles : Node
     public void Handle(InstanceMessage msg)
     {
         AppLog.Info($"second launch: {msg.Items.Count} item(s){(msg.Enqueue ? ", enqueue" : "")}");
-        Raise();
+        Main.Instance.Raise();
         if (msg.Items.Count > 0)
         {
             Start(new OpenRequest(msg.Items, msg.Enqueue), launchedForFiles: false);
         }
     }
 
-    private void Raise()
-    {
-        var w = GetWindow();
-        if (w.Mode == Window.ModeEnum.Minimized)
-        {
-            w.Mode = Window.ModeEnum.Windowed;
-        }
-        // X11: _NET_ACTIVE_WINDOW (the desktop may only flash the taskbar entry, by its focus-stealing rules).
-        DisplayServer.WindowMoveToForeground();
-        DisplayServer.WindowRequestAttention();
-    }
-
     /// <summary>Plays <paramref name="request"/>: replaces what's playing, or with Enqueue adds to the queue.</summary>
     /// <param name="launchedForFiles">This process was started for these items (an error then ends it non-zero).</param>
     public void Start(OpenRequest request, bool launchedForFiles, bool selfTest = false)
     {
+        // Library items (`lightcone play <id>`, a search result, MPRIS OpenUri) play from the library,
+        // with resume and server sync like a press on their tile. Files after them join the queue.
+        if (request.Items.FirstOrDefault(ItemUri.Is) is { } libraryUri)
+        {
+            var played = PlayFromLibrary(libraryUri);
+            if (!played && launchedForFiles)
+            {
+                _launchedForFiles = true;
+                FailedAll();
+            }
+            var rest = request.Items.Where(i => !ItemUri.Is(i)).ToList();
+            if (rest.Count == 0)
+            {
+                return;
+            }
+            request = request with { Items = rest, Enqueue = played || request.Enqueue };
+        }
         var host = Main.Instance.Host!;
         _launchedForFiles = launchedForFiles;
         _selfTest = selfTest;
@@ -172,6 +177,32 @@ public partial class OpenFiles : Node
         _session = true;
         _sawPlayer = false;
         _anyPlayed = false;
+    }
+
+    /// <summary>Plays the library item a lightcone://play/ URI names: a show or album plays its next episode or track. False when it isn't there.</summary>
+    private static bool PlayFromLibrary(string uri)
+    {
+        var lib = Main.Instance.Host!.Library;
+        var id = ItemUri.IdOf(uri);
+        AppLog.Info($"play from library: {id}");
+        if (id == null || lib.Find(id) is not { } item)
+        {
+            Main.Instance.Error("That title isn't in your library any more. Search again to find it.");
+            return false;
+        }
+        if (item.Playable)
+        {
+            MediaActions.Play(item, recap: false);
+        }
+        else if (item.Kind is MediaKind.Show or MediaKind.Album && lib.Children(item.Id).Any(c => c.Playable))
+        {
+            MediaActions.PlayContainer(item);
+        }
+        else
+        {
+            MediaActions.Open(item);  // nothing to play right away: its page
+        }
+        return true;
     }
 
     /// <summary>An opened file as a playable item: audio as a track (music player), anything else as a movie.</summary>

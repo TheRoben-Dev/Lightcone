@@ -66,7 +66,7 @@
   }
 </script>
 
-<Sheet open={true} wide {onclose} title={ticket.title}>
+<Sheet raw open={true} wide {onclose} title={ticket.title}>
   <div class="mem">
     <TicketStub {ticket} brief={app.size === 'compact'} />
     <div class="rate">

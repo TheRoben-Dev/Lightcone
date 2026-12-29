@@ -36,6 +36,17 @@ public partial class HomeScreen : Screen
         }
         var col = Column(Desktop ? 22 : 30);
         AddChild(Faded(Scroller(col)));
+        List<Control>? siteButtons = null;
+        if (Desktop && !Host.Settings.SiteTipDismissed)
+        {
+            var site = SiteGuide.HomeCard(App, () => Callable.From(() =>
+            {
+                Rebuild();
+                Callable.From(FocusDefault).CallDeferred();
+            }).CallDeferred());
+            col.AddChild(site.Panel);
+            siteButtons = site.Buttons;
+        }
         var lead = rows.FirstOrDefault(r => r.Id == "continue") ?? rows[0];
         var featured = lead.Items[0];
         var hero = BuildHero(featured, resume: lead.Id == "continue");
@@ -72,25 +83,41 @@ public partial class HomeScreen : Screen
             col.AddChild(r);
         }
         _first = hero.Play;
-        Callable.From(() =>
+        void Link()
         {
             if (!IsInstanceValid(this))
             {
                 return;
             }
+            if (!IsInsideTree())
+            {
+                // Rebuilt while the player covers Home (a library refresh): link once it's shown again.
+                Connect(Node.SignalName.TreeEntered, Callable.From(() => Callable.From(Link).CallDeferred()), (uint)ConnectFlags.OneShot);
+                return;
+            }
+            if (!IsInstanceValid(hero.Play) || !hero.Play.IsInsideTree() || mediaRows.Any(r => !IsInstanceValid(r) || !r.IsInsideTree()))
+            {
+                return;  // this build was already replaced by a newer one, which links its own rows
+            }
             var firstRow = mediaRows.FirstOrDefault()?.Tiles.FirstOrDefault();
+            if (siteButtons != null)
+            {
+                Focus.Row(siteButtons, below: heroButtons[0]);
+            }
+            var aboveHero = siteButtons?[0];
             if (usherButtons is { Count: > 0 })
             {
                 MediaRow.LinkRows(mediaRows, usherButtons[0]);
-                Focus.Row(heroButtons, below: usherButtons[0]);
+                Focus.Row(heroButtons, above: aboveHero, below: usherButtons[0]);
                 Focus.Row(usherButtons, above: heroButtons[0], below: firstRow);
             }
             else
             {
                 MediaRow.LinkRows(mediaRows, hero.Play);
-                Focus.Row(heroButtons, below: firstRow);
+                Focus.Row(heroButtons, above: aboveHero, below: firstRow);
             }
-        }).CallDeferred();
+        }
+        Callable.From(Link).CallDeferred();
     }
 
     private (Control Panel, Button Play, List<Control> Buttons) BuildHero(MediaItem item, bool resume)

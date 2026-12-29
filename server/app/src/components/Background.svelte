@@ -4,6 +4,7 @@
   // still frame when animations are off.
   import { onMount } from 'svelte';
   import { common, bodies } from '../lib/shaders';
+  import { photonField } from '../lib/photon';
   import { rgb, type Theme } from '../lib/themes';
 
   let { theme, animate = true, paused = false }: { theme: Theme; animate?: boolean; paused?: boolean } = $props();
@@ -12,7 +13,7 @@
   let canvas: HTMLCanvasElement;
   let canvas2d: HTMLCanvasElement;
 
-  const solid = theme.id === 'cdera' || theme.id === 'polygon';
+  const solid = theme.id === 'cdera' || theme.id === 'polygon' || theme.id === 'dossier';
 
   onMount(() => {
     let raf = 0;
@@ -21,7 +22,23 @@
     let stop = () => {};
     const start = performance.now();
 
-    if (!solid) {
+    if (theme.id === 'dossier') {
+      // The still field is drawn once per window size; only the red ray moves, ten times a second.
+      let ray: ((t: number) => void) | null = null;
+      let size = '', drawn = -1;
+      stop = loop(() => {
+        const w = canvas2d.clientWidth, h = canvas2d.clientHeight;
+        if (w < 64 || h < 64) return;
+        if (size !== `${w}x${h}`) {
+          size = `${w}x${h}`;
+          ray = photonField(canvas2d, w, h);
+          drawn = -1;
+        }
+        if (Math.floor(t * 10) === drawn) return;
+        drawn = Math.floor(t * 10);
+        ray?.(t);
+      });
+    } else if (!solid) {
       const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true, powerPreference: 'low-power' });
       if (!gl) return;
       const vs = `#version 300 es\nin vec2 p;\nvoid main(){ gl_Position = vec4(p, 0.0, 1.0); }`;

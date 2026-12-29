@@ -16,7 +16,7 @@
         <span class="face" style="--tile: {tileColor(p.name, app.theme)}">
           {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}{/if}
         </span>
-        <span class="name">{p.name}</span>
+        <span class="name" translate="no">{p.name}</span>
         <span class="role dim">{p.role ?? ''}</span>
       </button>
     {/each}

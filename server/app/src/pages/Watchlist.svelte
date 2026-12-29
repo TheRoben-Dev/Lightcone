@@ -35,12 +35,12 @@
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(110px * var(--poster, 1)), 1fr));
     gap: 18px 12px;
     padding: 0 var(--gutter) 30px;
   }
   @media (min-width: 600px) {
-    .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(calc(140px * var(--poster, 1)), 1fr)); }
   }
   .empty {
     margin: 10px var(--gutter);

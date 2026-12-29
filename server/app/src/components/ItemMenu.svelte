@@ -2,8 +2,9 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { menu } from '../lib/menu.svelte';
-  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
+  import { tv } from '../lib/tv';
 
   const item = $derived(menu.item);
   const resumable = $derived(!!item?.position && !item.watched);
@@ -14,7 +15,7 @@
   }
 </script>
 
-<Sheet open={!!item} onclose={() => menu.close()} title={item?.kind === 'episode' ? `${item?.parentTitle} · ${item?.title}` : item?.title}>
+<Sheet raw open={!!item} onclose={() => menu.close()} title={item?.kind === 'episode' ? `${item?.parentTitle} · ${item?.title}` : item?.title}>
   {#if item}
     <div class="list">
       {#if item.playable}
@@ -37,6 +38,13 @@
         <button class="row" onclick={() => run(() => toggleWatchlist(item))}>
           <Icon name={item.onWatchlist ? 'bookmark-fill' : 'bookmark'} /><span>{item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}</span>
         </button>
+      {/if}
+      {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
+        {#if item.kind === 'show'}<button class="row" onclick={() => run(() => shuffleShow(item))}><Icon name="shuffle" /><span>Shuffle episodes</span></button>{/if}
+        <button class="row" onclick={() => run(() => (app.collecting = item))}><Icon name="collection" /><span>Collections…</span></button>
+      {/if}
+      {#if item.playable && item.source !== 'demo' && (item.kind === 'movie' || item.kind === 'episode') && !tv.on}
+        <button class="row" onclick={() => run(() => (app.downloading = item))}><Icon name="download" /><span>Download…</span></button>
       {/if}
     </div>
   {/if}

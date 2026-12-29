@@ -167,7 +167,7 @@
   }
   .key.wide { font-size: 14px; }
   .key.lit { color: var(--accent-text); }
-  .key.on { background: var(--accent); color: var(--bright); border-color: transparent; transform: scale(1.08); box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.45); }
+  .key.on { background: var(--accent); color: var(--on-accent); border-color: transparent; transform: scale(1.08); box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.45); }
   .hints { margin: 0; font-size: 13px; text-align: center; }
   .hints b { color: var(--text); font-weight: 700; }
 </style>

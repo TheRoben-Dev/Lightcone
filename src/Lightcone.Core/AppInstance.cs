@@ -61,9 +61,9 @@ public sealed class AppInstance : IDisposable
             var n = s.Receive(buf);
             return Encoding.ASCII.GetString(buf, 0, n).StartsWith("ok", StringComparison.Ordinal);
         }
-        catch (SocketException)
+        catch (Exception e) when (e is SocketException or ArgumentException)
         {
-            return false;
+            return false;  // ArgumentException: a runtime folder path too long for a Unix socket (108 bytes)
         }
     }
 
@@ -106,9 +106,9 @@ public sealed class AppInstance : IDisposable
             }
             return new AppInstance(s, socketPath, onMessage);
         }
-        catch (Exception e) when (e is SocketException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is SocketException or IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return null;
+            return null;  // ArgumentException: a socket path over the 108-byte limit
         }
     }
 

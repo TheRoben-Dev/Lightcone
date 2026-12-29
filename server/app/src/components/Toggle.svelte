@@ -46,7 +46,7 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
     transition: transform 0.3s var(--ease);
   }
-  .sw.on .knob { transform: translateX(20px); }
+  .sw.on .knob { transform: translateX(20px); background: var(--on-accent); }
   :global(html[data-chamfer='1']) .sw,
   :global(html[data-theme='brick']) .sw,
   :global(html[data-theme='pocket']) .sw { border-radius: 2px; }

@@ -58,7 +58,7 @@
   h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); }
   .kinds { display: flex; gap: 8px; padding: 0 var(--gutter) 18px; }
   .chip { min-height: 40px; padding: 0 18px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 14px; }
-  .chip.on { background: var(--accent); color: var(--bright); border-color: transparent; }
+  .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 18px 12px; padding: 0 var(--gutter) 30px; }
   @media (min-width: 600px) {
     .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }

@@ -4,6 +4,7 @@
   // on paper. print() slides it out of a slot; tear() stamps it ADMITTED, then the poster half rips
   // off along the perforation with a ragged edge, curls over to show the back of the paper and
   // drops away under gravity while the half you keep recoils and floats off.
+  import { locale } from '../lib/i18n.svelte';
   import type { Ticket } from '../lib/api';
   import { app } from '../lib/store.svelte';
 
@@ -41,8 +42,8 @@
   const when = $derived(new Date(ticket.when));
   const dateText = $derived(
     (ticket.when
-      ? when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
-        (brief ? '' : '  ·  ' + when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))
+      ? when.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
+        (brief ? '' : '  ·  ' + when.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }))
       : 'Some other time') + (ticket.runtime ? `  ·  ${fmtRuntime(ticket.runtime)}` : ''),
   );
   const light = $derived(app.theme.light);
@@ -103,7 +104,7 @@
   <div class="half left" bind:this={left}>
     <div class="face front" style="clip-path: {leftClip}">
       <div class="poster">
-        {#if ticket.poster}<img src={ticket.poster} alt="" loading="lazy" decoding="async" />{:else}<span>{ticket.title}</span>{/if}
+        {#if ticket.poster}<img src={ticket.poster} alt="" loading="lazy" decoding="async" />{:else}<span translate="no">{ticket.title}</span>{/if}
       </div>
     </div>
     <div class="face back" style="clip-path: {leftBackClip}"></div>
@@ -112,7 +113,7 @@
     <div class="face front" style="clip-path: {rightClip}">
       <div class="info">
         <div class="house">LIGHTCONE CINEMA · ADMIT ONE</div>
-        <div class="title">{ticket.title}{ticket.year ? ` (${ticket.year})` : ''}</div>
+        <div class="title" translate="no">{ticket.title}{ticket.year ? ` (${ticket.year})` : ''}</div>
         <div class="line">{dateText}</div>
         {#if ticket.seat}<div class="seat">{ticket.seat.toUpperCase()}</div>{/if}
         <div class="stars" aria-label="{stars} of 5 stars">

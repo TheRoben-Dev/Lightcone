@@ -99,15 +99,15 @@
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(104px * var(--poster, 1)), 1fr));
     gap: 18px 12px;
     padding: 4px var(--gutter) 30px;
   }
   @media (min-width: 600px) {
-    .grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 22px 16px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(calc(128px * var(--poster, 1)), 1fr)); gap: 22px 16px; }
   }
   .grid.big {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(150px * var(--poster, 1)), 1fr));
   }
   .ph {
     aspect-ratio: 2/3;
@@ -140,7 +140,7 @@
   .chip:active { transform: scale(0.95); }
   .chip.on {
     background: var(--accent);
-    color: var(--bright);
+    color: var(--on-accent);
     border-color: transparent;
   }
   .dir { margin-left: 6px; }

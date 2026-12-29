@@ -64,7 +64,7 @@
             {initials(a)}
             {#if a.hasPin}<span class="lock" aria-label="PIN">•••</span>{/if}
           </span>
-          <span class="name">{a.name}</span>
+          <span class="name" translate="no">{a.name}</span>
           {#if a.role === 'kids'}<span class="kids dim">Kids</span>{/if}
         </button>
       {/each}
@@ -74,7 +74,7 @@
   {:else}
     <div class="ask panel">
       <span class="avatar small" style="--c: {avatarColors[picked.color % avatarColors.length]}">{initials(picked)}</span>
-      <h2>{picked.name}</h2>
+      <h2 translate="no">{picked.name}</h2>
       {#if needsPin(picked)}
         <p class="dim">Enter your PIN</p>
         <CodeInput bind:value={pin} length={4} secret big disabled={busy} oncomplete={(v) => select(picked!, v)} />

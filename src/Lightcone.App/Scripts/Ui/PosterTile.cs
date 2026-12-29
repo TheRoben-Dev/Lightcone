@@ -25,7 +25,12 @@ public partial class PosterTile : Button
 
     public MediaItem Item { get; private set; }
 
-    public static Vector2 SizeFor(TileShape shape, bool desktop) => (shape, desktop) switch
+    /// <summary>Desktop mode's poster size setting (1 = 100%), set from Settings / Ctrl+wheel.</summary>
+    public static float DesktopSize { get; set; } = 1f;
+
+    public static Vector2 SizeFor(TileShape shape, bool desktop) => desktop ? (BaseSize(shape, true) * DesktopSize).Round() : BaseSize(shape, false);
+
+    private static Vector2 BaseSize(TileShape shape, bool desktop) => (shape, desktop) switch
     {
         (TileShape.Wide, false) => new Vector2(320, 180),
         (TileShape.Wide, true) => new Vector2(256, 144),
@@ -81,6 +86,10 @@ public partial class PosterTile : Button
         // The button is as tall as art plus caption, whatever the fonts measure on this screen.
         CustomMinimumSize = size;
         col.MinimumSizeChanged += () => CustomMinimumSize = new Vector2(size.X, col.GetCombinedMinimumSize().Y);
+        if (desktop)
+        {
+            _art.AddChild(new TileHover(this, size));
+        }
         Pressed += () => open(Item);
         FocusEntered += () => SetFocused(true);
         FocusExited += () => SetFocused(false);

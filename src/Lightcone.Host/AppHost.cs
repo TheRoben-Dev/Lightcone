@@ -18,8 +18,27 @@ public sealed record AppSettings
     /// <summary>UI mode: "auto" (Controller in Game Mode / Big Picture, Desktop elsewhere), "controller" or "desktop".</summary>
     public string Layout { get; init; } = "auto";
 
+    /// <summary>Desktop mode: Home's "use the site" card was dismissed.</summary>
+    public bool SiteTipDismissed { get; init; }
+
     /// <summary>Desktop mode library view: "grid" or "list".</summary>
     public string DesktopView { get; init; } = "grid";
+
+    /// <summary>Desktop mode: interface size in percent of the OS display scale; 0 = follow the OS (Automatic).</summary>
+    public int UiScale { get; init; }
+
+    /// <summary>Desktop mode: hide the mouse cursor after a few idle seconds while a video plays full screen.
+    /// Off by default: Desktop mode never hides the cursor unless asked to.</summary>
+    public bool HideCursorFullscreen { get; init; }
+
+    /// <summary>Desktop mode: the sidebar shows icons only.</summary>
+    public bool SidebarCollapsed { get; init; }
+
+    /// <summary>Desktop mode: poster size in the grid, in percent (80 to 160).</summary>
+    public int PosterSize { get; init; } = 100;
+
+    /// <summary>Desktop mode: the window's last position and size (in screen pixels), maximized flag and screen.</summary>
+    public DesktopWindowState? DesktopWindow { get; init; }
 
     /// <summary>Turns off UI animations.</summary>
     public bool ReduceMotion { get; init; }
@@ -208,6 +227,11 @@ public sealed record AppSettings
 
     /// <summary>What fills the bars around scope films: "black", "curtain" or "vignette".</summary>
     public string ScopeMatte { get; init; } = "black";
+
+    // ---- Linux desktop (0.12.2) ----
+
+    /// <summary>Folders on this device in the library (from the system's defaults.json on first run).</summary>
+    public List<LocalFolder> LocalFolders { get; init; } = [];
 }
 
 /// <summary>
@@ -254,12 +278,13 @@ public sealed class AppHost
 
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
-    public AppHost(AppPaths? paths = null, HttpClient? http = null)
+    /// <param name="systemDefaults">Reads the system's defaults.json (tests pass their own; null = <see cref="SystemDefaults.FilePath"/>).</param>
+    public AppHost(AppPaths? paths = null, HttpClient? http = null, Func<string, string?>? systemDefaults = null)
     {
         Paths = paths ?? new AppPaths();
         Directory.CreateDirectory(Paths.Config);
         Directory.CreateDirectory(Paths.Data);
-        Settings = LoadJson<AppSettings>(Paths.SettingsFile) ?? new AppSettings();
+        Settings = LoadJson<AppSettings>(Paths.SettingsFile) ?? FirstSettings(systemDefaults);
         Updater = new AppUpdater(http);
         if (Settings.UpdateChannel is { } channel)
         {
@@ -272,6 +297,7 @@ public sealed class AppHost
             Festivals = Settings.Festivals,
         };
         ApplyDemo(Settings.DemoLibrary);
+        ApplyFolders(Settings.LocalFolders);
         Plex = new Plex.PlexService(Library, Paths.Config, Paths.Data, http);
         Jellyfin = new Jellyfin.JellyfinService(Library, Paths.Config, Paths.Data, http);
         LightconeServer = new Server.LightconeServerLink(Paths.Config, Jellyfin, http);
@@ -298,6 +324,97 @@ public sealed class AppHost
         }
     }
 
+    /// <summary>
+    /// Settings for a user who has none yet: the defaults, plus the system's defaults.json when there
+    /// is one. Saved straight away in that case, so the system file is never read again.
+    /// </summary>
+    private AppSettings FirstSettings(Func<string, string?>? systemDefaults)
+    {
+        if (File.Exists(Paths.SettingsFile))
+        {
+            return new AppSettings();  // there, but unreadable: not a first run
+        }
+        var settings = SystemDefaults.Apply(new AppSettings(), Paths.Home, out var found, systemDefaults);
+        if (found)
+        {
+            try
+            {
+                SaveJson(Paths.SettingsFile, settings);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn($"settings: couldn't save first-run settings ({e.Message})");
+            }
+        }
+        return settings;
+    }
+
+    private readonly List<LocalFolderSource> _folders = [];
+
+    /// <summary>The local folders in the library (one source each).</summary>
+    public IReadOnlyList<LocalFolderSource> Folders => _folders;
+
+    /// <summary>Where each folder's index of files is kept.</summary>
+    public string FolderIndexDir => Path.Combine(Paths.Data, "folders");
+
+    /// <summary>Makes the library's folder sources match <paramref name="folders"/> (indexes load at once; scans are up to the caller).</summary>
+    public void ApplyFolders(IReadOnlyList<LocalFolder> folders)
+    {
+        foreach (var gone in _folders.Where(s => folders.All(f => f != s.Folder)).ToList())
+        {
+            Library.Remove(gone.Id);
+            gone.Dispose();
+            _folders.Remove(gone);
+        }
+        foreach (var f in folders.Where(f => _folders.All(s => s.Folder != f)))
+        {
+            var source = new LocalFolderSource(f, FolderIndexDir);
+            _folders.Add(source);
+            Library.Add(source);
+            if (_watchFolders)
+            {
+                source.Watch();
+                _ = source.RefreshAsync();
+            }
+        }
+    }
+
+    private bool _watchFolders;
+
+    /// <summary>
+    /// The app (not the CLI): every folder is scanned now and watched from then on, and so is each
+    /// folder added or changed later on the Sources page.
+    /// </summary>
+    public void WatchFolders()
+    {
+        _watchFolders = true;
+        foreach (var folder in _folders)
+        {
+            folder.Watch();
+            _ = folder.RefreshAsync();
+        }
+    }
+
+    /// <summary>Adds a folder to the library, or replaces <paramref name="replacing"/> (same folder, new name, kind or path).</summary>
+    public void SaveFolder(LocalFolder folder, LocalFolder? replacing = null)
+    {
+        var list = Settings.LocalFolders.ToList();
+        var at = replacing == null ? -1 : list.IndexOf(replacing);
+        list.RemoveAll(f => f == replacing || SamePath(f.Path, folder.Path));
+        list.Insert(at < 0 ? list.Count : Math.Min(at, list.Count), folder);
+        SaveSettings(Settings with { LocalFolders = list });
+    }
+
+    /// <summary>Takes a folder out of the library (its files stay where they are).</summary>
+    public void RemoveFolder(LocalFolder folder) =>
+        SaveSettings(Settings with { LocalFolders = Settings.LocalFolders.Where(f => f != folder).ToList() });
+
+    /// <summary>The folder already in the library at <paramref name="path"/>, if there is one.</summary>
+    public LocalFolder? FolderAt(string path) => Settings.LocalFolders.FirstOrDefault(f => SamePath(f.Path, path));
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(a.TrimEnd('/', '\\'), b.TrimEnd('/', '\\'), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The app's pid file (one running instance).</summary>
     public string PidFile => Path.Combine(Paths.Runtime, "lightcone-app.pid");
 
@@ -308,6 +425,7 @@ public sealed class AppHost
         Library.Music = settings.MusicTab;
         Library.AutoCollections = settings.AutoCollections;
         Library.Festivals = settings.Festivals;
+        ApplyFolders(settings.LocalFolders);
         SettingsChanged?.Invoke(settings);
     }
 
@@ -331,3 +449,6 @@ public sealed class AppHost
         File.Move(tmp, path, overwrite: true);
     }
 }
+
+/// <summary>Where the Desktop mode window was when Lightcone last closed.</summary>
+public sealed record DesktopWindowState(int X, int Y, int Width, int Height, bool Maximized, int Screen);

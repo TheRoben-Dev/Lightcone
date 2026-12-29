@@ -2,6 +2,7 @@
   // A ticket stuck into the diary: taped down a little crooked, with your note on a slip of paper
   // under it and sometimes a word pencilled beside it. Where it sits is worked out from the ticket
   // itself, so a page looks the same every time you open it.
+  import { locale } from '../lib/i18n.svelte';
   import type { Ticket } from '../lib/api';
   import TicketStub from './TicketStub.svelte';
 
@@ -31,13 +32,13 @@
   );
 </script>
 
-<button class="scrap" style={place} {onclick} aria-label={t.when ? `${t.title}, ${new Date(t.when).toLocaleDateString()}` : t.title}>
+<button class="scrap" style={place} {onclick} aria-label={t.when ? `${t.title}, ${new Date(t.when).toLocaleDateString(locale())}` : t.title}>
   <span class="stuck">
     <TicketStub ticket={t} brief />
     {#each tape as p}<span class="tape" class:tint={p.c} style="left: {p.x}%; top: {p.y}%; rotate: {p.a}deg"></span>{/each}
     {#if scribble}<span class="scribble hand">{scribble}</span>{/if}
   </span>
-  {#if note && t.note}<span class="slip hand">{t.note}</span>{/if}
+  {#if note && t.note}<span class="slip hand" translate="no">{t.note}</span>{/if}
 </button>
 
 <style>

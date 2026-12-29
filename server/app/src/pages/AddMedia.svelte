@@ -2,6 +2,7 @@
   // Add media: say what the files are and which drive they go to, then drop them (or a whole season
   // folder). They're written straight onto that drive; the server works out what each one is, names it
   // the way Jellyfin likes and files it into the library. Files it isn't sure about wait here for a quick confirm.
+  import { locale } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
   import { get, post, del } from '../lib/api';
   import { app } from '../lib/store.svelte';
@@ -288,7 +289,7 @@
         <div class="row">
           <span class="ico"><Icon name={u.state === 'done' ? 'check' : u.state === 'failed' ? 'x' : 'upload'} size={18} /></span>
           <span class="text">
-            <span class="name">{u.name}</span>
+            <span class="name" translate="no">{u.name}</span>
             <span class="dim small">
               {#if u.state === 'uploading'}{fmtBytes(u.sent)} of {fmtBytes(u.size)} · {eta(u)}{where(u)}
               {:else if u.state === 'queued'}Waiting · {fmtBytes(u.size)}{where(u)}
@@ -319,7 +320,7 @@
         <button class="row tap" onclick={() => openFix(e)}>
           <span class="ico warn"><Icon name="wand" size={18} /></span>
           <span class="text">
-            <span class="name">{e.name}</span>
+            <span class="name" translate="no">{e.name}</span>
             <span class="dim small">{e.message ?? (e.guess ? `Is this ${e.guess.title}${e.guess.year ? ` (${e.guess.year})` : ''}?` : 'Not sure what this is.')}</span>
           </span>
           <Icon name="forward" size={16} />
@@ -334,7 +335,7 @@
       {#each sorting as e (e.id)}
         <div class="row">
           <span class="ico spin"><Icon name="refresh" size={18} /></span>
-          <span class="text"><span class="name">{e.name}</span><span class="dim small">{fmtBytes(e.size)} · finding out what it is</span></span>
+          <span class="text"><span class="name" translate="no">{e.name}</span><span class="dim small">{fmtBytes(e.size)} · finding out what it is</span></span>
         </div>
       {/each}
     </div>
@@ -346,7 +347,7 @@
       {#each filed as e (e.id)}
         <div class="row">
           <span class="ico good"><Icon name="check" size={18} /></span>
-          <span class="text"><span class="name">{e.target ?? e.name}</span><span class="dim small">{new Date(e.added).toLocaleString()}</span></span>
+          <span class="text"><span class="name" translate="no">{e.target ?? e.name}</span><span class="dim small">{new Date(e.added).toLocaleString(locale())}</span></span>
         </div>
       {/each}
     </div>
@@ -370,7 +371,7 @@
 <Sheet open={!!fixing} onclose={() => (fixing = null)} title="What is this?">
   {#if fixing}
     <div class="fix">
-      <p class="dim small file">{fixing.name}</p>
+      <p class="dim small file" translate="no">{fixing.name}</p>
       <div class="seg">
         <button class:on={fKind === 'movie'} onclick={() => (fKind = 'movie')}>Movie</button>
         <button class:on={fKind === 'episode'} onclick={() => (fKind = 'episode')}>Episode</button>
@@ -400,7 +401,7 @@
           {#each fResults as c}
             <button class="cand" class:on={fPick === c} onclick={() => (fPick = c)}>
               {#if c.image}<img src={c.image} alt="" loading="lazy" />{:else}<span class="ph"><Icon name="film" size={20} /></span>{/if}
-              <span class="ct"><b>{c.name}</b>{#if c.year} <span class="dim">({c.year})</span>{/if}{#if c.overview}<span class="dim ov">{c.overview}</span>{/if}</span>
+              <span class="ct"><b translate="no">{c.name}</b>{#if c.year} <span class="dim">({c.year})</span>{/if}{#if c.overview}<span class="dim ov" translate="no">{c.overview}</span>{/if}</span>
             </button>
           {/each}
         </div>
@@ -685,7 +686,7 @@
   }
   .seg button.on {
     background: var(--accent);
-    color: var(--bright);
+    color: var(--on-accent);
   }
   .fields {
     display: flex;

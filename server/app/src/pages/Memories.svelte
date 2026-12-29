@@ -1,6 +1,7 @@
 <script lang="ts">
   // Memories: a scrapbook of every movie you've watched. One film from the past in the lamplight, the
   // ones you loved, then an album page for each month with its tickets taped in, and the numbers.
+  import { locale } from '../lib/i18n.svelte';
   import { api, type Item, type Memories, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
@@ -68,7 +69,7 @@
     if (days <= 0) return 'Today';
     if (days === 1) return 'Last night';
     if (days < 7) return 'This past week';
-    return at(memory.t).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    return at(memory.t).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
   });
   const lines = ['', 'Not one for you, but you saw it through.', 'It was OK.', 'A good one.', 'You really liked this one.', 'You loved this one.'];
 
@@ -77,7 +78,7 @@
     for (const t of shown) {
       const d = at(t);
       const id = `${d.getFullYear()}-${d.getMonth()}`;
-      if (groups.at(-1)?.id !== id) groups.push({ id, title: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), films: [] });
+      if (groups.at(-1)?.id !== id) groups.push({ id, title: d.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }), films: [] });
       groups.at(-1)!.films.push(t);
     }
     return groups;
@@ -90,7 +91,7 @@
     return Array.from({ length: 12 }, (_, i) => {
       const m = new Date(first.getFullYear(), first.getMonth() + i, 1);
       const n = tickets.filter((t) => at(t).getFullYear() === m.getFullYear() && at(t).getMonth() === m.getMonth()).length;
-      return { n, letter: m.toLocaleDateString(undefined, { month: 'narrow' }), name: m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) };
+      return { n, letter: m.toLocaleDateString(locale(), { month: 'narrow' }), name: m.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) };
     });
   });
   const peak = $derived(Math.max(1, ...bars.map((b) => b.n)));
@@ -131,7 +132,7 @@
     const days = new Map<number, number>();
     for (const t of shown) days.set(at(t).getDay(), (days.get(at(t).getDay()) ?? 0) + 1);
     const [d, n] = [...days].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
-    if (n > 1) f.push([new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday: 'long' }), 'your usual movie night']);
+    if (n > 1) f.push([new Date(2024, 0, 7 + d).toLocaleDateString(locale(), { weekday: 'long' }), 'your usual movie night']);
     if (year === null && data) {
       if (data.week.longestStreak > 1) f.push([`${data.week.longestStreak} days`, 'your longest streak of watching something']);
       if (data.week.hours >= 1) f.push([`${Math.round(data.week.hours)} hours`, 'watched this week, shows included']);
@@ -188,9 +189,9 @@
         <button class="stubwrap" onclick={() => look(memory.t)} aria-label="Open {memory.t.title}"><TicketStub ticket={memory.t} small brief={app.size === 'compact'} /></button>
         <div class="words">
           <p class="eyebrow hand">{eyebrow}</p>
-          <h2 class="label">{memory.t.title}</h2>
+          <h2 class="label" translate="no">{memory.t.title}</h2>
           {#if memory.t.note}
-            <p class="said hand">{memory.t.note}</p>
+            <p class="said hand" translate="no">{memory.t.note}</p>
           {:else}
             <p class="dim">{lines[memory.t.stars] || 'You haven’t rated this one yet. How was it?'}</p>
           {/if}
@@ -213,7 +214,7 @@
   {/if}
   {#if shown.length}
     <p class="lead">
-      {shown.length} {shown.length === 1 ? 'movie' : 'movies'}{#if hours >= 1}, {Math.round(hours)} {Math.round(hours) === 1 ? 'hour' : 'hours'} in the dark{/if}.
+      {`${shown.length} ${shown.length === 1 ? 'movie' : 'movies'}${hours >= 1 ? `, ${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'} in the dark` : ''}.`}
     </p>
   {/if}
 
@@ -270,7 +271,7 @@
             {/if}
             {#if directors.length}
               <h3>Directors you came back to</h3>
-              <ul>{#each directors as [name, n] (name)}<li><span>{name}</span><span class="dim">{n}</span></li>{/each}</ul>
+              <ul translate="no">{#each directors as [name, n] (name)}<li><span>{name}</span><span class="dim">{n}</span></li>{/each}</ul>
             {/if}
           </div>
         {/if}
@@ -279,7 +280,7 @@
             <h3>Shows you spent time with</h3>
             <ul>
               {#each data.shows.top as s (s.itemId ?? s.title)}
-                <li><button class="show" disabled={!s.itemId} onclick={() => app.navigate(itemPath(s.itemId!))}>{s.title}</button><span class="dim">{s.count} ep</span></li>
+                <li><button class="show" translate="no" disabled={!s.itemId} onclick={() => app.navigate(itemPath(s.itemId!))}>{s.title}</button><span class="dim">{s.count} ep</span></li>
               {/each}
             </ul>
           </div>
@@ -373,6 +374,7 @@
   }
   .page.alone { margin: 0 var(--gutter) 30px; width: fit-content; }
   .page h2 { margin: 0 0 18px; font-size: 34px; font-weight: 600; line-height: 1; rotate: -1.2deg; transform-origin: 0 100%; }
+  .page h2::first-letter { text-transform: uppercase; }
   .films { display: flex; flex-wrap: wrap; gap: 26px; }
   /* Room above and below for the tilt and the tape: a sideways scroller cuts off what sticks out. */
   .shelf { display: flex; gap: 22px; padding: 22px var(--gutter) 34px; margin-bottom: -14px; }

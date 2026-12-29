@@ -11,6 +11,8 @@ namespace Lightcone.App.Screens;
 /// </summary>
 public partial class PersonPage : Screen
 {
+    public override string Crumb => _person.Name;
+
     private readonly Person _person;
     private IReadOnlyList<MediaItem>? _titles;
     private bool _asked;

@@ -252,7 +252,13 @@ public partial class VirtualTable : Control
     }
 
     /// <summary>One table row: a focusable strip of labels, re-filled when recycled.</summary>
-    private partial class Row : PanelContainer
+    /// <summary>A row that shows a title (for right-click and Start menus).</summary>
+    public interface IItemRow
+    {
+        MediaItem? Item { get; }
+    }
+
+    private partial class Row : PanelContainer, IItemRow
     {
         private readonly VirtualTable _table;
         private readonly Label[] _labels;
