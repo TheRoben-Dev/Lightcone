@@ -107,6 +107,9 @@
   .tight .tab {
     font-size: 9.5px;
   }
+  .full .tab {
+    font-size: clamp(8.5px, 2.4vw, 9.5px);
+  }
   .tab:active {
     transform: scale(0.9);
   }
