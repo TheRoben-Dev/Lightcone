@@ -391,6 +391,14 @@ public partial class SmokeTest : Node
             Main.Instance.ApplyLayout("desktop");
             Main.Instance.SwitchTab("Home");
         }, wait: 1.5, tab: "Home");
+        Step("desktop-site-dismiss", () => Click(FindAny(GetTree().Root, "Hides this.")), wait: 1.0, tab: "Home");
+        Step("desktop-site-gone", () =>
+        {
+            if (FindAny(GetTree().Root, "Hides this.") != null)
+            {
+                throw new InvalidOperationException("the site card is still on Home after Don't show again");
+            }
+        }, tab: "Home");
         Step("desktop-movies", () => Key(Godot.Key.Key2, ctrl: true), wait: 1.2, tab: "Movies");
         Step("desktop-list-view", () => Click(FindFocusable(GetTree().Root, "List")), wait: 1.2, tab: "Movies");
         Step("desktop-sort-year", () => SortColumn(1), wait: 1.0, tab: "Movies");

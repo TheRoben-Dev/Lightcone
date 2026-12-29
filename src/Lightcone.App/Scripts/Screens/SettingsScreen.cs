@@ -456,6 +456,9 @@ public partial class SettingsScreen : TwoPaneScreen
             Pad.GlyphStyle = v;
         };
         Add(glyphs);
+        col.AddChild(Section("The Lightcone site"));
+        col.AddChild(UiTheme.Label(SiteGuide.Advice, UiTheme.SmallSize + 1, UiTheme.Dim, wrap: true));
+        Add(SiteGuide.OpenButton(Host));
         col.AddChild(Section("Display"));
         col.AddChild(UiTheme.Label("Drawing at " + DisplayCheck.Describe() + ".", UiTheme.SmallSize + 1, UiTheme.Dim, wrap: true));
         if (DisplayCheck.SteamResolutionTip() is { } tip)

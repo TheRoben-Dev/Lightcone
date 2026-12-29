@@ -1,8 +1,22 @@
 # Lightcone
 
-A controller-first media hub for Steam Deck (SteamOS, Bazzite), TVs and desktops. Movies, shows and
-music from your own folders and from Jellyfin or Plex, played through libmpv. Named after the cone
+Your own cinema for movies, shows and music: a site you host at home, and a controller-first app for
+TV PCs and handhelds. Named after the cone
 of light a cinema projector throws across the room.
+
+## Which one to use
+
+| Your device | Use |
+|---|---|
+| Phone, tablet, laptop or desktop: anything with touch, or a mouse and keyboard | **The site**: the web app of your own [Lightcone Server](server/README.md), in any browser |
+| TV PC, Steam Deck, ROG Ally or another handheld PC: anything used with a controller | **The native app** (this page, below) |
+| Samsung TV, Google TV / Android TV | The TV apps: [Tizen](tizen/README.md), [Android TV](androidtv/README.md) |
+
+**The native app is in maintenance mode.** Its existing features stay and keep getting fixes, on every platform and in both of its layouts. It gets no new features: those go to the site.
+
+## The native app
+
+It plays your own folders, Jellyfin, Plex and a Lightcone Server through libmpv.
 
 ![Controller mode](docs/images/controller-mode.jpg)
 
@@ -17,14 +31,14 @@ The mode is picked automatically (Controller in Game Mode / Big Picture, Desktop
 
 ## Status
 
-**0.12 (test builds).** Plex and Jellyfin sources, collections and watchlist, seasons, up next, chapters, seek previews, downloads, phone remote, ambient mode, Swedish, and the 0.12 Cinema night round (pre-show, lights down for Hue/Home Assistant/other smart lights, ticket stubs, reviews, usher's pick, festival nights). Full history in [CHANGELOG.md](CHANGELOG.md).
+**Native app: maintenance mode (fixes only), 0.14 test builds.** Plex and Jellyfin sources, collections and watchlist, seasons, up next, chapters, seek previews, downloads, phone remote, ambient mode, Swedish, and the 0.12 Cinema night round (pre-show, lights down for Hue/Home Assistant/other smart lights, ticket stubs, reviews, usher's pick, festival nights). Full history in [CHANGELOG.md](CHANGELOG.md).
 
 ## Repository layout and releases
 
 | Folder | What | Workflow | Release tags |
 |---|---|---|---|
-| `src/`, `tests/`, `tools/` | The native app (Godot 4 C#): Linux/Steam Deck, Windows, macOS | `ci.yml` | `v<version>` (stable, marked latest), `v<version>-test.<run>` (pre-release) |
-| `server/` | Lightcone Server: headless Jellyfin + companion and its web app (incl. TV mode) | `server.yml` | `server-v*`, rolling `server-install` |
+| `src/`, `tests/`, `tools/` | The native app (Godot 4 C#), maintenance only: Linux/Steam Deck, Windows, macOS | `ci.yml` | `v<version>` (stable, marked latest), `v<version>-test.<run>` (pre-release) |
+| `server/` | Lightcone Server: headless Jellyfin + companion and its web app, the site (incl. TV mode). New features go here | `server.yml` | `server-v*`, rolling `server-install` |
 | `tizen/` | Lightcone TV for Samsung (sideload .wgt) | `tizen.yml` | `tizen-v*`, rolling `tizen-install` |
 | `androidtv/` | Lightcone for Android TV / Google TV (sideload APK) | `androidtv.yml` | `androidtv-v*`, rolling `androidtv-install` |
 | `web/` | Lightcone Web, the earlier self-hosted PWA that Lightcone Server replaced (kept for reference) | `web.yml` | `web-v*` |
@@ -33,9 +47,9 @@ The mode is picked automatically (Controller in Game Mode / Big Picture, Desktop
 - Native test build: run **CI** manually with `test_build` ticked. Stable release: run **CI** manually on `main` with `release` ticked (pushes to `main` only build and test).
 - Server, TV and web apps: bump the folder's `VERSION` and push to `main`; a version with no release yet is published.
 
-## Install
+## Install the native app
 
-Download the latest release from [Releases](https://github.com/TheRoben-Dev/Lightcone/releases).
+For the site, see [server/README.md](server/README.md#install). For the native app, download the latest release from [Releases](https://github.com/TheRoben-Dev/Lightcone/releases).
 
 **Linux / Steam Deck (Desktop Mode):**
 

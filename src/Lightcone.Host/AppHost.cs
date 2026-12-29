@@ -18,6 +18,9 @@ public sealed record AppSettings
     /// <summary>UI mode: "auto" (Controller in Game Mode / Big Picture, Desktop elsewhere), "controller" or "desktop".</summary>
     public string Layout { get; init; } = "auto";
 
+    /// <summary>Desktop mode: Home's "use the site" card was dismissed.</summary>
+    public bool SiteTipDismissed { get; init; }
+
     /// <summary>Desktop mode library view: "grid" or "list".</summary>
     public string DesktopView { get; init; } = "grid";
 

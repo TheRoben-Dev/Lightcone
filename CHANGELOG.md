@@ -3,6 +3,14 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.14.1
+
+The app is now in maintenance mode: what it does today stays and keeps getting fixes, and new features go to the Lightcone site (the web app that comes with Lightcone Server).
+
+- Recommended for TV PCs, handhelds such as the Steam Deck and ROG Ally, and anything else you use with a controller. For touch, or a mouse and keyboard, use the site in your browser.
+- In the Desktop layout, Home has a card that opens your Lightcone Server's site, or its setup guide if you don't have one. "Don't show again" hides it for good. The same button is in Settings → Layout in both layouts.
+- Nothing is removed. Desktop mode, Plex, Jellyfin and your folders work as before.
+
 ## 0.14.0
 
 A new theme, **Dossier**: "Light, on record." Settings → Appearance → Theme.

@@ -414,8 +414,8 @@
           </div>
         {:else if active === 'devices'}
           <div class="group panel padded app">
-            <p><b>The Lightcone app is the best way to watch.</b> On a Steam Deck, ROG Ally, gaming PC, Mac or TV box it plays everything in full quality straight from the server, with the controller-first interface and every cinema feature.</p>
-            <p class="dim">In the app: Settings › Servers › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
+            <p><b>Using a TV PC or a handheld?</b> The Lightcone app is made for a controller: Steam Deck, ROG Ally, or a PC connected to the TV. On anything with touch, or a mouse and keyboard, stay on this site.</p>
+            <p class="dim">In the app: Sources › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
             <a class="btn" href="https://github.com/TheRoben-Dev/Lightcone/releases" target="_blank" rel="noopener">Get the Lightcone app</a>
           </div>
           <div class="group panel">
@@ -464,7 +464,7 @@
         {:else if active === 'about'}
           <div class="group panel padded">
             <p><b>Lightcone Server</b> {app.version}</p>
-            <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this page is the browser version of Lightcone for phones, tablets and anything without the app.</p>
+            <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this site is Lightcone for phones, tablets, laptops and desktops. The app is for TV PCs and handhelds.</p>
             <p class="dim small">Away from home? Install Tailscale on the server and your devices, then run <code>sudo tailscale serve --bg 8650</code> on the server. You get an https address that works everywhere, with nothing opened on your router.</p>
             <div class="btns">
               <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
