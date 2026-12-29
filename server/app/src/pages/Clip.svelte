@@ -1,0 +1,327 @@
+<script lang="ts">
+  // One clip: the player (loop, speed, frame steps, full screen, next and previous) and its details.
+  import { onDestroy } from 'svelte';
+  import { app } from '../lib/store.svelte';
+  import { fmtTime } from '../lib/api';
+  import { clipView as v, clipsApi, sourceOf, copyText, ago, type Clip } from '../lib/clips.svelte';
+  import { fmtBytes } from '../lib/uploads.svelte';
+  import { sound } from '../lib/sound';
+  import { tv } from '../lib/tv';
+  import Icon from '../components/Icon.svelte';
+  import Sheet from '../components/Sheet.svelte';
+
+  let { id }: { id: string } = $props();
+  let clip = $state<Clip | null>(null);
+  let error = $state('');
+  let video = $state<HTMLVideoElement | null>(null);
+  let stage = $state<HTMLElement | null>(null);
+  let paused = $state(true);
+  let time = $state(0);
+  let length = $state(0);
+  let bad = $state('');
+
+  const remember = (k: string, d: string) => { try { return localStorage.getItem('lc.clip.' + k) ?? d; } catch { return d; } };
+  const keep = (k: string, x: string) => { try { localStorage.setItem('lc.clip.' + k, x); } catch { /* private mode */ } };
+  let loop = $state(remember('loop', '1') === '1');
+  let volume = $state(Number(remember('volume', '1')));
+  let muted = $state(false);
+  let rate = $state(1);
+  const rates = [0.25, 0.5, 1, 1.5, 2];
+
+  const src = $derived(clip ? sourceOf(clip) : null);
+  const list = $derived(v.shown);
+  const at = $derived(list.findIndex((c) => c.id === id));
+  const prev = $derived(at > 0 ? list[at - 1] : null);
+  const next = $derived(at >= 0 && at < list.length - 1 ? list[at + 1] : null);
+
+  async function load() {
+    try {
+      clip = await clipsApi.one(id);
+      v.put(clip);
+    } catch (e) {
+      if (!clip) error = (e as Error).message;
+    }
+  }
+  load();
+  if (!v.all) v.load().catch(() => {});
+  const timer = setInterval(() => { if (!document.hidden && clip?.state === 'processing') load(); }, 2500);
+  onDestroy(() => clearInterval(timer));
+
+  $effect(() => {
+    if (!video) return;
+    video.volume = volume;
+    video.muted = muted;
+    video.playbackRate = rate;
+    video.loop = loop;
+  });
+  // Start as the page opens. Browsers that refuse sound without a tap get it muted, with the button showing so.
+  function ready() {
+    const el = video;
+    if (!el) return;
+    length = el.duration;
+    el.playbackRate = rate;
+    el.play().catch((e: DOMException) => {
+      if (e.name !== 'NotAllowedError') return;
+      muted = true;
+      el.muted = true;
+      el.play().catch(() => {});
+    });
+  }
+  // Smooth progress while playing; timeupdate alone only moves four times a second.
+  $effect(() => {
+    if (paused || !video) return;
+    let raf = 0;
+    const tick = () => { if (video) time = video.currentTime; raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  });
+
+  function toggle() {
+    if (!video) return;
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  }
+  function seek(t: number) {
+    if (!video) return;
+    video.currentTime = time = Math.min(Math.max(0, t), length || 0);
+  }
+  function step(dir: 1 | -1) {
+    if (!video) return;
+    video.pause();
+    seek(video.currentTime + dir / (clip?.fps || 30));
+  }
+  function setLoop() { loop = !loop; keep('loop', loop ? '1' : '0'); sound.play('toggle'); }
+  function setVolume(x: number) { volume = x; muted = x === 0; keep('volume', String(x)); }
+  function faster(dir: 1 | -1) { rate = rates[Math.min(rates.length - 1, Math.max(0, rates.indexOf(rate) + dir))]; }
+  function full() {
+    const el = video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage?.requestFullscreen) stage.requestFullscreen().catch(() => el?.webkitEnterFullscreen?.());
+    else el?.webkitEnterFullscreen?.();   // iPhone: only the video itself can go full screen
+  }
+  const go = (c: Clip | null) => { if (c) app.navigate(c.url, true); };
+
+  function key(e: KeyboardEvent) {
+    const el = e.target as HTMLElement;
+    if (tv.on || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, select, [role=dialog]') || editing) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ' && el.closest('button')) return;   // the focused button's own press
+    const f: Record<string, () => void> = {
+      ' ': toggle, k: toggle, arrowleft: () => seek(time - 5), arrowright: () => seek(time + 5), ',': () => step(-1), '.': () => step(1),
+      l: setLoop, m: () => (muted = !muted), f: full, n: () => go(next), p: () => go(prev), '<': () => faster(-1), '>': () => faster(1), home: () => seek(0),
+    };
+    if (f[k]) { e.preventDefault(); f[k](); }
+  }
+
+  // ---- controls fade in full screen
+  let fs = $state(false);
+  let idle = $state(false);
+  let idleTimer = 0;
+  function wake() {
+    idle = false;
+    clearTimeout(idleTimer);
+    if (fs) idleTimer = window.setTimeout(() => (idle = !paused), 2500);
+  }
+  $effect(() => { void fs; void paused; wake(); return () => clearTimeout(idleTimer); });
+
+  // ---- actions
+  async function link() {
+    if (await copyText(location.origin + clip!.url)) app.notify('Link copied. It opens for anyone signed in here.', 'good');
+    else app.notify(location.origin + clip!.url);
+  }
+  let editing = $state<{ title: string; game: string; description: string; tags: string } | null>(null);
+  async function save(e: Event) {
+    e.preventDefault();
+    if (!editing) return;
+    try {
+      clip = await clipsApi.edit(id, { title: editing.title, game: { name: editing.game }, description: editing.description, tags: editing.tags.split(',') });
+      v.put(clip);
+      editing = null;
+      sound.play('success');
+    } catch (err) {
+      app.notify((err as Error).message, 'error');
+    }
+  }
+  async function remove() {
+    if (!confirm(`Delete “${clip!.title}”? It can be restored for 7 days.`)) return;
+    try {
+      await clipsApi.remove(id);
+      if (v.all) v.all = v.all.filter((c) => c.id !== id);
+      app.notify('Deleted. You’ll find it under Recently deleted for 7 days.', 'good');
+      app.back('/clips');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
+  const facts = $derived(clip ? [clip.width ? `${clip.width}×${clip.height}` : '', clip.fps ? `${Math.round(clip.fps)} fps` : '', clip.codec.toUpperCase().replace('H264', 'H.264'), fmtBytes(clip.size)].filter(Boolean).join(' · ') : '');
+</script>
+
+<svelte:window onkeydown={key} />
+<svelte:document onfullscreenchange={() => (fs = !!document.fullscreenElement)} />
+
+<div class="top"><button class="btn ghost" onclick={() => { sound.play('back'); app.back('/clips'); }}><Icon name="back" />Clips</button></div>
+
+{#if error}
+  <div class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>
+{:else}
+  <div class="page">
+    <div class="stage chamfer" class:fs class:idle bind:this={stage} onpointermove={wake} role="group" aria-label="Clip player">
+      <div class="screen">
+        {#if src && clip}
+          {#key src}
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video
+              bind:this={video}
+              {src}
+              poster={clip.thumb ? `/api/clips/${clip.id}/thumb` : undefined}
+              playsinline
+              preload="auto"
+              onloadedmetadata={ready}
+              onplay={() => (paused = false)}
+              onpause={() => (paused = true)}
+              ontimeupdate={() => (time = video?.currentTime ?? 0)}
+              onerror={() => (bad = 'This clip didn’t load.')}
+              onclick={toggle}
+              ondblclick={full}
+            ></video>
+          {/key}
+          {#if bad}<div class="cover"><p>{bad}</p><button class="btn" onclick={() => { bad = ''; video?.load(); }}>Try again</button></div>{/if}
+        {:else if clip?.state === 'processing'}
+          <div class="cover">
+            <p>Preparing this clip</p>
+            <span class="meter"><i style="width: {Math.round((clip.progress ?? 0) * 100)}%"></i></span>
+            <p class="dim small">It plays here as soon as it’s ready.</p>
+          </div>
+        {:else if clip}
+          <div class="cover"><p>{clip.error ?? 'This clip can’t be played here.'}</p><a class="btn" href="/api/clips/{clip.id}/video?download=true" download>Download the original</a></div>
+        {:else}
+          <div class="skeleton fill"></div>
+        {/if}
+      </div>
+      {#if src}
+        <div class="ctl">
+          <input class="seek" type="range" min="0" max={length || 1} step="0.001" value={time} style="--p: {length ? (time / length) * 100 : 0}%" oninput={(e) => seek(Number(e.currentTarget.value))} aria-label="Position" aria-valuetext={fmtTime(time)} />
+          <div class="btns">
+            <button class="c" onclick={() => go(prev)} disabled={!prev} aria-label="Previous clip" title="Previous clip (P)"><Icon name="skip-back" size={19} /></button>
+            <button class="c main" onclick={toggle} aria-label={paused ? 'Play' : 'Pause'} title="Play or pause (Space)"><Icon name={paused ? 'play' : 'pause'} size={24} /></button>
+            <button class="c" onclick={() => go(next)} disabled={!next} aria-label="Next clip" title="Next clip (N)"><Icon name="skip-fwd" size={19} /></button>
+            <span class="time">{fmtTime(time)} <span class="dim">/ {fmtTime(length)}</span></span>
+            <span class="gap"></span>
+            <button class="c" onclick={() => step(-1)} aria-label="Back one frame" title="Back one frame (,)"><Icon name="frame-back" size={19} /></button>
+            <button class="c" onclick={() => step(1)} aria-label="Forward one frame" title="Forward one frame (.)"><Icon name="frame-fwd" size={19} /></button>
+            <button class="c txt" onclick={() => (rate = rates[(rates.indexOf(rate) + 1) % rates.length])} aria-label="Speed {rate}" title="Speed (&lt; and &gt;)">{rate}×</button>
+            <button class="c" class:on={loop} aria-pressed={loop} onclick={setLoop} aria-label="Loop" title="Loop (L)"><Icon name="repeat" size={19} /></button>
+            <button class="c" onclick={() => { if (muted && volume === 0) setVolume(1); else muted = !muted; }} aria-label={muted ? 'Sound on' : 'Mute'} title="Mute (M)"><Icon name={muted ? 'mute' : 'audio'} size={19} /></button>
+            <input class="vol" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} style="--p: {(muted ? 0 : volume) * 100}%" oninput={(e) => setVolume(Number(e.currentTarget.value))} aria-label="Volume" />
+            <button class="c" onclick={full} aria-label="Full screen" title="Full screen (F)"><Icon name="expand" size={19} /></button>
+          </div>
+        </div>
+      {/if}
+    </div>
+
+    {#if clip}
+      <div class="info">
+        <div class="head">
+          <h1>{clip.title}</h1>
+          <div class="acts">
+            <button class="btn" onclick={link}><Icon name="link" size={18} />Copy link</button>
+            {#if !tv.on}<a class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the original" title="Download the original"><Icon name="update" size={19} /></a>{/if}
+            {#if clip.canEdit}
+              <button class="btn ghost round" onclick={() => (editing = { title: clip!.named ? clip!.title : '', game: clip!.game ?? '', description: clip!.description ?? '', tags: clip!.tags.join(', ') })} aria-label="Edit" title="Edit"><Icon name="edit" size={19} /></button>
+              <button class="btn ghost round" onclick={remove} aria-label="Delete" title="Delete"><Icon name="trash" size={19} /></button>
+            {/if}
+          </div>
+        </div>
+        <p class="meta">
+          {#if clip.game}<button class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
+          <span class="dim">Shared by</span> <button class="lnk" onclick={() => { v.by = clip!.by.id; v.game = ''; v.q = ''; app.navigate('/clips'); }}>{clip.by.name}</button>
+          <span class="dim">{ago(clip.added)}</span>
+        </p>
+        {#if clip.description}<p class="desc">{clip.description}</p>{/if}
+        {#if clip.tags.length}<p class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
+        <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
+        {#if clip.state === 'processing' && src}<p class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<Sheet open={!!editing} onclose={() => (editing = null)} title="Edit clip">
+  {#if editing}
+    <form class="form" onsubmit={save}>
+      <label><span class="dim">Title</span><input class="input" maxlength="140" bind:value={editing.title} /></label>
+      <label><span class="dim">Game</span><input class="input" maxlength="80" list="edit-games" bind:value={editing.game} /></label>
+      <datalist id="edit-games">{#each v.games as g}<option value={g.name}></option>{/each}</datalist>
+      <label><span class="dim">Description</span><textarea class="input area" maxlength="2000" rows="3" bind:value={editing.description}></textarea></label>
+      <label><span class="dim">Tags, separated by commas</span><input class="input" bind:value={editing.tags} /></label>
+      <button class="btn primary">Save</button>
+    </form>
+  {/if}
+</Sheet>
+
+<style>
+  .top { padding: calc(8px + var(--safe-top)) calc(var(--gutter) - 14px) 4px; }
+  .page { padding: 0 var(--gutter) 30px; max-width: 1280px; }
+  .stage { border-radius: var(--radius); overflow: hidden; background: #000; color: #fff; animation: rise 0.45s var(--ease) both; }
+  .screen { position: relative; aspect-ratio: 16/9; max-height: calc(100dvh - 250px); width: 100%; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; text-align: center; background: rgba(0, 0, 0, 0.7); }
+  .cover p { margin: 0; }
+  .cover .dim { color: rgba(255, 255, 255, 0.65); }
+  .cover .btn { color: var(--text); }
+  .meter { width: min(260px, 70%); height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); transition: width 0.6s var(--ease); }
+  .fill { position: absolute; inset: 0; }
+  .ctl { padding: 4px 10px 8px; background: #0d0c0e; transition: opacity 0.3s; }
+  .btns { display: flex; align-items: center; gap: 2px; }
+  .gap { flex: 1; }
+  .c { display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 999px; color: rgba(255, 255, 255, 0.82); transition: background-color 0.2s, color 0.2s, transform 0.15s; }
+  .c:active { transform: scale(0.92); }
+  .c:disabled { opacity: 0.28; }
+  .c.on { color: var(--accent-text); }
+  .c.txt { font-size: 14px; font-weight: 700; width: 50px; font-variant-numeric: tabular-nums; }
+  @media (hover: hover) { .c:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; } }
+  .time { margin-left: 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .time .dim { color: rgba(255, 255, 255, 0.5); }
+  input[type='range'] {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 26px;
+    margin: 0;
+    background: linear-gradient(to right, var(--accent) var(--p), rgba(255, 255, 255, 0.2) var(--p)) center / 100% 4px no-repeat;
+    cursor: pointer;
+    touch-action: none;
+  }
+  input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; }
+  input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; }
+  .seek { display: block; width: 100%; }
+  .vol { width: 84px; margin-right: 6px; }
+  @media (max-width: 720px), (hover: none) { .vol { display: none; } }
+  @media (max-width: 480px) {
+    .ctl { padding: 4px 6px 8px; }
+    .btns { flex-wrap: wrap; justify-content: space-between; }
+    .time { order: -1; width: 100%; margin: 0 6px 2px; }
+    .gap { display: none; }
+    .c { width: 38px; }
+    .c.txt { width: 42px; }
+  }
+  .stage.fs { display: flex; flex-direction: column; border-radius: 0; clip-path: none; animation: none; }
+  .stage.fs .screen { flex: 1; max-height: none; aspect-ratio: auto; }
+  .stage.fs .ctl { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 20px calc(14px + var(--safe-bottom)); background: linear-gradient(transparent, rgba(0, 0, 0, 0.8)); }
+  .stage.fs.idle { cursor: none; }
+  .stage.fs.idle .ctl { opacity: 0; }
+  .info { padding: 18px 2px 0; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
+  h1 { margin: 6px 0 0; font-size: clamp(20px, 2.6vw, 27px); line-height: 1.2; flex: 1 1 260px; overflow-wrap: anywhere; }
+  .acts { display: flex; align-items: center; gap: 2px; }
+  .meta { margin: 8px 0 0; font-size: 15px; }
+  .lnk { font-weight: 600; color: var(--accent-text); min-height: 32px; }
+  .desc { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin: 12px 0 0; max-width: 72ch; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 10px 0 0; }
+  .tagb { color: var(--dim); font-size: 14px; min-height: 30px; }
+  .small { font-size: 13px; line-height: 1.5; margin: 12px 0 0; }
+  .form { display: grid; gap: 14px; }
+  .form label { display: grid; gap: 6px; font-size: 13px; }
+  .area { padding: 12px 14px; resize: vertical; }
+  .msg { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16vh var(--gutter); text-align: center; }
+</style>

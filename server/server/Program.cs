@@ -50,7 +50,10 @@ var households = new Households(opts, images, http, jellyfin);
 var hostHelper = new HostHelper(server.HelperSocket);
 var ingest = new Ingest(server, jellyfin, households, Path.Combine(opts.DataDir, "inbox.json"));
 var monitorTokens = new MonitorTokens(Path.Combine(opts.DataDir, "monitor-tokens.json"));
-var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens);
+var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
+var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
+clips.Start();
+var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys);
 
 if (!accounts.Any)
 {
@@ -128,7 +131,7 @@ if (hostHelper.Available)
         }
     };
 }
-_ = Task.Run(() => updater.LoopAsync(() => households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
+_ = Task.Run(() => updater.LoopAsync(() => clips.Busy || households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
 
 // ---------------- security ----------------
 
@@ -167,6 +170,27 @@ app.Use(async (ctx, next) =>
         }
         ctx.Items["monitor"] = monitor;
         ctx.Response.Headers.CacheControl = "no-store";
+        await next();
+        return;
+    }
+    // Clip keys (Savefile) send clips for the person who made them, and open nothing else.
+    if (BearerOf(ctx) is { } clipBearer && clipBearer.StartsWith(ClipKeys.TokenPrefix, StringComparison.Ordinal))
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (clipKeys.Check(clipBearer) is not { } clipKey || accounts.Get(clipKey.AccountId) is not { } sender)
+        {
+            ctx.Response.StatusCode = 401;
+            await ctx.Response.WriteAsJsonAsync(new { error = "This app isn't connected any more. Make a new code in Lightcone under Settings › Game clips." });
+            return;
+        }
+        if (!ClipKeys.Allows(ctx.Request.Method, path))
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "This key only sends game clips." });
+            return;
+        }
+        ctx.Items["clipKey"] = clipKey;
+        ctx.Items["account"] = sender;
         await next();
         return;
     }

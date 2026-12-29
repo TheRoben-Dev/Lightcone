@@ -12,6 +12,7 @@ function parse(): Route {
   if (seg.length === 0) return { name: 'home', params: {}, query };
   if (seg[0] === 'item' && seg[1]) return { name: 'item', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'play' && seg[1]) return { name: 'play', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
+  if (seg[0] === 'clips' && seg[1]) return { name: 'clip', params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   return { name: seg[0], params: {}, query };
 }
@@ -31,6 +32,8 @@ class AppState {
   switching = $state(false);
   /** Bumped when library state changes (watched, watchlist), so open pages refetch. */
   dirty = $state(0);
+  /** Game clips are on for this server: their tab shows. */
+  clips = $state(false);
   playing = $state(false);
   controller = $state(false);
   /** After a finished movie: its ticket stub and the Review card (shown once the player has closed). */
