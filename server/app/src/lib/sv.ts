@@ -312,6 +312,7 @@ export const table: Record<string, string> = {
   "When a title you asked for arrives.": "När en titel du önskat kommer.",
   "Notifications need an https address for this server. Tailscale can make one.": "Aviseringar kräver en https-adress till servern. Tailscale kan skapa en.",
   "Notifications need the https address of this server. Ask the owner for it.": "Aviseringar kräver serverns https-adress. Fråga ägaren efter den.",
+  "This page couldn’t be shown.": "Sidan kunde inte visas.",
   "Run this on the server:": "Kör det här på servern:",
   "Tailscale runs in Docker?": "Kör du Tailscale i Docker?",
   "If its container uses host networking:": "Om containern använder värdens nätverk (host):",

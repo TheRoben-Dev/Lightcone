@@ -147,6 +147,15 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         key = $"{Prefix}person:{Tmdb.Int(p, "id")}", sourceId = "tmdb",
     };
 
+    /// <summary>The cast in TMDB's order, each person once: TMDB lists someone with two roles twice.</summary>
+    internal static List<(JsonElement Who, string? Roles)> Cast(JsonElement credits) =>
+        Tmdb.List(credits, "cast").GroupBy(p => (Tmdb.Int(p, "id"), Tmdb.Str(p, "name"))).Select(g =>
+        {
+            var roles = g.Select(p => Tmdb.Str(p, "character") ?? Tmdb.List(p, "roles").Select(r => Tmdb.Str(r, "character")).FirstOrDefault(x => x != null))
+                .OfType<string>().Distinct().ToList();
+            return (g.First(), roles.Count > 0 ? string.Join(" / ", roles) : null);
+        }).ToList();
+
     // ---------------- a title ----------------
 
     private Task<JsonElement> DetailsAsync(TitleId t, CancellationToken ct) => tmdb.GetAsync($"/3/{t.Key.Replace(':', '/')}", Details, ct,
@@ -168,8 +177,8 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             return Results.Ok(new { redirect = mine.Id });
         }
         var credits = d.TryGetProperty(t.Kind == MediaKind.Show ? "aggregate_credits" : "credits", out var c) ? c : default;
-        var people = Tmdb.List(credits, "cast").Take(20)
-            .Select(p => PersonDto(p, Tmdb.Str(p, "character") ?? Tmdb.List(p, "roles").Select(r => Tmdb.Str(r, "character")).FirstOrDefault(x => x != null), "Actor"))
+        var people = Cast(credits).Take(20)
+            .Select(p => PersonDto(p.Who, p.Roles, "Actor"))
             .Concat(Tmdb.List(credits, "crew").Where(p => Tmdb.Str(p, "job") == "Director").Take(3).Select(p => PersonDto(p, null, "Director")))
             .Concat(Tmdb.List(d, "created_by").Take(3).Select(p => PersonDto(p, null, "Creator")));
         return Results.Ok(new

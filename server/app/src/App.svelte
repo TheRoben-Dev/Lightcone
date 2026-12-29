@@ -103,6 +103,15 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#snippet broken(e: unknown)}
+  <!-- A page that can't be drawn says so, with a way back, instead of loading forever. -->
+  <div class="broken">
+    <p>This page couldn’t be shown.</p>
+    <p class="dim small" translate="no">{e instanceof Error ? e.message : String(e)}</p>
+    <button class="btn" onclick={() => app.back()}>Back</button>
+  </div>
+{/snippet}
+
 {#if hello?.account && app.settings}
   {#key app.theme.id}
     <Background theme={app.theme} animate={app.settings.animatedBackground && !app.settings.reduceMotion} paused={playing} />
@@ -149,13 +158,13 @@
         {:else if r.name === 'clip'}
           {#key r.params.id}<ClipPage id={r.params.id} />{/key}
         {:else if r.name === 'item'}
-          {#key r.params.id}<Item id={r.params.id} />{/key}
+          {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Item id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'search'}
           <Search />
         {:else if r.name === 'browse'}
-          {#key r.params.id}<Browse id={r.params.id} />{/key}
+          {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Browse id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'person'}
-          {#key r.params.id}<Person id={r.params.id} />{/key}
+          {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Person id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'requests'}
           <Requests />
         {:else if r.name === 'watchlist'}
@@ -165,7 +174,7 @@
         {:else if r.name === 'tickets'}
           <Tickets />
         {:else if r.name === 'cast'}
-          {#key r.params.source + r.params.key}<CastPage source={r.params.source} person={r.params.key} />{/key}
+          {#key r.params.source + r.params.key}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><CastPage source={r.params.source} person={r.params.key} /></svelte:boundary>{/key}
         {:else if r.name === 'add' && app.account?.mayUpload}
           <AddMedia />
         {:else if r.name === 'settings'}
@@ -196,6 +205,8 @@
 {#if tv.on && !playing}<ShellUpdate />{/if}
 
 <style>
+  .broken { padding: calc(40px + var(--safe-top)) var(--gutter); display: grid; gap: 12px; justify-items: start; overflow-wrap: anywhere; }
+  .broken p { margin: 0; }
   .shell {
     position: relative;
     z-index: 1;

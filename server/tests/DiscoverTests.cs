@@ -202,6 +202,17 @@ public class DiscoverTests
         Assert.False(push.Has("d1", "a"));
     }
 
+    [Fact]
+    public void Someone_with_two_roles_is_listed_once()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"cast":[{"id":1,"name":"Alva Berg","character":"Twin one"},{"id":2,"name":"Noel Strand","character":""},
+                     {"id":1,"name":"Alva Berg","character":"Twin two"},{"id":1,"name":"Alva Berg","character":"Twin two"},{"id":2,"name":"Noel Strand","character":""}]}
+            """);
+        var cast = Discover.Cast(doc.RootElement);
+        Assert.Equal([("Alva Berg", "Twin one / Twin two"), ("Noel Strand", null)], cast.Select(c => (Tmdb.Str(c.Who, "name"), c.Roles)));
+    }
+
     private sealed class FakeSource(IReadOnlyList<MediaItem> items) : IMediaSource
     {
         public string Id => "t";

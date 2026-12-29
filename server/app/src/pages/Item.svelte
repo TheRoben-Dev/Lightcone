@@ -160,6 +160,7 @@
   <div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>
   <p class="dim pad">{error}</p>
 {:else if !item}
+  <div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>
   <div class="loading">
     <div class="skeleton bk"></div>
   </div>
@@ -355,7 +356,7 @@
         <section class="cast">
           <h2 class="label">Seasons</h2>
           <div class="scroll-x people">
-            {#each about.seasons as s (s.number)}
+            {#each about.seasons as s, i (i)}
               <div class="season">
                 <div class="sposter" style="--tile: {tileColor(s.title, app.theme)}">
                   {#if s.poster}<img src={s.poster} alt="" loading="lazy" />{:else}<span>{s.number}</span>{/if}
@@ -371,7 +372,7 @@
         <section class="cast">
           <h2 class="label">Cast</h2>
           <div class="scroll-x people">
-            {#each cast.slice(0, 20) as p (p.key + p.name)}
+            {#each cast.slice(0, 20) as p, i (i)}
               <button class="person" onclick={() => openPerson(p)}>
                 <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
                   {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}<span translate="no">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
@@ -438,8 +439,8 @@
   .xthumb img { width: 100%; height: 100%; object-fit: cover; }
   .xthumb .playicon { position: absolute; left: 10px; bottom: 10px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #fff; }
   .xdur { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, 0.6); color: #fff; }
-  .loading { padding: var(--safe-top) var(--gutter); }
-  .bk { height: 50vh; border-radius: var(--radius-lg); margin-top: 60px; }
+  .loading { padding: 0 var(--gutter); }
+  .bk { height: 50vh; border-radius: var(--radius-lg); margin-top: 8px; }
   .page {
     position: relative;
     padding-bottom: 40px;
