@@ -7,10 +7,10 @@ namespace Lightcone.Host.Cinema;
 /// The stub a finished movie leaves: title, year, poster, the date it was watched, runtime, a
 /// playful seat, a running admission number and (once rated) stars. Titles and posters are kept
 /// so a stub still reads right after its source is gone. <c>Marked</c>: printed because the movie
-/// was marked watched, not played to the end here.
+/// was marked watched, not played to the end here. <c>Note</c>: what the person wants to remember.
 /// </summary>
 public sealed record Ticket(string ItemId, string Title, int? Year, string? PosterUrl, DateTime When, double? Runtime, string Seat, int Number,
-    int Stars = 0, string? Genre = null, string? Director = null, bool Marked = false);
+    int Stars = 0, string? Genre = null, string? Director = null, bool Marked = false, string? Note = null);
 
 /// <summary>Ticket stubs in tickets.json, newest first, plus a one-time backfill from what was already watched.</summary>
 public sealed class TicketBox
@@ -131,18 +131,90 @@ public sealed class TicketBox
     /// <summary>Puts stars on a movie's latest stub (0 = none).</summary>
     public void Rate(string itemId, int stars)
     {
+        if (Of(itemId) is { } latest)
+        {
+            Edit(itemId, latest.Number, stars: stars);
+        }
+    }
+
+    /// <summary>
+    /// Changes one stub: its stars, its note ("" clears it) or the day it was watched. Null leaves
+    /// a part as it is. Returns the stub, or null when there is no such one.
+    /// </summary>
+    public Ticket? Edit(string itemId, int number, int? stars = null, string? note = null, DateTime? when = null)
+    {
+        Ticket t;
         lock (_gate)
         {
-            var i = _state.Tickets.FindLastIndex(t => t.ItemId == itemId);
+            var i = _state.Tickets.FindIndex(x => x.ItemId == itemId && x.Number == number);
             if (i < 0)
             {
-                return;
+                return null;
             }
-            var latest = _state.Tickets.Select((t, n) => (t, n)).Where(x => x.t.ItemId == itemId).MaxBy(x => x.t.When).n;
-            _state.Tickets[latest] = _state.Tickets[latest] with { Stars = Math.Clamp(stars, 0, 5) };
+            t = _state.Tickets[i];
+            if (stars is { } s)
+            {
+                t = t with { Stars = Math.Clamp(s, 0, 5) };
+            }
+            if (note != null)
+            {
+                var text = note.Trim();
+                t = t with { Note = text.Length == 0 ? null : text[..Math.Min(text.Length, MaxNote)] };
+            }
+            if (when is { } w)
+            {
+                t = t with { When = w };
+            }
+            _state.Tickets[i] = t;
             Save();
         }
         Changed?.Invoke();
+        return t;
+    }
+
+    /// <summary>Longest note kept on a stub.</summary>
+    public const int MaxNote = 1000;
+
+    /// <summary>
+    /// Stubs for movies watched somewhere else since the backfill (Plex on another device, say), so
+    /// the collection has everything the library knows was watched. A film that already has a stub,
+    /// under this id or the same title and year on another server, gets no second one.
+    /// </summary>
+    public int CatchUp(MediaLibrary library)
+    {
+        if (!Backfilled)
+        {
+            return Backfill(library);
+        }
+        static string Key(string title, int? year) => $"{title.Trim().ToLowerInvariant()}|{year}";
+        var watched = library.All.Where(i => i.Kind == MediaKind.Movie && library.IsWatched(i)).DistinctBy(i => i.Id)
+            .Select(i => (Item: i, When: library.LastViewed(i))).Where(x => x.When != null).OrderBy(x => x.When).ToList();
+        var added = 0;
+        lock (_gate)
+        {
+            var ids = _state.Tickets.Select(t => t.ItemId).ToHashSet();
+            var films = _state.Tickets.Select(t => Key(t.Title, t.Year)).ToHashSet();
+            var number = _state.Tickets.Select(t => t.Number).DefaultIfEmpty(0).Max();
+            foreach (var (item, when) in watched)
+            {
+                if (ids.Contains(item.Id) || !films.Add(Key(item.Title, item.Year)))
+                {
+                    continue;
+                }
+                _state.Tickets.Add(Make(item, when!.Value, ++number));
+                added++;
+            }
+            if (added > 0)
+            {
+                Save();
+            }
+        }
+        if (added > 0)
+        {
+            AppLog.Info($"tickets: {added} caught up from films watched elsewhere");
+            Changed?.Invoke();
+        }
+        return added;
     }
 
     public bool Backfilled

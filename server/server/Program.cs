@@ -375,29 +375,58 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 
 app.MapGet("/api/tickets", () =>
 {
-    if (Cur.Host.Settings.TicketStubs && !Cur.Host.Tickets.Backfilled)
+    if (Cur.Host.Settings.TicketStubs)
     {
-        Cur.Host.Tickets.Backfill(Cur.Host.Library);
+        Cur.Host.Tickets.CatchUp(Cur.Host.Library);
     }
     return Results.Ok(Cur.Host.Tickets.All.Select(TicketDto));
+});
+
+// The Memories page: every movie watched (a ticket each), and the year in numbers.
+app.MapGet("/api/memories", () =>
+{
+    var lib = Cur.Host.Library;
+    Cur.Host.Tickets.CatchUp(lib);
+    var all = Cur.Host.Tickets.All;
+    var have = all.Select(t => t.ItemId).ToHashSet();
+    var films = all.Select(t => (t.Title.ToLowerInvariant(), t.Year)).ToHashSet();
+    var stats = WatchStats.Compute(lib);
+    return Results.Ok(new
+    {
+        tickets = all.Select(TicketDto),
+        // Watched, but no server says when.
+        undated = Cur.Map.Items(lib.All.Where(i => i.Kind == MediaKind.Movie && lib.IsWatched(i) && !have.Contains(i.Id) && !films.Contains((i.Title.ToLowerInvariant(), i.Year)))
+            .DistinctBy(i => i.Id).OrderBy(i => MediaLibrary.SortTitle(i.Title), StringComparer.CurrentCultureIgnoreCase).ToList()),
+        shows = new { episodes = stats.EpisodesWatched, finished = stats.ShowsFinished, top = stats.TopShows.Select(s => new { s.Title, s.Hours, s.Count, s.ItemId }) },
+        week = new { hours = stats.HoursThisWeek, streak = stats.Streak, longestStreak = stats.LongestStreak },
+    });
+});
+
+app.MapPut("/api/memories", async (MemoryBody b) =>
+{
+    var when = b.When?.LocalDateTime;
+    if (when > DateTime.Now.AddDays(1) || when < new DateTime(1900, 1, 1))
+    {
+        return Results.BadRequest(new { error = "Pick a day that has already been." });
+    }
+    var latest = Cur.Host.Tickets.Of(b.Id)?.Number == b.Number;
+    if (Cur.Host.Tickets.Edit(b.Id, b.Number, b.Stars, b.Note, when) is not { } t)
+    {
+        return Results.NotFound();
+    }
+    // The servers keep one rating per film: the latest time it was seen.
+    if (b.Stars is { } stars && latest)
+    {
+        await RateOnServer(b.Id, Math.Clamp(stars, 0, 5));
+    }
+    return Results.Ok(TicketDto(t));
 });
 
 app.MapPost("/api/rate", async (RateBody b) =>
 {
     var stars = Math.Clamp(b.Stars, 0, 5);
     Cur.Host.Tickets.Rate(b.Id, stars);
-    if (Cur.Host.Library.Find(b.Id) is { } item)
-    {
-        try
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            await Cur.Host.Library.RateAsync(item, stars, cts.Token);
-        }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
-        {
-            AppLog.Warn($"web: rating {b.Id}: {e.Message}");
-        }
-    }
+    await RateOnServer(b.Id, stars);
     return Results.Ok(Cur.Host.Tickets.Of(b.Id) is { } t ? TicketDto(t) : null);
 });
 
@@ -849,9 +878,27 @@ Console.WriteLine($"Lightcone Server {updater.Current} listening on http://{opts
 await app.RunAsync();
 return 0;
 
+async Task RateOnServer(string id, int stars)
+{
+    if (Cur.Host.Library.Find(id) is not { } item)
+    {
+        return;
+    }
+    try
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await Cur.Host.Library.RateAsync(item, stars, cts.Token);
+    }
+    catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+    {
+        AppLog.Warn($"web: rating {id}: {e.Message}");
+    }
+}
+
 object TicketDto(Lightcone.Host.Cinema.Ticket t) => new
 {
-    t.ItemId, t.Title, t.Year, poster = t.PosterUrl == null ? null : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director,
+    t.ItemId, t.Title, t.Year, poster = t.PosterUrl == null ? null : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director, t.Note,
+    inLibrary = Cur.Host.Library.Find(t.ItemId) != null,
 };
 
 async Task<TriviaFact?> TriviaFor(MediaItem item, CancellationToken ct)
@@ -890,6 +937,7 @@ internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State);
 internal sealed record RateBody(string Id, int Stars);
+internal sealed record MemoryBody(string Id, int Number, int? Stars, string? Note, DateTimeOffset? When);
 internal sealed record LightsProviderBody(string Provider);
 internal sealed record LightsPairBody(string Provider, string? Address, string? Name, string? DeviceId, string? Token);
 internal sealed record LightsTargetsBody(string Key, string[]? Targets);
