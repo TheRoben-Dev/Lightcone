@@ -95,6 +95,20 @@ mcode() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $mtok
 api DELETE "/api/admin/monitor-tokens/$mid" >/dev/null
 [ "$(mcode "$URL/api/stats")" = 401 ] || fail "revoked monitor token still works"
 
+step "Game clips, sent the way Savefile does it"
+api PUT /api/admin/clips -d '{"enabled":true,"folder":"/srv/lightcone/media/Clips"}' | tee /dev/stderr | grep -q '"online":true' || fail "clips folder isn't usable"
+ccode="$(api POST /api/clips/code -d '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])')"
+ckey="$(curl -fsS -X POST "$URL/api/clips/connect" -H 'content-type: application/json' -d "{\"code\":\"$ccode\",\"app\":\"Savefile\",\"deviceName\":\"CI\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')"
+clip() { local m="$1" p="$2"; shift 2; curl -fsS -X "$m" "$URL$p" -H "authorization: Bearer $ckey" "$@"; }
+cid="$(clip POST /api/clips/uploads -H 'content-type: application/json' -d "{\"clientId\":\"ci-1\",\"fileName\":\"clip.mkv\",\"size\":$size,\"title\":\"CI clip\",\"game\":{\"name\":\"warframe\"}}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+head -c "$half" "$f" | clip PATCH "/api/clips/uploads/$cid?offset=0" -H 'content-type: application/octet-stream' --data-binary @- >/dev/null
+clip GET "/api/clips/uploads/$cid" | grep -q "\"offset\":$half" || fail "clip resume offset"
+tail -c +$((half + 1)) "$f" | clip PATCH "/api/clips/uploads/$cid?offset=$half" -H 'content-type: application/octet-stream' --data-binary @- | grep -q '"url":"/clips/' || fail "clip didn't finish"
+for _ in $(seq 1 30); do api GET /api/clips | grep -q '"state":"ready"' && break; sleep 1; done
+api GET /api/clips | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin)["clips"]; assert len(c)==1 and c[0]["state"]=="ready" and c[0]["copy"] and c[0]["thumb"] and c[0]["game"]=="Warframe", c' || fail "clip wasn't prepared"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/clips" -H "authorization: Bearer $ckey")" = 403 ] || fail "clip key could browse"
+curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&searchTerm=CI%20clip" -H "X-Emby-Authorization: $auth" | grep -q '"TotalRecordCount":0' || fail "a clip reached Jellyfin"
+
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"

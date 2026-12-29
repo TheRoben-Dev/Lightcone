@@ -2,7 +2,7 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { menu } from '../lib/menu.svelte';
-  import { play, toggleWatched, toggleWatchlist, openItem } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
 
   const item = $derived(menu.item);
@@ -24,6 +24,9 @@
         {/if}
       {/if}
       <button class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>
+      {#if item.source === 'tmdb' && item.request !== 'open'}
+        <button class="row" onclick={() => run(() => requestTitle(item.id, item.title))}><Icon name="bell" /><span>Request</span></button>
+      {/if}
       {#if item.kind === 'episode' && item.parentId}
         <button class="row" onclick={() => run(() => app.navigate(itemPath(item.parentId!)))}><Icon name="tv" /><span>Go to show</span></button>
       {/if}

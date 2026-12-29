@@ -56,6 +56,14 @@
     wand: 'M15 4V2M15 10V8M11 6h2M17 6h2M4 20 14 10M18 13l1 1M12 2l1 1',
     inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',
     signout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
+    bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+    gamepad: 'M7 7h10a5 5 0 0 1 5 5.5l-.6 4a2.6 2.6 0 0 1-4.6 1.2L15.5 16h-7l-1.3 1.7a2.6 2.6 0 0 1-4.6-1.2l-.6-4A5 5 0 0 1 7 7zM8 10v4M6 12h4M15.5 11h.01M18 13h.01',
+    link: 'M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+    repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
+    speed: 'M4 18a9 9 0 1 1 16 0M12 14l4-5',
+    mute: 'M11 5 6 9H2v6h4l5 4zM16 9l6 6M22 9l-6 6',
+    'frame-back': 'M15 6l-6 6 6 6M19 6v12',
+    'frame-fwd': 'M9 6l6 6-6 6M5 6v12',
     ticket: 'M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM9 5v14',
   };
   const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd']);

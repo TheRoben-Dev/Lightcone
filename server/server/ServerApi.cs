@@ -17,10 +17,12 @@ public sealed record ServerContext(
     Images Images,
     WebSettings WebSettings,
     HttpClient Http,
-    MonitorTokens MonitorTokens)
+    MonitorTokens MonitorTokens,
+    Clips Clips,
+    ClipKeys ClipKeys)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
-    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login";
+    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
 
     /// <summary>Allowed for a paired device nobody has picked an account on yet.</summary>
     public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile";
@@ -92,6 +94,7 @@ public static class ServerApi
         MapNative(app, c);
         MapAdmin(app, c);
         MapMedia(app, c);
+        ClipsApi.Map(app, c);
     }
 
     // ================================================================== accounts, sign-in, pairing
@@ -111,6 +114,7 @@ public static class ServerApi
                 device = device?.Name,
                 account = account == null ? null : Public(account),
                 jellyfin = c.Jellyfin.State,
+                clips = account != null && c.Clips.Enabled,
                 secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
             });
         });
@@ -605,6 +609,7 @@ public static class ServerApi
             await c.Jellyfin.DeleteUserAsync(a.JellyfinUserId, ctx.RequestAborted);
             c.Accounts.Remove(id);
             c.Pairing.ForgetAccount(id);
+            c.ClipKeys.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");
             return Results.Ok();

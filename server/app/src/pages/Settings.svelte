@@ -15,6 +15,8 @@
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
+  import TmdbCredit from '../components/TmdbCredit.svelte';
+  import ClipsPane from '../components/panes/ClipsPane.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
   import { tv } from '../lib/tv';
 
@@ -28,6 +30,7 @@
     { id: 'library', label: 'Library', icon: 'film' },
     { id: 'sources', label: 'Other servers', icon: 'collection' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
+    ...(app.isAdmin || (app.clips && app.account?.mayUpload) ? [{ id: 'clips', label: 'Game clips', icon: 'gamepad' }] : []),
     ...(app.isAdmin
       ? [
           { id: 'server', label: 'Server', icon: 'server', admin: true },
@@ -262,6 +265,8 @@
 
         {#if active === 'account'}
           <AccountPane />
+        {:else if active === 'clips'}
+          <ClipsPane />
         {:else if active === 'server' && app.isAdmin}
           <ServerPane />
         {:else if active === 'libraries' && app.isAdmin}
@@ -470,6 +475,7 @@
             <div class="btns">
               <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
             </div>
+            <TmdbCredit />
             {#if log}<pre class="log">{log}</pre>{/if}
           </div>
         {/if}

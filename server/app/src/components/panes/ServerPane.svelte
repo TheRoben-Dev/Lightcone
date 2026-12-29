@@ -8,6 +8,7 @@
   import Icon from '../Icon.svelte';
   import Choice from '../Choice.svelte';
   import Sheet from '../Sheet.svelte';
+  import TmdbSetup from '../TmdbSetup.svelte';
 
   type Health = {
     companion: { version: string; install: string; accounts: number; devices: number };
@@ -181,6 +182,8 @@
       {/each}
     </div>
   {/if}
+
+  <TmdbSetup />
 
   <h3>Monitoring</h3>
   <div class="group panel">

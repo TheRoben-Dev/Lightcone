@@ -71,7 +71,7 @@ public class JellyfinTests : IDisposable
     private const string Movies = """
         {"Items":[
           {"Id":"m1","Name":"Arrival","Type":"Movie","ProductionYear":2016,"RunTimeTicks":69600000000,"DateCreated":"2024-05-01T10:00:00.0000000Z",
-           "Overview":"Heptapods.","Genres":["Science Fiction","Drama"],"OfficialRating":"PG-13","CommunityRating":7.9,"ImageTags":{"Primary":"tag1"},
+           "Overview":"Heptapods.","Genres":["Science Fiction","Drama"],"OfficialRating":"PG-13","CommunityRating":7.9,"ImageTags":{"Primary":"tag1"},"ProviderIds":{"Tmdb":"329865","Imdb":"tt2543164","Tvdb":""},
            "UserData":{"PlaybackPositionTicks":18000000000,"Played":false,"LastPlayedDate":"2024-06-01T20:00:00Z"}},
           {"Id":"m2","Name":"Heat","Type":"Movie","ProductionYear":1995,"RunTimeTicks":102000000000,"DateCreated":"2023-01-01T00:00:00Z",
            "UserData":{"PlaybackPositionTicks":0,"Played":true}}]}
@@ -149,6 +149,7 @@ public class JellyfinTests : IDisposable
         Assert.Equal($"{Url}/Videos/m1/stream?static=true&api_key=jf-token", arrival.PlayUrl);
         Assert.Equal(6960, arrival.Duration);
         Assert.Equal(("PG-13", 7.9), (arrival.ContentRating, arrival.Rating));
+        Assert.Equal(("329865", "tt2543164", null), (arrival.TmdbId, arrival.ImdbId, arrival.TvdbId));
         Assert.Equal($"{Url}/Items/m1/Images/Primary?fillWidth=400&fillHeight=600&quality=90&tag=tag1", arrival.PosterUrl);
         Assert.Equal(["Favorites"], arrival.Collections);
         Assert.Equal(1800, lib.PositionOf(arrival));

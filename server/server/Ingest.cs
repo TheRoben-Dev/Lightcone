@@ -458,7 +458,7 @@ public sealed class Ingest
     [System.Runtime.InteropServices.DllImport("libc", SetLastError = true, EntryPoint = "access")]
     private static extern int AccessNative(string path, int mode);
 
-    private static bool Writable(string path)
+    internal static bool Writable(string path)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -1039,7 +1039,7 @@ public sealed class Ingest
         }
     }
 
-    private void Own(string file)
+    internal void Own(string file)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -1058,7 +1058,7 @@ public sealed class Ingest
         }
     }
 
-    private void OwnDir(string dir)
+    internal void OwnDir(string dir)
     {
         if (OperatingSystem.IsWindows())
         {

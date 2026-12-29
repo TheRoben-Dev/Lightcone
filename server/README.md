@@ -35,8 +35,18 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.
+- **Search any movie, show or anime:** make a free account on [themoviedb.org](https://www.themoviedb.org), copy
+  the API key from [its API settings](https://www.themoviedb.org/settings/api) and paste it in Settings › Server › Movie database. One key serves
+  everyone on the server. The server needs to reach `api.themoviedb.org` and `image.tmdb.org`; browsers
+  only talk to the server. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- **Requests and notifications:** titles that aren't in the library get a Request button. The owner and
+  admins see requests under Search › Requests. Notifications are turned on per device there or in Settings ›
+  Account; they need the https address (`sudo tailscale serve --bg 8650`), and on iPhone and iPad the
+  Home Screen app. They go through the browser maker's push service, encrypted end to end.
 - **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
   read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
+- **Game clips**: a Clips page shared with everyone on the server, apart from movies and shows. Off until an admin turns it
+  on and picks a folder in Settings › Game clips. Savefile sends clips straight there. See [docs/clips-api.md](docs/clips-api.md).
 
 ## Managing
 

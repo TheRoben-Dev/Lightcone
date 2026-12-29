@@ -11,14 +11,15 @@
     { id: 'movies', path: '/movies', label: 'Movies', icon: 'film' },
     { id: 'shows', path: '/shows', label: 'Shows', icon: 'tv' },
     ...(app.settings?.musicTab ? [{ id: 'music', path: '/music', label: 'Music', icon: 'music' }] : []),
+    ...(app.clips ? [{ id: 'clips', path: '/clips', label: 'Clips', icon: 'gamepad' }] : []),
     { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
     { id: 'memories', path: '/memories', label: 'Memories', icon: 'ticket' },
     { id: 'search', path: '/search', label: 'Search', icon: 'search' },
   ]);
-  const current = $derived(app.route.name === 'item' ? '' : app.route.name);
+  const current = $derived(app.route.name === 'item' ? '' : app.route.name === 'clip' ? 'clips' : app.route.name);
 
   function go(path: string, id: string) {
-    if (current === id) {
+    if (current === id && app.route.name !== 'clip') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -28,7 +29,7 @@
 </script>
 
 {#if app.size === 'compact'}
-  <nav class="tabbar" class:tight={tabs.length > 6} aria-label="Main">
+  <nav class="tabbar" class:tight={tabs.length > 6} class:packed={tabs.length > 7} aria-label="Main">
     {#each tabs as t (t.id)}
       <button class="tab" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label}>
         <Icon name={t.icon} size={23} />
@@ -105,6 +106,13 @@
   }
   .tight .tab {
     font-size: 9.5px;
+  }
+  /* Eight tabs don't fit with names on a phone: only the open one shows its name. */
+  .packed .tab:not(.on) .label {
+    display: none;
+  }
+  .packed .tab {
+    justify-content: center;
   }
   .tab:active {
     transform: scale(0.9);

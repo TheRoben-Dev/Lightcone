@@ -32,7 +32,8 @@ public sealed record ItemDto(
     bool NotInLibrary,
     IReadOnlyList<string> Collections,
     IReadOnlyList<string> Directors,
-    string? Added);
+    string? Added,
+    string? Request = null);
 
 public sealed record RowDto(string Id, string Title, bool Wide, IReadOnlyList<ItemDto> Items);
 
