@@ -299,6 +299,7 @@
           </div>
           <div class="group panel">
             <Toggle label="Animated background" hint="The theme’s slow backdrop behind the menus." checked={s.animatedBackground} onchange={(v) => app.save({ animatedBackground: v })} />
+            <Choice label="Ambient mode" value={s.ambientMinutes ?? 5} options={[0, 2, 5, 10, 20].map((v) => ({ value: v, label: v ? `After ${v} minutes` : 'Off' }))} onchange={(v) => app.save({ ambientMinutes: v })} hint="Idle on the menus: a slow slideshow of your library with a clock. Any touch brings the menus back." />
             <Toggle label="Reduce motion" hint="Turns off transitions and animations." checked={s.reduceMotion} onchange={(v) => app.save({ reduceMotion: v })} />
             <Choice label="Menu sounds" value={s.soundVolume} options={[{ value: 0, label: 'Off' }, { value: 25, label: 'Quiet' }, { value: 50, label: 'Medium' }, { value: 75, label: 'Loud' }, { value: 100, label: 'Full' }]} onchange={(v) => app.save({ soundVolume: v })} />
           </div>
@@ -315,6 +316,9 @@
           <div class="group panel">
             <Choice label="Subtitles" value={s.subtitleLanguages?.[0] ?? ''} options={langOptions} onchange={(v) => app.save({ subtitleLanguages: v ? [v] : [] })} />
             <Choice label="Audio language" value={s.audioLanguages?.[0] ?? 'en'} options={langOptions.slice(1)} onchange={(v) => app.save({ audioLanguages: [v] })} />
+            <Toggle label="Night mode" hint="Loud scenes come down and quiet dialogue comes up, for late nights and thin walls." checked={!!s.nightMode} onchange={(v) => app.save({ nightMode: v })} />
+            <Toggle label="Clear voices" hint="Lifts the dialogue: the centre channel on surround tracks, speech frequencies on stereo." checked={!!s.clearVoices} onchange={(v) => app.save({ clearVoices: v })} />
+            <Choice label="Media volume" value={s.mediaGainDb ?? 0} options={[-12, -9, -6, -3, 0, 3, 6, 9, 12].map((v) => ({ value: v, label: v === 0 ? '0 dB, as mixed' : v > 0 ? `+${v} dB` : `−${-v} dB` }))} onchange={(v) => app.save({ mediaGainDb: v })} hint="For quiet or loud mixes, on top of the device volume." />
             <Choice label="Subtitle size" value={s.subtitleScale} options={[75, 90, 100, 115, 130, 150].map((v) => ({ value: v, label: `${v}%` }))} onchange={(v) => app.save({ subtitleScale: v })} />
           </div>
           <div class="group panel">
@@ -324,6 +328,7 @@
         {:else if active === 'cinema'}
           <h3 class="label dim">The show</h3>
           <div class="group panel">
+            <Choice label="Pre-show" value={s.preShowTrailers ?? 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: '1 trailer' }, { value: 2, label: '2 trailers' }, { value: 3, label: '3 trailers' }]} onchange={(v) => app.save({ preShowTrailers: v })} hint="Before a movie that starts from the top: trailers of films in your library you haven’t seen, same genre first." />
             <Toggle label="Feature presentation card" hint="A “Feature presentation” card before a film that starts from the top." checked={s.featureCard !== false} onchange={(v) => app.save({ featureCard: v })} />
             <Toggle label="Lights down" hint="The picture and the room ease into darkness as a film starts." checked={s.lightsDown !== false} onchange={(v) => app.save({ lightsDown: v })} />
             <Choice label="Fade time" value={s.lightsDownSeconds ?? 4} options={[2, 4, 6, 10].map((v) => ({ value: v, label: `${v} seconds` }))} onchange={(v) => app.save({ lightsDownSeconds: v })} />

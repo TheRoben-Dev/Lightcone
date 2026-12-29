@@ -27,6 +27,7 @@
     if (dy > 90) onclose();
     dy = 0;
   }
+  // Pages are stacking contexts (view transitions): render at the body so the sheet is above the tab bar.
 </script>
 
 {#if open}
@@ -50,6 +51,7 @@
 {/if}
 
 <style>
+  .portal { display: contents; }
   .scrim {
     position: fixed;
     inset: 0;

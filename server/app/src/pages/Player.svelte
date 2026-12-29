@@ -11,7 +11,7 @@
   import jassubFont from 'jassub/dist/default.woff2?url';
   import { PgsRenderer } from 'libpgs';
   import pgsWorker from 'libpgs/dist/libpgs.worker.js?url';
-  import { api, deviceCaps, fmtTime, type Item, type PlayResponse, type Marker } from '../lib/api';
+  import { api, deviceCaps, fmtTime, type Item, type PlayResponse, type Marker, type SubResult } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
@@ -20,6 +20,12 @@
   import FeatureCard from '../components/FeatureCard.svelte';
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
+  import Toggle from '../components/Toggle.svelte';
+  import { music } from '../lib/music.svelte';
+  import CastSheet from '../components/CastSheet.svelte';
+  let canCast = $state(false);
+  let casting = $state(false);
+  let castOn = false;
 
   let { id, startAt }: { id: string; startAt: number | null } = $props();
 
@@ -40,7 +46,13 @@
   let fill = $state(false);
   let scrubbing = $state<number | null>(null);
   let ripple = $state<{ side: 'left' | 'right'; text: string; id: number } | null>(null);
-  let sheet = $state<'' | 'audio' | 'subs'>('');
+  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch'>('');
+  // Subtitle search (through the media server).
+  const subLangs = [['en', 'English'], ['sv', 'Swedish'], ['no', 'Norwegian'], ['da', 'Danish'], ['fi', 'Finnish'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['nl', 'Dutch'], ['pl', 'Polish'], ['pt', 'Portuguese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
+  let subLang = $state(app.settings?.subtitleLanguages?.[0] || 'en');
+  let subFound = $state<SubResult[] | null>(null);
+  let subErr = $state('');
+  let subBusy = $state('');
   let subIndex = $state<number | null>(null);
   let upNext = $state<number | null>(null);
   let airplay = $state(false);
@@ -50,6 +62,13 @@
   let firstFrame = $state(false);
   // "Our feature presentation" before a film that starts from the top; the stream loads behind it.
   let card = $state(false);
+  // The pre-show (desktop PreShow): trailers before a movie from the top, then the card, then the film.
+  let trailer = $state<Item | null>(null);
+  let trailers = $state<Item[]>([]);
+  let preTotal = $state(0);
+  let featureStart = 0;
+  let cardAfter = false;
+  const playId = $derived(trailer?.id ?? id);
   let vw = $state(0);
   let vh = $state(0);
   let sw = $state(0);
@@ -72,12 +91,13 @@
   const duration = $derived(res?.duration || item?.duration || 0);
   const now = $derived(scrubbing ?? offset + local);
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
-  const title = $derived(item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
-  const subtitle = $derived(item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
+  const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
+  const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
   $effect(() => sound.setFilmPlaying(!paused || !!card));
 
   onMount(() => {
+    music.pause();
     app.playing = true;
     sound.duck = 1;
     if (native) {
@@ -137,12 +157,26 @@
   async function load() {
     try {
       const page = await api.item(id);
+      const extra = id.startsWith('extra:');
+      let start = startAt ?? (page.item.watched ? 0 : page.item.position ?? 0);
+      const fromTop = page.item.kind === 'movie' && !extra && start <= 30;
+      // Ask for the pre-show before anything goes on screen, so the projector waits for the film.
+      const pre = fromTop && (app.settings?.preShowTrailers ?? 0) > 0 ? await api.preshow(id).catch(() => [] as Item[]) : [];
       item = page.item;
-      if (item.kind !== 'movie' && item.kind !== 'episode') intro = false;
+      if ((item.kind !== 'movie' && item.kind !== 'episode') || extra) intro = false;
       nextEp = page.nextEpisode ?? null;
-      let start = startAt ?? (item.watched ? 0 : item.position ?? 0);
-      card = item.kind === 'movie' && app.settings?.featureCard !== false && start <= 30;
+      canCast = !!page.canCast && !extra;
+      card = fromTop && app.settings?.featureCard !== false;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
+      if (pre.length) {
+        featureStart = start;
+        cardAfter = card;
+        card = false;
+        preTotal = pre.length;
+        trailers = pre.slice(1);
+        trailer = pre[0];
+        start = 0;
+      }
       await startStream(start);
       mediaSession();
     } catch (e) {
@@ -155,7 +189,8 @@
   async function startStream(start: number, audio?: number | null) {
     loading = true;
     const keepSub = subIndex;
-    const r = await api.play(id, start, caps, audio ?? res?.audio);
+    firstFrame = false;
+    const r = await api.play(playId, start, caps, audio ?? res?.audio);
     disposeSubs();
     hls?.destroy();
     hls = null;
@@ -265,6 +300,10 @@
   }
 
   function report(state: 'playing' | 'paused' | 'stopped') {
+    if (trailer) {
+      if (duration) void api.progress(trailer.id, offset + (video?.currentTime ?? 0), duration, state, true).catch(() => {});
+      return;
+    }
     if (!item || !duration) return;
     const it = item;
     void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
@@ -479,8 +518,67 @@
   function onPause() { paused = true; controls = true; report('paused'); }
   function onPlaying() { loading = false; firstFrame = true; }
   function onSize() { vw = video.videoWidth; vh = video.videoHeight; }
+  async function searchSubs() {
+    if (!item) return;
+    sheet = 'subsearch';
+    subFound = null;
+    subErr = '';
+    try {
+      subFound = await api.subSearch(item.id, subLang);
+    } catch (e) {
+      subErr = (e as Error).message;
+      subFound = [];
+    }
+  }
+
+  async function takeSub(r: SubResult) {
+    if (!res || subBusy) return;
+    subBusy = r.id;
+    try {
+      const track = await api.subFetch(res.session, r.id);
+      res = { ...res, subtitles: [...res.subtitles, track] };
+      setSubtitle(track.index);
+      sound.play('success');
+      sheet = '';
+    } catch (e) {
+      subErr = (e as Error).message;
+      sound.play('error');
+    } finally {
+      subBusy = '';
+    }
+  }
+
+  /** Night mode / Clear voices: the server applies them, so the stream restarts where it is. */
+  async function soundFx(patch: { nightMode?: boolean; clearVoices?: boolean }) {
+    await app.save(patch);
+    const at = now;
+    const wasPaused = paused;
+    await startStream(at, res?.audio);
+    if (wasPaused) video.pause();
+  }
+
+  /** A trailer ended or was skipped: the next one, else the card (or the film). */
+  async function nextTrailer(all = false) {
+    if (!trailer) return;
+    if (all) trailers = [];
+    sound.play('move');
+    const next = trailers[0];
+    if (next) {
+      trailers = trailers.slice(1);
+      trailer = next;
+      await startStream(0);
+      return;
+    }
+    trailer = null;
+    card = cardAfter;
+    await startStream(featureStart);
+  }
 
   function onEnded() {
+    if (trailer) {
+      void nextTrailer();
+      return;
+    }
     if (res && (res.mode === 'remux' || res.mode === 'transcode') && now < duration - 10) return; // still being made
     report('stopped');
     if (nextEp && (app.settings?.upNextSeconds ?? 10) > 0) playNext();
@@ -542,7 +640,17 @@
     <FeatureCard {title} ondone={() => { card = false; video.play().catch(() => (paused = true)); }} />
   {/if}
 
-  {#if intro && item && !card}
+  {#if trailer}
+    <div class="preshow" class:dim-ui={!controls}>
+      <span class="label">Coming soon{preTotal > 1 ? ` · ${preTotal - trailers.length} of ${preTotal}` : ''}</span>
+      <div class="pbtns">
+        {#if trailers.length}<button class="btn glass small" onclick={() => nextTrailer()}>Next trailer</button>{/if}
+        <button class="btn glass small" onclick={() => nextTrailer(true)}>Skip pre-show</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if intro && item && !card && !trailer}
     <ProjectorIntro {video} {title} ready={firstFrame} ondone={() => { intro = false; controls = false; }} />
   {/if}
 
@@ -602,10 +710,13 @@
         <span class="time">−{fmtTime(Math.max(0, duration - now))}</span>
       </div>
       <div class="tools">
-        {#if (res?.audioTracks.length ?? 0) > 1}
+        {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
           <button class="btn ghost" onclick={() => { sheet = 'audio'; sound.play('confirm'); }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
-        {#if res?.subtitles.length}
+        {#if canCast && !trailer}
+          <button class="btn ghost" onclick={() => { video.pause(); casting = true; sound.play('confirm'); }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
+        {/if}
+        {#if res && !trailer && item && !id.startsWith('extra:')}
           <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; sound.play('confirm'); }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
         {/if}
         <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); sound.play('toggle'); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="expand" size={20} />{#if app.size !== 'compact'}{fill ? 'Fit' : 'Fill'}{/if}</button>
@@ -626,7 +737,15 @@
   {/if}
 </div>
 
+{#if canCast && item}
+  <CastSheet open={casting} {item} position={now} onclose={() => { casting = false; if (castOn) close(); }} oncast={() => { report('paused'); castOn = true; }} />
+{/if}
+
 <Sheet open={sheet === 'audio'} onclose={() => (sheet = '')} title="Audio">
+  <div class="group panel afx">
+    <Toggle label="Night mode" hint="Loud scenes down, quiet dialogue up." checked={!!app.settings?.nightMode} onchange={(v) => soundFx({ nightMode: v })} />
+    <Toggle label="Clear voices" hint="Lifts the dialogue." checked={!!app.settings?.clearVoices} onchange={(v) => soundFx({ clearVoices: v })} />
+  </div>
   <div class="opts">
     {#each res?.audioTracks ?? [] as a}
       <button class="opt" class:on={a.index === res?.audio} onclick={() => { sheet = ''; pickAudio(a.index); }}>
@@ -644,6 +763,33 @@
       <button class="opt" class:on={s.index === subIndex} onclick={() => { sheet = ''; setSubtitle(s.index); }}>
         <span>{s.title ?? (s.language ?? 'Unknown').toUpperCase()} <span class="dim">· {s.forced ? 'Forced · ' : ''}{s.image ? 'Image' : s.codec.toUpperCase()}</span></span>
         {#if s.index === subIndex}<Icon name="check" size={18} />{/if}
+      </button>
+    {/each}
+    <button class="opt find" onclick={searchSubs}><span>Find subtitles online…</span><Icon name="search" size={18} /></button>
+  </div>
+</Sheet>
+
+<Sheet open={sheet === 'subsearch'} onclose={() => (sheet = '')} title="Find subtitles">
+  <div class="langs scroll-x">
+    {#each subLangs as [code, name]}
+      <button class="chip" class:on={subLang === code} onclick={() => { subLang = code; void searchSubs(); }}>{name}</button>
+    {/each}
+  </div>
+  <div class="opts">
+    {#if subFound == null}
+      <p class="dim pad">Searching…</p>
+    {:else if subErr}
+      <p class="dim pad">{subErr}</p>
+    {:else if !subFound.length}
+      <p class="dim pad">Nothing found in this language.</p>
+    {/if}
+    {#each subFound ?? [] as r (r.id)}
+      <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
+        <span class="stext">
+          <span class="stitle">{r.title}</span>
+          <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
+        </span>
+        {#if subBusy === r.id}<span class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
       </button>
     {/each}
   </div>
@@ -681,6 +827,21 @@
     transition: object-fit 0.3s, opacity 0.6s;
   }
   /* Under the Feature presentation card: black, so its fade hands over to the projector, not a raw frame. */
+  .preshow {
+    position: absolute;
+    z-index: 6;
+    right: calc(16px + var(--safe-right, 0px));
+    bottom: calc(96px + var(--safe-bottom));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    transition: opacity 0.4s, transform 0.4s;
+  }
+  .preshow .label { color: rgba(255, 255, 255, 0.75); letter-spacing: 0.18em; font-size: 11px; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); }
+  .preshow .pbtns { display: flex; gap: 8px; }
+  .preshow .btn.small { min-height: 38px; padding: 0 14px; font-size: 14px; }
+  .preshow.dim-ui { opacity: 0.55; transform: translateY(70px); }
   video.veiled {
     opacity: 0;
     transition: none;
@@ -993,6 +1154,27 @@
     flex-direction: column;
     gap: 2px;
   }
+  .afx { margin-bottom: 14px; overflow: hidden; }
+  .find { color: var(--accent-text); }
+  .langs { display: flex; gap: 8px; margin: 0 -4px 12px; padding: 0 4px 4px; }
+  .langs .chip { flex: none; }
+  .chip {
+    flex: none;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 14px;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .chip.on { background: var(--accent); color: var(--bright); border-color: transparent; }
+
+  .sub .stext { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .sub .stitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .small { font-size: 13px; }
+  .pad { padding: 8px 14px; margin: 0; }
   .opt {
     display: flex;
     justify-content: space-between;

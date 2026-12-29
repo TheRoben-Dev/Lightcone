@@ -21,6 +21,10 @@
   import TvKeyboard from './components/TvKeyboard.svelte';
   import ShellUpdate from './components/ShellUpdate.svelte';
   import { tv, focus } from './lib/tv';
+  import MiniPlayer from './components/MiniPlayer.svelte';
+  import NowPlaying from './components/NowPlaying.svelte';
+  import Ambient from './components/Ambient.svelte';
+  import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
@@ -33,7 +37,7 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'downloads' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -103,7 +107,7 @@
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}">
+    <div class="shell size-{app.size}" class:has-mini={!!music.current}>
       <Nav />
       <main bind:this={main}>
         {#if r.name === 'home'}
@@ -133,8 +137,11 @@
           </div>
         {/if}
       </main>
+      <MiniPlayer />
     </div>
   {/if}
+  {#if !playing}<NowPlaying />{/if}
+  <Ambient />
   <ItemMenu />
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
@@ -158,6 +165,9 @@
   }
   .size-compact main {
     padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 16px);
+  }
+  .has-mini main {
+    padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 92px);
   }
   .size-medium {
     --rail: calc(76px + var(--safe-left));

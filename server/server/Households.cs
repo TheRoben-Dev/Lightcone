@@ -16,6 +16,10 @@ public sealed class Household : IDisposable
     public required Streams Streams { get; init; }
     public required Cinema Cinema { get; init; }
     public required WebOptions Options { get; init; }
+    /// <summary>Trailers and extras this account has seen listed (never another account's).</summary>
+    public required Extras Extras { get; init; }
+    /// <summary>Screens found by Play on…, by the key the page got.</summary>
+    public ConcurrentDictionary<string, Lightcone.Host.Library.CastTarget> CastTargets { get; } = new();
     public Timer? Refresh { get; set; }
 
     public void Dispose()
@@ -92,12 +96,14 @@ public sealed class Households
             host.SaveSettings(host.Settings with { DemoLibrary = false });
             host.ApplyDemo(false);
         }
+        var extras = new Extras();
         var h = new Household
         {
             Account = account,
             Host = host,
             Map = new Mapper(host, _images),
-            Streams = new Streams(host, opts, _http),
+            Extras = extras,
+            Streams = new Streams(host, opts, _http) { Fallback = extras.Find },
             Cinema = new Cinema(host),
             Options = opts,
         };

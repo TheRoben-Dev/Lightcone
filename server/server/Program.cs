@@ -255,7 +255,8 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
     var item = Cur.Host.Library.Find(id);
     if (item == null)
     {
-        return Results.NotFound();
+        // A trailer or other extra: just the item, to play.
+        return Cur.H.Extras.Find(id) is { } extra ? Results.Ok(new { item = Cur.Map.Item(extra) }) : Results.NotFound();
     }
     ItemDetails? details = null;
     try
@@ -292,10 +293,11 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         nextEpisode = item.Kind is MediaKind.Episode && Cur.Host.Library.NextAfter(item) is { } ne ? Cur.Map.Item(ne) : null,
         next = item.Kind is MediaKind.Show or MediaKind.Collection or MediaKind.Album && Cur.Host.Library.NextToPlay(item) is { } n ? Cur.Map.Item(n) : null,
         people = details?.People.Take(30).Select(Cur.Map.Person),
-        extras = details?.Extras.Take(12).Select(e => Cur.Map.Extra(e, url => images.Link(url) ?? "")),
+        extras = details?.Extras.Take(12).Select(e => Cur.Map.Extra(e, _ => Cur.H.Extras.Register(item, e).Id)),
         similar = Cur.Map.Items(similar),
         series = item.Kind is MediaKind.Movie ? Cur.Map.Items(Cur.Host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? Cur.Host.Library.MarkersOf(item) : null,
+        canCast = Cur.Host.Library.CanCast(item),
         trivia = await TriviaFor(item, ct),
     });
 });
@@ -336,6 +338,13 @@ app.MapPost("/api/watchlist", (IdFlagBody b) =>
 
 app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 {
+    if (Cur.H.Extras.Find(b.Id) is { } extra)
+    {
+        // Trailers keep no progress; in the pre-show they put the lights halfway down.
+        Cur.Streams.Report(Dev(ctx).Id, extra.Id, b.Position, b.State);
+        Cur.Cinema.Report(Dev(ctx).Id, extra, b.Position, b.Duration, b.State ?? "playing", trailer: b.PreShow == true);
+        return Results.Ok(new { hint = (string?)null, ticket = (object?)null, review = false, lights = Cur.Cinema.Lights });
+    }
     if (Cur.Host.Library.Find(b.Id) is not { } item)
     {
         return Results.NotFound();
@@ -348,6 +357,71 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
 });
 
 // ---------------- cinema ----------------
+
+// Casting (desktop CastPage): hand a film to a Plex app or Jellyfin session on the same server.
+app.MapGet("/api/cast/targets", async (string id, CancellationToken ct) =>
+{
+    if (Cur.Host.Library.Find(id) is not { } item || !Cur.Host.Library.CanCast(item))
+    {
+        return Results.Ok(Array.Empty<object>());
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(8));
+    var found = await Cur.Host.Library.CastTargetsAsync(item, cts.Token);
+    return Results.Ok(found.Select(t =>
+    {
+        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(t.SourceId + "\n" + t.Id)))[..16];
+        Cur.H.CastTargets[key] = t;
+        return new { key, name = t.Name, product = t.Product };
+    }));
+});
+app.MapPost("/api/cast", async (CastBody b, CancellationToken ct) =>
+{
+    if (Cur.Host.Library.Find(b.Id) is not { } item || !Cur.H.CastTargets.TryGetValue(b.Target, out var target))
+    {
+        return Results.NotFound();
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(15));
+    var err = await Cur.Host.Library.CastAsync(target, item, Math.Max(0, b.Position), cts.Token);
+    return err == null ? Results.Ok(new { name = target.Name }) : Results.Json(new { error = $"{target.Name} didn't take it: {err}" }, statusCode: 502);
+});
+app.MapPost("/api/cast/control", async (CastControlBody b, CancellationToken ct) =>
+{
+    if (!Cur.H.CastTargets.TryGetValue(b.Target, out var target) || !Enum.TryParse<CastCommand>(b.Command, true, out var cmd))
+    {
+        return Results.NotFound();
+    }
+    return await Cur.Host.Library.CastControlAsync(target, cmd, ct) ? Results.Ok() : Results.Json(new { error = $"{target.Name} didn't answer." }, statusCode: 502);
+});
+
+// The pre-show (desktop PreShow): trailers of unwatched films from the library, same genre first.
+app.MapGet("/api/preshow", async (string id, CancellationToken ct) =>
+{
+    var want = Math.Clamp(Cur.Host.Settings.PreShowTrailers, 0, 3);
+    if (want == 0 || Cur.Host.Library.Find(id) is not { Kind: MediaKind.Movie } feature)
+    {
+        return Results.Ok(Array.Empty<object>());
+    }
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(5));
+    var extras = Cur.H.Extras;
+    var tasks = CinemaLogic.PreShowCandidates(Cur.Host.Library, feature, Random.Shared).Select(async c =>
+    {
+        try
+        {
+            var d = await Cur.Host.Library.DetailsAsync(c, cts.Token);
+            return d?.Extras.FirstOrDefault(e => e.IsTrailer) is { } t ? extras.Register(c, t) : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            return null;
+        }
+    });
+    var found = (await Task.WhenAll(tasks)).OfType<MediaItem>().Take(want).Select(Cur.Map.Item).ToList();
+    AppLog.Info($"web pre-show for {feature.Id}: {found.Count} trailers");
+    return Results.Ok(found);
+});
 
 app.MapGet("/api/tickets", () =>
 {
@@ -696,6 +770,64 @@ app.MapDelete("/api/play/{sid}", (string sid) =>
     return Results.Ok();
 });
 
+// Subtitle search: through the item's server (OpenSubtitles on Plex, Jellyfin's subtitle plugins).
+var subResults = new ConcurrentDictionary<string, (string ItemId, SubtitleResult Result)>();
+app.MapGet("/api/subsearch", async (string id, string? lang, CancellationToken ct) =>
+{
+    if (Cur.Host.Library.Find(id) is not { } item || Cur.Host.Library.Sources.FirstOrDefault(s => s.Id == item.SourceId) is not { } src || !src.CanSearchSubtitles(item))
+    {
+        return Results.Json(new { error = "This title's server can't search for subtitles." }, statusCode: 400);
+    }
+    var language = string.IsNullOrWhiteSpace(lang) ? Cur.Host.Settings.SubtitleLanguages.FirstOrDefault() ?? "en" : lang;
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        var found = await src.SearchSubtitlesAsync(item, language, cts.Token);
+        foreach (var r in found)
+        {
+            subResults[r.Id] = (item.Id, r);
+        }
+        return Results.Ok(found.Select(r => new { id = r.Id, title = r.Title, provider = r.Provider, language = r.Language, score = r.Score, hearingImpaired = r.HearingImpaired, downloads = r.Downloads }));
+    }
+    catch (SubtitleException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: 502);
+    }
+    catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+    {
+        return Results.Json(new { error = $"{src.Name} didn't answer the subtitle search." }, statusCode: 502);
+    }
+});
+
+app.MapPost("/api/subsearch/fetch", async (SubFetchBody b, CancellationToken ct) =>
+{
+    if (Cur.Streams.Get(b.Session) is not { } session || !subResults.TryGetValue(b.Result, out var hit) || Cur.Host.Library.Find(hit.ItemId) is not { } item ||
+        Cur.Host.Library.Sources.FirstOrDefault(s => s.Id == item.SourceId) is not { } src)
+    {
+        return Results.NotFound();
+    }
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        var path = await src.FetchSubtitleAsync(item, hit.Result, cts.Token);
+        if (path == null || await Cur.Streams.AddExternalAsync(session, path, hit.Result.Language, hit.Result.Title, cts.Token) is not { } track)
+        {
+            return Results.Json(new { error = "That subtitle couldn't be downloaded." }, statusCode: 502);
+        }
+        return Results.Ok(track);
+    }
+    catch (SubtitleException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: 502);
+    }
+    catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+    {
+        return Results.Json(new { error = $"{src.Name} couldn't send that subtitle." }, statusCode: 502);
+    }
+});
+
 app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, CancellationToken ct) =>
 {
     if (Cur.Streams.Get(sid) is not { } s || await Cur.Streams.SubtitleAsync(s, index, ct) is not { } f)
@@ -864,7 +996,10 @@ internal sealed class PinState
 internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
-internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State);
+internal sealed record CastBody(string Id, string Target, double Position);
+internal sealed record CastControlBody(string Target, string Command);
+internal sealed record SubFetchBody(string Session, string Result);
+internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);
 internal sealed record RateBody(string Id, int Stars);
 internal sealed record LightsProviderBody(string Provider);
 internal sealed record LightsPairBody(string Provider, string? Address, string? Name, string? DeviceId, string? Token);

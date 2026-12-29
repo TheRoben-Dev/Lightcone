@@ -54,10 +54,12 @@ export interface ItemPage {
   similar: Item[];
   series?: Item[] | null;
   markers?: Marker[] | null;
+  canCast?: boolean;
   trivia?: Record<string, unknown> | null;
 }
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
+export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
 export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
 
 export interface PlayResponse {
@@ -134,6 +136,7 @@ export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body
 export const del = <T>(path: string) => call<T>('DELETE', path);
 export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, body);
 
+
 export const api = {
   hello: () => get<Hello>('/api/hello'),
   pair: (code: string, name: string) => post<{ device: string; profiles: Account[] }>('/api/pair', { code, name }),
@@ -156,8 +159,14 @@ export const api = {
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
   setWatched: (id: string, on: boolean) => post<WatchedResult>('/api/watched', { id, on }),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
-  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
-    post<ProgressResult>('/api/progress', { id, position, duration, state }),
+  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
+    post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
+  subSearch: (id: string, lang: string) => get<SubResult[]>(`/api/subsearch?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`),
+  subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
+  castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
+  cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),
+  castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
+  preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
   usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
