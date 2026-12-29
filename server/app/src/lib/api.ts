@@ -56,6 +56,10 @@ export interface ItemPage {
   similar: Item[];
   series?: Item[] | null;
   markers?: Marker[] | null;
+  canCast?: boolean;
+  canDownload?: boolean;
+  /** "Previously": the episode before this one, when the show rested for a while. */
+  recap?: { episode: Item; last?: string | null } | null;
   trivia?: Record<string, unknown> | null;
   /** The library has it after all: go to this item instead. */
   redirect?: string;
@@ -93,6 +97,7 @@ export interface MediaRequest {
 }
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
+export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
 export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
 
 export interface PlayResponse {
@@ -106,7 +111,16 @@ export interface PlayResponse {
   subtitles: SubtitleTrack[];
   markers: Marker[];
   reason: string;
+  chapters: { start: number; title?: string | null }[];
+  choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null } | null;
+  audioDelay: number;
+  quality: string;
+  canConvert: boolean;
 }
+
+/** One seek preview: an image, and the part of it to show (all of it when width is 0). */
+export interface PreviewFrame { url: string; x: number; y: number; width: number; height: number; at: number }
+export interface MyCollection { id: string; name: string; count: number; has: boolean }
 
 export type Role = 'owner' | 'admin' | 'member' | 'kids';
 export interface Account {
@@ -169,6 +183,7 @@ export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body
 export const del = <T>(path: string) => call<T>('DELETE', path);
 export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, body);
 
+
 export const api = {
   hello: () => get<Hello>('/api/hello'),
   pair: (code: string, name: string) => post<{ device: string; profiles: Account[] }>('/api/pair', { code, name }),
@@ -203,13 +218,21 @@ export const api = {
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
   setWatched: (id: string, on: boolean) => post<WatchedResult>('/api/watched', { id, on }),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
-  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
-    post<ProgressResult>('/api/progress', { id, position, duration, state }),
+  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
+    post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
+  subSearch: (id: string, lang: string) => get<SubResult[]>(`/api/subsearch?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`),
+  subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
+  castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
+  cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),
+  castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
+  preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
   memories: () => get<Memories>('/api/memories'),
   saveMemory: (b: { id: string; number: number; stars?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
-  usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
+  /** `by`: when the film has to be over (ISO), "any" for no limit, null for the usual. */
+  usher: (by: string | null = null, another: '' | 'pick' | 'lineup' = '') =>
+    get<UsherPick | null>(`/api/usher?offset=${-new Date().getTimezoneOffset()}${by ? `&by=${encodeURIComponent(by)}` : ''}${another === 'pick' ? '&another=true' : another ? '&anotherLineup=true' : ''}`),
   lights: () => get<LightsState>('/api/lights'),
   lightsDiscover: (provider: string) => post<{ provider: string; address: string; name: string; id?: string | null }[]>('/api/lights/discover', { provider }),
   lightsPair: (b: { provider: string; address: string; name?: string; deviceId?: string | null; token?: string }) =>
@@ -219,7 +242,18 @@ export const api = {
   unlinkLights: (key: string) => del(`/api/lights?key=${encodeURIComponent(key)}`),
   testLights: (key: string) => post('/api/lights/test', { key }),
   surprise: (maxMinutes?: number) => post<Item>('/api/surprise', { movies: true, shows: true, maxMinutes }),
-  play: (id: string, start: number, caps: DeviceCaps, audio?: number | null) => post<PlayResponse>('/api/play', { id, start, caps, audio }),
+  play: (id: string, start: number, caps: DeviceCaps, opts: { audio?: number | null; quality?: string | null; audioDelay?: number | null } = {}) =>
+    post<PlayResponse>('/api/play', { id, start, caps, ...opts }),
+  next: (b: { after?: string | null; shuffle?: string | null; list?: string | null; played?: string[] }) => post<Item | null>('/api/next', b),
+  choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number }) => post<void>('/api/choice', b),
+  preview: (id: string, t: number) => get<PreviewFrame | null>(`/api/preview?id=${encodeURIComponent(id)}&t=${t.toFixed(1)}`),
+  titlesWith: (source: string, key: string, name: string) => get<Item[]>(`/api/titleswith?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`),
+  homeSections: () => get<{ id: string; name: string; hidden: boolean }[]>('/api/home/sections'),
+  myCollections: (item?: string) => get<MyCollection[]>(`/api/mycollections${item ? `?item=${encodeURIComponent(item)}` : ''}`),
+  createCollection: (name: string, item?: string) => post<{ id: string; name: string }>('/api/mycollections', { name, item }),
+  renameCollection: (id: string, name: string) => put<void>(`/api/mycollections/${id}`, { name }),
+  setInCollection: (id: string, item: string, on: boolean) => put<void>(`/api/mycollections/${id}`, { item, on }),
+  deleteCollection: (id: string) => del<void>(`/api/mycollections/${id}`),
   stop: (session: string) => del(`/api/play/${session}`),
   settings: () => get<{ app: AppSettings; web: WebSettings }>('/api/settings'),
   saveSettings: (app?: AppSettings, web?: WebSettings) => put<{ app: AppSettings; web: WebSettings }>('/api/settings', { app, web }),
@@ -240,7 +274,8 @@ export interface Memories {
 /** Marking a movie watched asks for its rating, like finishing it in the player. */
 export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean }
 export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
-export interface UsherPick { item: Item; endsAt: string; minutesFree: number; lateShow: boolean; endBy: string }
+export interface UsherPick { item: Item | null; endsAt: string | null; by: string | null; lateShow: boolean; evening: boolean; times: string[]; shortestEndsAt: string | null; lineup: UsherLineup | null }
+export interface UsherLineup { id: string; title: string; why: string; endsAt: string; films: { item: Item; startsAt: string; endsAt: string }[] }
 export interface LightTarget { id: string; name: string; kind: string }
 export interface LightsState {
   any: boolean;

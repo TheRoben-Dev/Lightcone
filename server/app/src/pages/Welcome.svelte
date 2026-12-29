@@ -123,8 +123,7 @@
       </label>
     {/if}
     <p class="fine dim">
-      On a Steam Deck, PC, Mac or TV box, the <b>Lightcone app</b> is the full experience. This page is the
-      browser version for phones, tablets and anything else.
+      This site is Lightcone for anything with touch, or a mouse and keyboard. The Lightcone app is for TV PCs and handhelds.
     </p>
   </div>
 </main>

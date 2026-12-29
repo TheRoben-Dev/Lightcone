@@ -76,7 +76,7 @@
   <div class="words">
     <span class="our label">OUR</span>
     <span class="big label">FEATURE PRESENTATION</span>
-    <span class="title">{title}</span>
+    <span class="title" translate="no">{title}</span>
   </div>
   <button class="skip" onclick={ondone} aria-label="Skip"></button>
 </div>

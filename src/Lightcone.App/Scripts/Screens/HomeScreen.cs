@@ -36,6 +36,17 @@ public partial class HomeScreen : Screen
         }
         var col = Column(Desktop ? 22 : 30);
         AddChild(Faded(Scroller(col)));
+        List<Control>? siteButtons = null;
+        if (Desktop && !Host.Settings.SiteTipDismissed)
+        {
+            var site = SiteGuide.HomeCard(App, () => Callable.From(() =>
+            {
+                Rebuild();
+                Callable.From(FocusDefault).CallDeferred();
+            }).CallDeferred());
+            col.AddChild(site.Panel);
+            siteButtons = site.Buttons;
+        }
         var lead = rows.FirstOrDefault(r => r.Id == "continue") ?? rows[0];
         var featured = lead.Items[0];
         var hero = BuildHero(featured, resume: lead.Id == "continue");
@@ -72,25 +83,41 @@ public partial class HomeScreen : Screen
             col.AddChild(r);
         }
         _first = hero.Play;
-        Callable.From(() =>
+        void Link()
         {
             if (!IsInstanceValid(this))
             {
                 return;
             }
+            if (!IsInsideTree())
+            {
+                // Rebuilt while the player covers Home (a library refresh): link once it's shown again.
+                Connect(Node.SignalName.TreeEntered, Callable.From(() => Callable.From(Link).CallDeferred()), (uint)ConnectFlags.OneShot);
+                return;
+            }
+            if (!IsInstanceValid(hero.Play) || !hero.Play.IsInsideTree() || mediaRows.Any(r => !IsInstanceValid(r) || !r.IsInsideTree()))
+            {
+                return;  // this build was already replaced by a newer one, which links its own rows
+            }
             var firstRow = mediaRows.FirstOrDefault()?.Tiles.FirstOrDefault();
+            if (siteButtons != null)
+            {
+                Focus.Row(siteButtons, below: heroButtons[0]);
+            }
+            var aboveHero = siteButtons?[0];
             if (usherButtons is { Count: > 0 })
             {
                 MediaRow.LinkRows(mediaRows, usherButtons[0]);
-                Focus.Row(heroButtons, below: usherButtons[0]);
+                Focus.Row(heroButtons, above: aboveHero, below: usherButtons[0]);
                 Focus.Row(usherButtons, above: heroButtons[0], below: firstRow);
             }
             else
             {
                 MediaRow.LinkRows(mediaRows, hero.Play);
-                Focus.Row(heroButtons, below: firstRow);
+                Focus.Row(heroButtons, above: aboveHero, below: firstRow);
             }
-        }).CallDeferred();
+        }
+        Callable.From(Link).CallDeferred();
     }
 
     private (Control Panel, Button Play, List<Control> Buttons) BuildHero(MediaItem item, bool resume)
@@ -176,28 +203,28 @@ public partial class HomeScreen : Screen
         return (panel, play, list);
     }
 
-    private static readonly List<string> UsherSkips = [];
-    private static Lightcone.Host.Cinema.UsherPick? _usher;
-    private static DateTime _usherAt;
+    private static readonly Lightcone.Host.Cinema.UsherDesk Usher = new();
+    private static Lightcone.Host.Cinema.UsherChoice _usherChoice = Lightcone.Host.Cinema.UsherChoice.Usual;
+    private static bool _usherAnother;
 
     /// <summary>
-    /// Usher's pick: one film tonight that ends before the time set here (and in Settings >
-    /// Cinema). "Another pick" rolls again; the pick holds for an hour so Home doesn't reshuffle.
+    /// Usher's pick: one film that ends before the time chosen here, or any length during the
+    /// day. "Another pick" rolls again; the pick holds for an hour so Home doesn't reshuffle.
     /// </summary>
     private (Control Panel, List<Control> Buttons)? BuildUsher()
     {
-        var s = Host.Settings;
-        var endBy = Lightcone.Host.Cinema.CinemaLogic.ParseEndBy(s.UsherEndBy);
-        if (_usher == null || DateTime.Now - _usherAt > TimeSpan.FromHours(1) || Host.Library.Find(_usher.Film.Id) == null || Host.Library.IsWatched(_usher.Film))
+        var now = DateTime.Now;
+        if (_usherChoice.By <= now)
         {
-            _usher = Lightcone.Host.Cinema.CinemaLogic.Usher(Host.Library, DateTime.Now, endBy, new Random(), UsherSkips);
-            _usherAt = DateTime.Now;
+            _usherChoice = Lightcone.Host.Cinema.UsherChoice.Usual;
         }
-        if (_usher is not { } pick)
+        var card = Usher.Card(Host.Library, Host.Settings, now, _usherChoice, _usherAnother, Random.Shared);
+        _usherAnother = false;
+        if (card == null)
         {
             return null;
         }
-        var film = pick.Film;
+        var film = card.Film;
         var panel = new PanelContainer();
         var box = UiTheme.Box(UiTheme.Panel with { A = 0.6f }, 1, 16, UiTheme.Accent with { A = 0.45f });
         box.ContentMarginLeft = box.ContentMarginRight = Desktop ? 16 : 22;
@@ -206,56 +233,74 @@ public partial class HomeScreen : Screen
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", Desktop ? 18 : 24);
         panel.AddChild(row);
-        row.AddChild(new PosterArt(film, Desktop ? new Vector2(80, 120) : new Vector2(100, 150), PosterTile.ProgressOf(Host.Library, film), 10, showTitle: false));
+        if (film != null)
+        {
+            row.AddChild(new PosterArt(film, Desktop ? new Vector2(80, 120) : new Vector2(100, 150), PosterTile.ProgressOf(Host.Library, film), 10, showTitle: false));
+        }
         var text = Column(Desktop ? 6 : 8);
         text.Alignment = BoxContainer.AlignmentMode.Center;
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(text);
-        text.AddChild(UiTheme.Label(pick.LateShow ? "USHER'S PICK  ·  THE LATE SHOW" : "USHER'S PICK  ·  WHAT'S ON TONIGHT", UiTheme.SmallSize, UiTheme.AccentText));
-        var title = UiTheme.Label(film.Title + (film.Year is { } y ? $" ({y})" : ""), Desktop ? UiTheme.FontSize + 4 : UiTheme.FontSize + 8, UiTheme.Text);
+        text.AddChild(UiTheme.Label(card.LateShow ? "USHER'S PICK  ·  THE LATE SHOW" : card.Evening ? "USHER'S PICK  ·  WHAT'S ON TONIGHT" : "USHER'S PICK  ·  MATINEE", UiTheme.SmallSize, UiTheme.AccentText));
+        var title = UiTheme.Label(film == null ? "Nothing short enough" : film.Title + (film.Year is { } y ? $" ({y})" : ""), Desktop ? UiTheme.FontSize + 4 : UiTheme.FontSize + 8, UiTheme.Text);
         title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         text.AddChild(title);
-        var when = pick.LateShow
-            ? $"Short enough for tonight: {film.DurationText}. Ends around {pick.EndsAt:HH:mm}."
-            : $"Starts now, ends around {pick.EndsAt:HH:mm}: before your {endBy:HH:mm}.";
-        text.AddChild(UiTheme.Label(when + (film.Genres.Count > 0 ? "  ·  " + string.Join(", ", film.Genres.Take(2)) : ""), UiTheme.SmallSize + 1, UiTheme.Dim));
+        var when = film == null ? $"No unwatched film ends by {card.By:HH:mm}. The shortest would end around {card.ShortestEndsAt:HH:mm}."
+            : card.EndsAt is not { } ends ? "No running time known for this one."
+            : card.LateShow ? $"Past your usual {card.By:HH:mm}, so a short one: ends around {ends:HH:mm}."
+            : card.By is { } by ? $"Play now and it ends around {ends:HH:mm}, before your {by:HH:mm}."
+            : $"Play now and it ends around {ends:HH:mm}.";
+        text.AddChild(UiTheme.Label(when + (film?.Genres.Count > 0 ? "  ·  " + string.Join(", ", film.Genres.Take(2)) : ""), UiTheme.SmallSize + 1, UiTheme.Dim));
         var buttons = new HBoxContainer();
         buttons.AddThemeConstantOverride("separation", 12);
         text.AddChild(buttons);
         var h = Desktop ? 40 : 48;
-        var play = new ActionButton("▶  Play", () => MediaActions.Play(film), $"{film.Title}: play") { CustomMinimumSize = new Vector2(0, h) };
-        var details = new ActionButton("Details", () => App.Push(new DetailPage(film)), $"{film.Title}: details") { CustomMinimumSize = new Vector2(0, h) };
-        var another = new ActionButton("Another pick", () =>
+        var list = new List<Control>();
+        if (film != null)
         {
-            UsherSkips.Add(film.Id);
-            _usher = null;
-            Rebuild();
-        }, "Another film that fits the evening") { CustomMinimumSize = new Vector2(0, h) };
-        var times = new List<(string, string)>();
-        for (var m = 20 * 60; m <= 26 * 60; m += 30)
-        {
-            var t = new TimeOnly(m / 60 % 24, m % 60);
-            times.Add((t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), "Ends by " + t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)));
+            list.Add(new ActionButton("▶  Play", () => MediaActions.Play(film), $"{film.Title}: play") { CustomMinimumSize = new Vector2(0, h) });
+            list.Add(new ActionButton("Details", () => App.Push(new DetailPage(film)), $"{film.Title}: details") { CustomMinimumSize = new Vector2(0, h) });
+            list.Add(new ActionButton("Another pick", () =>
+            {
+                _usherAnother = true;
+                Rebuild();
+            }, "Another film that fits") { CustomMinimumSize = new Vector2(0, h) });
         }
-        var current = endBy.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        if (times.All(t => t.Item1 != current))
+        const string any = "any";
+        static string Key(DateTime t) => t.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
+        var times = new List<(string, string)> { (any, "Any length") };
+        times.AddRange(card.Times.Select(t => (Key(t), $"Ends by {t:HH:mm}")));
+        var current = card is { By: { } end0, LateShow: false } ? Key(end0) : any;
+        if (card.LateShow)
         {
-            times.Add((current, "Ends by " + current));
+            times[0] = (any, "A short one");
         }
-        var end = new Stepper("", times, current, "When the evening should be over: the pick has to end before it.") { Wrap = false, CustomMinimumSize = new Vector2(Desktop ? 240 : 280, 0) };
+        var end = new Stepper("", times, current, "When the film has to be over. Any length: no limit.") { Wrap = false, CustomMinimumSize = new Vector2(Desktop ? 240 : 280, 0) };
         end.Changed += v =>
         {
-            Host.SaveSettings(Host.Settings with { UsherEndBy = v });
-            _usher = null;
+            if (v == any)
+            {
+                _usherChoice = Lightcone.Host.Cinema.UsherChoice.AnyLength;
+            }
+            else
+            {
+                var t = DateTime.ParseExact(v, "s", System.Globalization.CultureInfo.InvariantCulture);
+                _usherChoice = new(t);
+                if (Lightcone.Host.Cinema.UsherDesk.IsEveningHabit(DateTime.Now, t))
+                {
+                    Host.SaveSettings(Host.Settings with { UsherEndBy = t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) });
+                }
+            }
             Callable.From(Rebuild).CallDeferred();
         };
-        foreach (var b in new Control[] { play, details, another })
+        foreach (var b in list)
         {
             b.SetMeta(PosterTile.NoHelp, true);
             buttons.AddChild(b);
         }
         buttons.AddChild(end);
-        return (panel, [play, details, another, end]);
+        list.Add(end);
+        return (panel, list);
     }
 
     private void BuildEmpty()

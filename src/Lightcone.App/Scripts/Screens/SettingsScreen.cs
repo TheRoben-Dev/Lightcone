@@ -397,6 +397,42 @@ public partial class SettingsScreen : TwoPaneScreen
             Callable.From(RefreshPane).CallDeferred();
         };
         Add(layout);
+        var sizes = new List<(string, string)> { ("0", "Automatic") };
+        sizes.AddRange(Lightcone.App.Desktop.DesktopWindow.Sizes.Where(p => p != 100).Select(p => (p.ToString(CultureInfo.InvariantCulture), p + "%")));
+        var uiSize = new Stepper("Interface size", sizes, Host.Settings.UiScale.ToString(CultureInfo.InvariantCulture) is var cur && sizes.Any(x => x.Item1 == cur) ? cur : "0",
+            "Desktop layout: how big menus and text are. Automatic follows your display scaling (KDE, GNOME, Windows, macOS). Ctrl + / Ctrl − / Ctrl 0 also change it.")
+        {
+            Expands = true,
+            Wrap = false,
+            DetailFor = v => v == "0" ? Lightcone.App.Desktop.DesktopWindow.DescribeAuto() : $"{v}% of your display's scaling.",
+        };
+        uiSize.Changed += v =>
+        {
+            Host.SaveSettings(Host.Settings with { UiScale = int.Parse(v, CultureInfo.InvariantCulture) });
+            if (UiLayout.Desktop)
+            {
+                Lightcone.App.Desktop.DesktopWindow.ApplyScale(GetWindow());
+            }
+        };
+        Add(uiSize);
+        var posters = new Stepper("Poster size", Enumerable.Range(7, 11).Select(i => ((i * 10).ToString(CultureInfo.InvariantCulture), $"{i * 10}%")),
+            Math.Clamp(Host.Settings.PosterSize / 10 * 10, 70, 170).ToString(CultureInfo.InvariantCulture),
+            "Desktop layout: how big posters are in grids and rows. Ctrl + mouse wheel over a page also changes it.")
+        {
+            Expands = true,
+            Wrap = false,
+        };
+        posters.Changed += v =>
+        {
+            var p = int.Parse(v, CultureInfo.InvariantCulture);
+            Host.SaveSettings(Host.Settings with { PosterSize = p });
+            PosterTile.DesktopSize = p / 100f;
+        };
+        Add(posters);
+        Add(Toggle.Create("Hide the cursor over full screen video", Host.Settings.HideCursorFullscreen,
+            on => Host.SaveSettings(Host.Settings with { HideCursorFullscreen = on }),
+            "Desktop layout: hides the mouse cursor once the player's controls fade, only while a video plays full screen. Moving the mouse brings it back.", null,
+            "The cursor always stays visible in the Desktop layout."));
         var lang = new Stepper("Interface language", Loc.Choices, Host.Settings.Language,
             "Menus, the player and Settings. Rarer texts may still be in English.") { Expands = true };
         lang.Changed += v =>
@@ -420,6 +456,9 @@ public partial class SettingsScreen : TwoPaneScreen
             Pad.GlyphStyle = v;
         };
         Add(glyphs);
+        col.AddChild(Section("The Lightcone site"));
+        col.AddChild(UiTheme.Label(SiteGuide.Advice, UiTheme.SmallSize + 1, UiTheme.Dim, wrap: true));
+        Add(SiteGuide.OpenButton(Host));
         col.AddChild(Section("Display"));
         col.AddChild(UiTheme.Label("Drawing at " + DisplayCheck.Describe() + ".", UiTheme.SmallSize + 1, UiTheme.Dim, wrap: true));
         if (DisplayCheck.SteamResolutionTip() is { } tip)
@@ -429,7 +468,8 @@ public partial class SettingsScreen : TwoPaneScreen
         col.AddChild(Section("Keyboard and mouse"));
         foreach (var line in new[]
         {
-            "Enter or double-click: open / play.  Esc or Backspace: back.  Tab: next section.",
+            "Enter or double-click: open / play.  Esc, Backspace, Alt+← or the mouse's back button: back.  Tab: next section.",
+            "F11 or Alt+Enter: full screen.  Ctrl + / Ctrl − / Ctrl 0: interface size.  ?: all shortcuts.",
             "Ctrl+1 to Ctrl+6: Home, Movies, Shows, Music, Sources, Settings.",
             "/ or Ctrl+F: search.  M: options for the selected item.",
             "In the player: Space pause, J / L or ← / → seek, A audio, S subtitles, F full screen, Esc leave.",
@@ -577,7 +617,7 @@ public partial class SettingsScreen : TwoPaneScreen
             Host.SaveSettings(Host.Settings with { AnimatedBackground = on });
             App.RefreshBackground();
         }, "A slow animation behind the menus that matches the theme. It stops while something plays full screen.",
-            "Each theme has its own: drifting lights, a pulsing grid, phosphor rain, pixel clouds, a scrolling floor, an LCD shimmer or spinning shapes.",
+            "Each theme has its own: drifting lights, a pulsing grid, phosphor rain, pixel clouds, a scrolling floor, an LCD shimmer, spinning shapes or a drifting red ray across a dot-matrix sky.",
             "A plain background. Uses a little less battery."));
         var crt = new Stepper("CRT effect", [("off", "Off"), ("1", "Subtle"), ("2", "Medium"), ("3", "Strong")],
             Host.Settings.Crt ? Host.Settings.CrtLevel.ToString() : "off",
@@ -610,6 +650,22 @@ public partial class SettingsScreen : TwoPaneScreen
     {
         var updater = Host.Updater;
         col.AddChild(UiTheme.Label($"Lightcone {updater.CurrentDisplay}", UiTheme.FontSize + 6, UiTheme.Text));
+        if (UiTheme.Dossier)
+        {
+            // The build on record: a Code 128 barcode of host, build and channel, with the text it encodes.
+            var host = (System.Environment.MachineName is { Length: > 0 } m ? m : "host").ToLowerInvariant();
+            var os = OS.GetName().ToLowerInvariant();
+            var record = $"{host}/{updater.CurrentDisplay}/{(updater.TestChannel ? "test" : "stable")}/{os}";
+            var code = new Control { CustomMinimumSize = new Vector2(0, 62), MouseFilter = MouseFilterEnum.Ignore };
+            code.Draw += () =>
+            {
+                var w = Mathf.Min(code.Size.X, 460);
+                var bw = Dossier.Barcode(code, new Rect2(0, 6, w, 36), record, Dossier.Paper2);
+                code.DrawString(DossierFonts.Numbers, new Vector2(0, 58), record, HorizontalAlignment.Left, Mathf.Max(bw, w), 10, Dossier.Paper3);
+            };
+            code.Resized += code.QueueRedraw;
+            col.AddChild(code);
+        }
         Add(new ActionButton("Changelog", App.ShowChangelog, "What changed in each version of Lightcone."));
         if (updater.CanSelfUpdate)
         {

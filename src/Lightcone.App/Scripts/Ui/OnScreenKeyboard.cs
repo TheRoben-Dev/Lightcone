@@ -35,7 +35,7 @@ public partial class OnScreenKeyboard : VBoxContainer
             foreach (var ch in line)
             {
                 var c = ch.ToString();
-                var b = Key(c, () => Type(_shift ? c.ToUpperInvariant() : c), keyHeight);
+                var b = Key(c, () => Type(_shift ? Shifted(c) : c), keyHeight);
                 b.SetMeta("ch", c);
                 _letters.Add(b);
                 row.Add(b);
@@ -149,6 +149,9 @@ public partial class OnScreenKeyboard : VBoxContainer
         Typed?.Invoke(clip);
     }
 
+    /// <summary>A key with Shift held: capitals, and "\" on the "/" key (Windows paths and shares).</summary>
+    private static string Shifted(string c) => c == "/" ? "\\" : c.ToUpperInvariant();
+
     private void ToggleShift()
     {
         _shift = !_shift;
@@ -160,7 +163,7 @@ public partial class OnScreenKeyboard : VBoxContainer
         foreach (var b in _letters)
         {
             var ch = (string)b.GetMeta("ch");
-            b.Text = _shift ? ch.ToUpperInvariant() : ch;
+            b.Text = _shift ? Shifted(ch) : ch;
         }
     }
 

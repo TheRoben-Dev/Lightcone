@@ -23,7 +23,11 @@ export interface Theme {
   chamfer?: boolean;
   hairline?: number;
   bevel?: number;
-  font?: 'mono' | 'pixel' | 'chakra';
+  font?: 'mono' | 'pixel' | 'chakra' | 'dossier';
+  /** Text on the accent colour (buttons), when neither white nor the background reads well. */
+  onAccent?: string;
+  /** The one loud colour, for themes whose accent is a neutral. */
+  signal?: string;
   upper?: boolean;
   decor?: Decor;
   glow: number;
@@ -44,6 +48,9 @@ export const themes: Theme[] = [
     bg: '#07080B', panel: '#0D0F14', panelHi: '#141821', line: '#1F2633', accent: '#FF2A6D', text: '#E6EDF3', dim: '#8B98A9',
     good: '#2BFF88', warn: '#FF9F1C', bad: '#FF003C', info: '#00E5FF', shell: '#151a22', chamfer: true, hairline: 1, font: 'mono', upper: true,
     decor: 'dots', glow: 0.06, wordmark: 'LIGHT·CONE' },
+  { ...base, id: 'dossier', label: 'Dossier', blurb: 'Light, on record: ink-black neutrals, hairline frames with crosshairs, serif headlines, mono data and a dot-matrix photon field. Red only where it matters.',
+    bg: '#050506', panel: '#0b0b0d', panelHi: '#131316', line: '#3a3a40', accent: '#eceae5', onAccent: '#050506', signal: '#e3263c', text: '#eceae5', dim: '#9a9893',
+    good: '#eceae5', warn: '#e3263c', bad: '#e3263c', info: '#9a9893', shell: '#2a2a2f', radius: 0, hairline: 1, font: 'dossier', glow: 0, wordmark: 'Lightcone' },
   { ...base, id: 'terminal', label: 'Retro terminal', blurb: 'Phosphor green on black with CRT scanlines.',
     bg: '#050806', panel: '#0b120d', panelHi: '#122019', line: '#1d3a28', accent: '#3dff8f', text: '#c9ffdc', dim: '#5f9a76',
     good: '#3dff8f', warn: '#ffd166', bad: '#ff5f6d', shell: '#0e1912', radius: 3, font: 'mono', upper: true, decor: 'scanlines', glow: 0.07,
@@ -85,7 +92,7 @@ const pocketPalettes: { id: string; label: string; shades: string[] }[] = [
 ];
 
 export function swatchesFor(t: Theme) {
-  return t.id === 'pocket' ? pocketPalettes.map((p) => ({ id: p.id, label: p.label, color: '#' + p.shades[4] })) : accentSwatches;
+  return t.id === 'dossier' ? [] : t.id === 'pocket' ? pocketPalettes.map((p) => ({ id: p.id, label: p.label, color: '#' + p.shades[4] })) : accentSwatches;
 }
 
 /** Darkens a hex colour by a fraction (Godot's Color.Darkened). */
@@ -107,7 +114,8 @@ function toHex(r: number, g: number, b: number) {
 
 /** The theme with an accent swatch (or a Pocket palette) applied. */
 export function withSwatch(t: Theme, id?: string | null): Theme {
-  if (!id) return t;
+  // Dossier has one accent, paper: a colour there would undo the theme.
+  if (!id || t.id === 'dossier') return t;
   if (t.id === 'pocket') {
     const p = pocketPalettes.find((x) => x.id === id);
     if (!p) return t;
@@ -145,6 +153,8 @@ export function applyTheme(t: Theme) {
   set('--info', t.info);
   set('--shell', t.shell);
   set('--bright', t.light ? t.text : '#ffffff');
+  set('--on-accent', t.onAccent ?? (t.light ? t.bg : '#ffffff'));
+  set('--signal', t.signal ?? t.accent);
   set('--radius', `${t.radius}px`);
   set('--radius-lg', `${Math.min(t.radius * 1.6, 22)}px`);
   set('--hairline', `${t.hairline ?? 0}px`);
@@ -160,6 +170,8 @@ export function applyTheme(t: Theme) {
         ? '"Pixelify Sans", ui-monospace, monospace'
         : t.font === 'chakra'
           ? '"Chakra Petch", system-ui, sans-serif'
+          : t.font === 'dossier'
+            ? 'Inter, system-ui, sans-serif'
           : '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, system-ui, sans-serif',
   );
   r.dataset.theme = t.id;
@@ -174,7 +186,7 @@ export function tileColor(title: string, t: Theme): string {
   let h = 0;
   for (let i = 0; i < title.length; i++) h = (h * 31 + title.charCodeAt(i)) >>> 0;
   const spans: Record<string, [number, number, number, number]> = {
-    lightcone: [0.42, 0.26, 340, 60], nightgrid: [0.35, 0.14, 0, 360], terminal: [0.55, 0.18, 130, 40], brick: [0.55, 0.42, 0, 360],
+    lightcone: [0.42, 0.26, 340, 60], nightgrid: [0.35, 0.14, 0, 360], dossier: [0.04, 0.09, 20, 30], terminal: [0.55, 0.18, 130, 40], brick: [0.55, 0.42, 0, 360],
     sixteen: [0.5, 0.48, 0, 360], pocket: [0.45, 0.42, 70, 25], cdera: [0.5, 0.36, 0, 360], polygon: [0.55, 0.42, 0, 360],
   };
   const [s, v, from, span] = spans[t.id] ?? [0.45, 0.3, 0, 360];

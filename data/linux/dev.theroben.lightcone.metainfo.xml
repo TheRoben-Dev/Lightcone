@@ -13,8 +13,11 @@
     <p>
       Lightcone plays your movies, TV shows and music from Plex, Jellyfin, a Lightcone Server or
       folders on your computer. It is built for the couch first: everything works with a game
-      controller, on a Steam Deck in Game Mode or on a TV, and the same features are there with a
-      mouse and keyboard on the desktop.
+      controller, on a Steam Deck in Game Mode or on a TV.
+    </p>
+    <p>
+      The app is in maintenance mode and recommended for TV PCs and handhelds. For touch, or a mouse
+      and keyboard, use the Lightcone site that comes with Lightcone Server.
     </p>
     <ul>
       <li>Continue watching, up next, seasons and episodes, intro skipping and chapters</li>
@@ -78,6 +81,16 @@
     <mediatype>audio/mpeg</mediatype>
   </provides>
   <releases>
+    <release version="0.12.2" date="2026-11-30">
+      <description>
+        <p>Part of the Linux desktop:</p>
+        <ul>
+          <li>Media keys, the Plasma media controls, the lock screen and KDE Connect control Lightcone (MPRIS), also in Game Mode</li>
+          <li>Search the library from the command line (lightcone search --json) and play a result (lightcone play)</li>
+          <li>Folders on this device in the library, set up by the system on first run</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.12.1" date="2026-11-29">
       <description>
         <p>Works as a system package (files in /opt/lightcone, launcher at /usr/bin/lightcone):</p>

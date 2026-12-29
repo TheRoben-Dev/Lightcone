@@ -10,7 +10,28 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/Caveat.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/Caveat-ext.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face { font-family: 'Inter'; src: url('/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'JetBrains Mono'; src: url('/fonts/JetBrainsMono.ttf') format('truetype'); font-weight: 100 800; font-display: swap; }
+@font-face { font-family: 'Instrument Serif'; src: url('/fonts/InstrumentSerif-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'Instrument Serif'; src: url('/fonts/InstrumentSerif-Italic.ttf') format('truetype'); font-style: italic; font-display: swap; }
+
 :root {
+  --hand: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
+  --on-accent: #fff;
+  --signal: #e0313f;
   --bg: #070608;
   --panel: #141013;
   --panel-hi: #1f181d;
@@ -139,12 +160,9 @@ html[data-chamfer='1'] .chamfer {
 }
 .btn.primary {
   background: var(--accent);
-  color: var(--bright);
+  color: var(--on-accent);
   border-color: transparent;
   box-shadow: 0 var(--bevel) 0 0 rgba(0, 0, 0, 0.55), 0 8px 24px -8px rgba(var(--accent-rgb), calc(var(--glow) * 4));
-}
-html[data-light='1'] .btn.primary {
-  color: var(--bg);
 }
 .btn.ghost {
   background: transparent;
@@ -176,6 +194,20 @@ html[data-chamfer='1'] .btn {
   border-color: var(--accent);
 }
 
+/* Handwriting (Memories). Themes with a typeface of their own write in that instead. */
+.hand {
+  font-family: var(--hand);
+}
+html[data-theme='nightgrid'],
+html[data-theme='terminal'],
+html[data-theme='brick'],
+html[data-theme='pocket'],
+html[data-theme='polygon'] {
+  --hand: var(--font);
+}
+html[data-theme='dossier'] {
+  --hand: 'Instrument Serif', serif;
+}
 .dim {
   color: var(--dim);
 }
@@ -279,7 +311,7 @@ html.reduce-motion *::after {
 .sp .meter i { display: block; height: 100%; background: var(--accent); }
 .sp .seg { display: flex; background: var(--panel-hi); border-radius: var(--radius); padding: 3px; width: 100%; }
 .sp .seg button { flex: 1; min-height: 36px; border-radius: calc(var(--radius) - 2px); font-weight: 600; font-size: 14px; transition: background-color 0.2s; }
-.sp .seg button.on { background: var(--accent); color: var(--bright); }
+.sp .seg button.on { background: var(--accent); color: var(--on-accent); }
 @media (max-width: 520px) { .sp .row2 { grid-template-columns: 1fr; } }
 
 /* ---------------- TV mode (remote focus) ---------------- */
@@ -349,3 +381,89 @@ html.tv canvas.bg {
   width: 100%;
   height: 100%;
 }
+
+/* CRT screen (Appearance): scanlines, a slow beam and the shade of curved glass over the menus. */
+.crt {
+  --k: 0.16;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 120% at 50% 50%, transparent 58%, rgba(0, 0, 0, calc(var(--k) * 2.6)) 100%),
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, var(--k)) 0 1px, transparent 1px 3px);
+}
+.crt-1 { --k: 0.09; }
+.crt-3 { --k: 0.26; }
+.crt::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22vh;
+  background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.025), transparent);
+  animation: beam 7s linear infinite;
+}
+@keyframes beam { from { transform: translateY(-22vh); } to { transform: translateY(100vh); } }
+html.reduce-motion .crt::after { display: none; }
+
+/* ---------------- Dossier: light, on record ---------------- */
+html[data-theme='dossier'] {
+  --serif: 'Instrument Serif', Georgia, serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --accent-text: #eceae5;
+  --accent-text-rgb: 236, 234, 229;
+}
+html[data-theme='dossier'] :is(h1, h2, .brand .word) {
+  font-family: var(--serif);
+  font-weight: 400;
+  letter-spacing: -0.005em;
+}
+html[data-theme='dossier'] .brand .word { font-size: 25px; letter-spacing: 0; }
+html[data-theme='dossier'] h2 { font-size: 1.55em; }
+html[data-theme='dossier'] :is(h3, h4, .kicker, .sect, .badge, .sub, .meta, .genres, .time, .epmeta, .num, .tag) {
+  font-family: var(--mono);
+  font-weight: 420;
+}
+html[data-theme='dossier'] :is(h3, h4, .kicker, .sect) { font-size: 11.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
+html[data-theme='dossier'] :is(.meta, .genres, .sub, .epmeta) { font-size: 12px; }
+/* A film's own name in a heading is reading text, not data. */
+html[data-theme='dossier'] :is(h3, h4)[translate='no'] { font-family: inherit; font-size: 1.15em; letter-spacing: 0; text-transform: none; color: var(--text); }
+html[data-theme='dossier'] .sw:not(.on) .knob { background: var(--dim); }
+html[data-theme='dossier'] :is(.btn, .chip, .badge, .tab, .sw, .knob, .btn.round, .cbtn, .search, .input) { border-radius: 0 !important; }
+html[data-theme='dossier'] .btn { font-weight: 500; }
+html[data-theme='dossier'] .btn.primary { box-shadow: none; }
+html[data-theme='dossier'] .btn.round:not(.ghost) { border: 1px solid var(--line); }
+/* Hairline frames carry registration crosses on their corners. */
+html[data-theme='dossier'] :is(.panel, .hero):not(.sheet) {
+  --x: linear-gradient(var(--dim), var(--dim));
+  background-image: var(--x), var(--x), var(--x), var(--x), var(--x), var(--x), var(--x), var(--x);
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  background-size: 7px 1px, 1px 7px, 7px 1px, 1px 7px, 7px 1px, 1px 7px, 7px 1px, 1px 7px;
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+}
+html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-right-color: var(--line); }
+html[data-theme='dossier'] .side .item .glow { background: #2a2a2f; box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+html[data-theme='dossier'] .brand .word::after { content: '.'; color: var(--signal); }
+html[data-theme='dossier'] .chip.on { background: var(--accent); color: var(--bg); }
+/* The accent is the colour of paper here, so what's printed on a ticket uses the red. */
+html[data-theme='dossier'] :is(.stub, .scribble) { --accent: #d0273a; }
+html[data-theme='dossier'] .hand { font-weight: 400; }
+/* Shelves are numbered sections: "01  CONTINUE WATCHING ————". */
+html[data-theme='dossier'] main { counter-reset: shelf; }
+html[data-theme='dossier'] .shelf { counter-increment: shelf; }
+html[data-theme='dossier'] .shelf header { align-items: center; gap: 14px; justify-content: flex-start; }
+html[data-theme='dossier'] .shelf header::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+html[data-theme='dossier'] .shelf header .more { order: 2; font-size: 12px; }
+html[data-theme='dossier'] main .shelf header h2.label { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+html[data-theme='dossier'] main .shelf header h2.label::before { content: counter(shelf, decimal-leading-zero); margin-right: 14px; color: var(--text); }
+/* No artwork: diagonal hatch and a film reel in line. */
+html[data-theme='dossier'] .tile .gen {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100' fill='none' stroke='%239a9893' stroke-opacity='.55'><circle r='30'/><circle r='36' stroke-dasharray='1 5.28' stroke-width='5' stroke-opacity='.4'/><circle r='20' stroke-opacity='.4'/><circle cy='-15' r='4.5'/><circle cx='13' cy='7.5' r='4.5'/><circle cx='-13' cy='7.5' r='4.5'/><circle r='1' fill='%23eceae5'/></svg>") center / min(62%, 130px) no-repeat,
+    repeating-linear-gradient(-45deg, rgba(154, 152, 147, 0.09) 0 1px, transparent 1px 7px),
+    #0f0f12;
+}
+html[data-theme='dossier'] .tile .art { border-color: var(--line); }
+html[data-theme='dossier'] .tile .beam { display: none; }

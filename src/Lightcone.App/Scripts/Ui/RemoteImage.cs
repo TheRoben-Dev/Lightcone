@@ -32,7 +32,7 @@ public partial class RemoteImage : Control
         ClipContents = true;
     }
 
-    public static string CacheDir => Path.Combine(Main.Instance.Host!.Paths.ArtCacheDir, "remote");
+    public static string CacheDir => Lightcone.Host.Desktop.ArtCache.RemoteDir(Main.Instance.Host!.Paths.ArtCacheDir);
 
     public override void _Ready()
     {
@@ -204,9 +204,22 @@ public partial class RemoteImage : Control
         }
     }
 
+    /// <summary>Downloads <paramref name="url"/> into the disk cache (if it isn't there yet); true when the file is there.</summary>
+    public static async Task<bool> EnsureCachedAsync(string url, CancellationToken ct = default)
+    {
+        try
+        {
+            return await Fetch(url, ct) != null;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     private static async Task<byte[]?> Fetch(string url, CancellationToken ct)
     {
-        var file = Path.Combine(CacheDir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url))).ToLowerInvariant());
+        var file = Lightcone.Host.Desktop.ArtCache.FileFor(Main.Instance.Host!.Paths.ArtCacheDir, url);
         if (File.Exists(file))
         {
             return await File.ReadAllBytesAsync(file, ct);

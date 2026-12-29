@@ -23,9 +23,15 @@ public sealed record AudioTrack(int Index, string Codec, int Channels, string? L
 public sealed record SubtitleTrack(int Index, string Codec, string? Language, string? Title, bool Default, bool Forced, bool Image);
 
 /// <param name="Bitrate">Overall bit rate in bits per second (0 when ffprobe didn't say).</param>
-public sealed record ProbeInfo(string Container, double Duration, string VideoCodec, int Width, int Height, bool Hdr, bool DolbyVision, IReadOnlyList<AudioTrack> Audio, IReadOnlyList<SubtitleTrack> Subtitles, long Bitrate = 0);
+public sealed record ProbeInfo(string Container, double Duration, string VideoCodec, int Width, int Height, bool Hdr, bool DolbyVision, IReadOnlyList<AudioTrack> Audio, IReadOnlyList<SubtitleTrack> Subtitles, long Bitrate = 0)
+{
+    public IReadOnlyList<Chapter> Chapters { get; init; } = [];
+}
 
-public sealed record PlayRequest(string Id, double Start = 0, int? Audio = null, DeviceCaps? Caps = null, string? Quality = null);
+/// <summary>A chapter in the file (seconds); the title is null for the plain "Chapter 3" kind.</summary>
+public sealed record Chapter(double Start, string? Title);
+
+public sealed record PlayRequest(string Id, double Start = 0, int? Audio = null, DeviceCaps? Caps = null, string? Quality = null, double? AudioDelay = null);
 
 /// <summary>The answer to a play request: where the video element should point and how its clock maps to the film.</summary>
 public sealed record PlayResponse(
@@ -38,7 +44,20 @@ public sealed record PlayResponse(
     IReadOnlyList<AudioTrack> AudioTracks,
     IReadOnlyList<SubtitleTrack> Subtitles,
     IReadOnlyList<Marker> Markers,
-    string Reason);
+    string Reason)
+{
+    public IReadOnlyList<Chapter> Chapters { get; init; } = [];
+
+    /// <summary>Tracks, speed and delays remembered for this show or movie.</summary>
+    public TrackChoice? Choice { get; init; }
+
+    /// <summary>Audio delay in effect, in seconds (0 when the server can't shift this stream).</summary>
+    public double AudioDelay { get; init; }
+
+    /// <summary>The quality asked for, and whether other qualities can be picked.</summary>
+    public string Quality { get; init; } = "original";
+    public bool CanConvert { get; init; }
+}
 
 /// <summary>
 /// Gets a film to Safari with as little work as possible: direct play for MP4 it can decode, a
@@ -85,7 +104,7 @@ public sealed class Streams : IDisposable
         public string? RemoteBase { get; init; }
         public Process? Ffmpeg { get; set; }
         public DateTime LastUsed { get; set; } = DateTime.UtcNow;
-        public IReadOnlyList<SubtitleTrack> Subtitles { get; init; } = [];
+        public IReadOnlyList<SubtitleTrack> Subtitles { get; set; } = [];
         /// <summary>Content type for direct play (the original container).</summary>
         public string ContentType { get; init; } = "video/mp4";
 
@@ -149,7 +168,7 @@ public sealed class Streams : IDisposable
         }
         if (Lavfi(url) is not null)
         {
-            var demo = new ProbeInfo("lavfi", item.Duration ?? 60, "rawvideo", 1280, 720, false, false,
+            var demo = new ProbeInfo("lavfi", item.Duration ?? 60, item.IsMusic ? "" : "rawvideo", 1280, 720, false, false,
                 item.IsMusic ? [new AudioTrack(0, "pcm", 2, "en", null, true)] : [], []);
             return _probes[item.Id] = demo;
         }
@@ -159,7 +178,7 @@ public sealed class Streams : IDisposable
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        foreach (var a in new[] { "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-analyzeduration", "5000000", url })
+        foreach (var a in new[] { "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters", "-analyzeduration", "5000000", url })
         {
             psi.ArgumentList.Add(a);
         }
@@ -237,7 +256,26 @@ public sealed class Streams : IDisposable
                     break;
             }
         }
-        return new ProbeInfo(container, duration, vcodec, w, h, hdr, dv, audio, subs, bitrate);
+        return new ProbeInfo(container, duration, vcodec, w, h, hdr, dv, audio, subs, bitrate) { Chapters = ParseChapters(root) };
+    }
+
+    /// <summary>Chapters worth showing: more than one, with generic names ("Chapter 01", "00:10:00.000") left out.</summary>
+    internal static IReadOnlyList<Chapter> ParseChapters(JsonElement root)
+    {
+        var list = new List<Chapter>();
+        if (root.TryGetProperty("chapters", out var chapters) && chapters.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var c in chapters.EnumerateArray())
+            {
+                if (double.TryParse(Str(c, "start_time"), NumberStyles.Float, CultureInfo.InvariantCulture, out var at))
+                {
+                    var title = c.TryGetProperty("tags", out var tags) ? Str(tags, "title")?.Trim() : null;
+                    var generic = string.IsNullOrEmpty(title) || System.Text.RegularExpressions.Regex.IsMatch(title, @"^(chapter|kapitel)?\s*[\d:.]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    list.Add(new Chapter(at, generic ? null : title));
+                }
+            }
+        }
+        return list.Count > 1 ? list.OrderBy(c => c.Start).ToList() : [];
     }
 
     private static string? Str(JsonElement e, string name) =>
@@ -304,13 +342,34 @@ public sealed class Streams : IDisposable
         track != null && (track.StartsWith(want, StringComparison.OrdinalIgnoreCase) ||
                           (want == "en" && track == "eng") || (want == "sv" && track is "swe" or "sve"));
 
+    /// <summary>Items the library doesn't know (trailers and other extras).</summary>
+    public Func<string, MediaItem?>? Fallback { get; set; }
+
     public async Task<PlayResponse?> StartAsync(PlayRequest req, string device, CancellationToken ct)
     {
-        var item = _host.Library.Find(req.Id);
+        var item = _host.Library.Find(req.Id) ?? Fallback?.Invoke(req.Id);
         if (item?.PlayUrl is not { } url)
         {
             return null;
         }
+        var choice = item.Kind is MediaKind.Movie or MediaKind.Episode && !Extras.Is(item.Id) ? _host.Library.Lists.TrackChoice(LibraryApi.ChoiceKey(item)) : null;
+        var delay = Math.Clamp(req.AudioDelay ?? choice?.AudioDelay ?? 0, -10, 10);
+        var res = await StartAsync(req, item, url, choice, delay, device, ct);
+        return res == null ? null : res with
+        {
+            Chapters = ProbeOf(item.Id)?.Chapters ?? [],
+            Choice = choice,
+            AudioDelay = res.Mode is "remux" or "transcode" ? delay : 0,
+            Quality = QualityFor(req, item).Id,
+            CanConvert = _host.Library.CanConvert(item),
+        };
+    }
+
+    private Quality QualityFor(PlayRequest req, MediaItem item) =>
+        QualityPolicy.Find(req.Quality ?? (_host.Library.IsRemote(item) ? _host.Settings.QualityAway : _host.Settings.Quality));
+
+    private async Task<PlayResponse?> StartAsync(PlayRequest req, MediaItem item, string url, TrackChoice? choice, double delay, string device, CancellationToken ct)
+    {
         // One stream per device: a new play (or a seek past what's ready) replaces the old one.
         foreach (var old in _sessions.Values.Where(s => s.Device == device).ToList())
         {
@@ -318,7 +377,10 @@ public sealed class Streams : IDisposable
         }
         var caps = req.Caps ?? new DeviceCaps();
         var probe = await ProbeAsync(item, ct);
-        _ = _host.Library.PrepareAsync(item, CancellationToken.None);  // intro / credits markers
+        if (!Extras.Is(item.Id))
+        {
+            _ = _host.Library.PrepareAsync(item, CancellationToken.None);  // intro / credits markers
+        }
         var markers = _host.Library.MarkersOf(item);
         var id = Guid.NewGuid().ToString("N")[..16];
         var dir = Path.Combine(_opts.StreamsDir, id);
@@ -326,7 +388,7 @@ public sealed class Streams : IDisposable
         var duration = probe?.Duration is > 0 ? probe.Duration : item.Duration ?? 0;
         var start = Math.Clamp(req.Start, 0, Math.Max(0, duration - 5));
         var source = _host.Library.Sources.FirstOrDefault(s => s.Id == item.SourceId);
-        var quality = QualityPolicy.Find(req.Quality ?? (source?.Remote == true ? _host.Settings.QualityAway : _host.Settings.Quality));
+        var quality = QualityFor(req, item);
 
         // Music and probe failures: let the server convert, or play the file as is.
         if (probe == null)
@@ -338,7 +400,43 @@ public sealed class Streams : IDisposable
                     $"/stream/{id}/p?u={B64(conv)}", 0, duration, null, [], [], markers, "The file couldn't be read, so the media server converts it.");
         }
 
-        var audio = PickAudio(probe, req.Audio, _host.Settings.AudioLanguages);
+        var audio = PickAudio(probe, req.Audio, choice?.Audio is { } lang ? [lang, .. _host.Settings.AudioLanguages] : _host.Settings.AudioLanguages);
+        // Music: the file as it is when the browser plays it, else AAC in an audio-only HLS stream.
+        if (item.IsMusic)
+        {
+            var c = probe.Container;
+            var known = c.Contains("mp3", StringComparison.Ordinal) || c.Contains("mp4", StringComparison.Ordinal) || c.Contains("flac", StringComparison.Ordinal) || c == "aac";
+            var lavfiM = Lavfi(url);
+            if (lavfiM == null && audio != null && known && AudioOk(audio, caps))
+            {
+                return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "direct", Dir = dir, Input = url },
+                    $"/stream/{id}/direct", 0, duration, audio.Index, probe.Audio, [], [], $"Direct play: {audio.Codec.ToUpperInvariant()} as it is.");
+            }
+            var ms = new Session { Id = id, Device = device, ItemId = item.Id, Mode = "remux", Dir = dir, Input = url };
+            if (!StartFfmpeg(ms, MusicArgs(url, lavfiM, start, duration, audio, dir)))
+            {
+                return null;
+            }
+            _sessions[id] = ms;
+            if (!await WaitForPlaylistAsync(ms, ct))
+            {
+                Stop(id);
+                return null;
+            }
+            AppLog.Info($"web: music {item.Id} from {start:0}s for {device}");
+            return new PlayResponse(id, ms.Mode, $"/stream/{id}/index.m3u8", start, duration, audio?.Index, probe.Audio, [], [],
+                $"Converted to AAC by Lightcone{(audio != null ? $" ({audio.Codec.ToUpperInvariant()} isn't playable here)" : "")}.");
+        }
+
+        // Night mode, Clear voices and Media volume (desktop AudioFilters): applied while remuxing, so never direct play.
+        var st = _host.Settings;
+        var af = audio == null || item.Kind is not (MediaKind.Movie or MediaKind.Episode) || Extras.Is(item.Id)
+            ? ""
+            : FfmpegAf(Lightcone.Playback.AudioFilters.Build(st.NightMode, st.ClearVoices, audio.Channels, st.MediaGainDb));
+        if (audio != null && !Extras.Is(item.Id))
+        {
+            af = WithDelay(af, delay);
+        }
         var videoOk = probe.VideoCodec == "" || VideoOk(probe, caps);
         var lavfi = Lavfi(url);
 
@@ -349,7 +447,7 @@ public sealed class Streams : IDisposable
                 $"/stream/{id}/p?u={B64(q)}", 0, duration, audio?.Index, probe.Audio, [], markers, $"Converted by {source.Name} to {quality.Label}.");
         }
 
-        if (lavfi == null && videoOk && DirectOk(probe, audio, caps) is { } contentType)
+        if (lavfi == null && af == "" && videoOk && DirectOk(probe, audio, caps) is { } contentType)
         {
             var s = new Session { Id = id, Device = device, ItemId = item.Id, Mode = "direct", Dir = dir, Input = url, Subtitles = probe.Subtitles, ContentType = contentType };
             return Register(s, $"/stream/{id}/direct", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, "Direct play: the file as it is.");
@@ -364,10 +462,14 @@ public sealed class Streams : IDisposable
 
         // Remux (or, for codecs nothing else converts, an ffmpeg conversion) to HLS.
         var session = new Session { Id = id, Device = device, ItemId = item.Id, Mode = videoOk ? "remux" : "transcode", Dir = dir, Input = url, Subtitles = probe.Subtitles };
-        var args = FfmpegArgs(url, lavfi, start, probe, audio, caps, videoOk, dir);
+        var args = FfmpegArgs(url, lavfi, start, probe, audio, caps, videoOk, dir, af);
         var reason = videoOk
-            ? $"Repackaged for Safari, video untouched ({probe.VideoCodec.ToUpperInvariant()}{(probe.Hdr ? " HDR" : "")})" + (audio != null && !AudioOk(audio, caps) ? $", {audio.Codec.ToUpperInvariant()} audio converted." : ".")
+            ? $"Repackaged for this device, video untouched ({probe.VideoCodec.ToUpperInvariant()}{(probe.Hdr ? " HDR" : "")})" + (audio != null && !AudioOk(audio, caps) ? $", {audio.Codec.ToUpperInvariant()} audio converted." : ".")
             : $"Converted to H.264 by Lightcone ({probe.VideoCodec.ToUpperInvariant()} isn't playable here).";
+        if (af != "")
+        {
+            reason += " " + string.Join(" and ", new[] { st.NightMode ? "Night mode" : null, st.ClearVoices ? "Clear voices" : null, st.MediaGainDb != 0 ? "Media volume" : null, delay != 0 ? "Audio delay" : null }.OfType<string>()) + " on the sound.";
+        }
         session.Reason = reason;
         session.AudioIndex = audio?.Index;
         session.VideoDirect = videoOk && lavfi == null;
@@ -397,7 +499,7 @@ public sealed class Streams : IDisposable
         return new PlayResponse(s.Id, s.Mode, url, offset, duration, audio, tracks, subs, markers, reason);
     }
 
-    internal static List<string> FfmpegArgs(string url, string? lavfi, double start, ProbeInfo probe, AudioTrack? audio, DeviceCaps caps, bool videoOk, string dir)
+    internal static List<string> FfmpegArgs(string url, string? lavfi, double start, ProbeInfo probe, AudioTrack? audio, DeviceCaps caps, bool videoOk, string dir, string af = "")
     {
         var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-nostdin", "-y" };
         if (lavfi != null)
@@ -446,6 +548,10 @@ public sealed class Streams : IDisposable
         {
             a.Add("-an");
         }
+        else if (af != "")
+        {
+            a.AddRange(["-af", af, "-c:a", "aac", "-b:a", "192k", "-ac", "2"]);
+        }
         else if (audio != null && lavfi == null && AudioOk(audio, caps) && audio.Codec != "flac")
         {
             a.AddRange(["-c:a", "copy"]);
@@ -465,6 +571,46 @@ public sealed class Streams : IDisposable
             "-hls_segment_filename", Path.Combine(dir, "seg%05d.m4s"), Path.Combine(dir, "index.m3u8")]);
         return a;
     }
+
+    internal static List<string> MusicArgs(string url, string? lavfi, double start, double duration, AudioTrack? audio, string dir)
+    {
+        var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-nostdin", "-y" };
+        if (lavfi != null)
+        {
+            a.AddRange(["-f", "lavfi", "-i", lavfi, "-ss", Num(start), "-t", Num(Math.Max(1, duration - start))]);
+        }
+        else
+        {
+            if (start > 0)
+            {
+                a.AddRange(["-ss", Num(start)]);
+            }
+            a.AddRange(["-i", url, "-map", audio != null ? $"0:{audio.Index}" : "0:a:0"]);
+        }
+        a.AddRange(["-vn", "-sn", "-dn", "-c:a", "aac", "-b:a", "256k", "-ac", "2",
+            "-f", "hls", "-hls_time", "6", "-hls_list_size", "0", "-hls_playlist_type", "event",
+            "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
+            "-hls_flags", "independent_segments+temp_file", "-start_number", "0",
+            "-hls_segment_filename", Path.Combine(dir, "seg%05d.m4s"), Path.Combine(dir, "index.m3u8")]);
+        return a;
+    }
+
+    /// <summary>Adds an audio delay to an ffmpeg filter graph: positive plays the sound later, negative earlier.</summary>
+    internal static string WithDelay(string af, double seconds)
+    {
+        if (Math.Abs(seconds) < 0.005)
+        {
+            return af;
+        }
+        var d = seconds > 0
+            ? $"adelay={(int)Math.Round(seconds * 1000)}:all=1"
+            : $"atrim=start={Num(-seconds)},asetpts=PTS-{Num(-seconds)}/TB";
+        return af == "" ? d : $"{af},{d}";
+    }
+
+    /// <summary>mpv's "lavfi=[graph]" as a plain ffmpeg -af graph.</summary>
+    internal static string FfmpegAf(string mpv) =>
+        mpv.StartsWith("lavfi=[", StringComparison.Ordinal) && mpv.EndsWith(']') ? mpv[7..^1] : mpv;
 
     private static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
@@ -664,6 +810,30 @@ public sealed class Streams : IDisposable
     /// An embedded subtitle track as a file the app's renderer reads: ASS for text (SRT is converted,
     /// styled ASS kept), SUP for Blu-ray image subtitles. Extracted once per session.
     /// </summary>
+    /// <summary>A subtitle found online (a UTF-8 .srt / .ass / .vtt file): converted to .ass and added to the session as a track.</summary>
+    public async Task<SubtitleTrack?> AddExternalAsync(Session s, string path, string language, string title, CancellationToken ct)
+    {
+        var index = 1000 + s.Subtitles.Count(t => t.Index >= 1000);
+        var file = Path.Combine(s.Dir, $"sub{index}.ass");
+        var psi = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardError = true };
+        foreach (var x in new[] { "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-c:s", "ass", "-f", "ass", file + ".tmp" })
+        {
+            psi.ArgumentList.Add(x);
+        }
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync(ct);
+        await p.WaitForExitAsync(ct);
+        if (p.ExitCode != 0 || !File.Exists(file + ".tmp"))
+        {
+            AppLog.Warn($"web: downloaded subtitle for {s.ItemId} couldn't be read: {AppLog.Scrub(await err)}");
+            return null;
+        }
+        File.Move(file + ".tmp", file, overwrite: true);
+        var track = new SubtitleTrack(index, "ass", language, title, false, false, false);
+        s.Subtitles = [.. s.Subtitles, track];
+        return track;
+    }
+
     public async Task<(string Path, string Type)?> SubtitleAsync(Session s, int index, CancellationToken ct)
     {
         var track = s.Subtitles.FirstOrDefault(t => t.Index == index);

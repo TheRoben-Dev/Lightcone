@@ -66,9 +66,9 @@
   }
 </script>
 
-<Sheet open={true} wide {onclose} title={ticket.title}>
+<Sheet raw open={true} wide {onclose} title={ticket.title}>
   <div class="mem">
-    <TicketStub {ticket} />
+    <TicketStub {ticket} brief={app.size === 'compact'} />
     <div class="rate">
       <Stars value={ticket.stars} size={30} onrate={rate} />
       {#if !tv.on}
@@ -76,9 +76,9 @@
       {/if}
     </div>
     <div class="note">
-      <textarea class="input" rows="3" maxlength="1000" bind:value={note} oninput={typed} onblur={saveNote} aria-label="Your note"
+      <textarea class="hand" rows="4" maxlength="1000" bind:value={note} oninput={typed} onblur={saveNote} aria-label="Your note"
         placeholder="Who were you with? What stuck with you?"></textarea>
-      <span class="status dim" aria-live="polite">{status}</span>
+      <span class="status" aria-live="polite">{status}</span>
     </div>
     <div class="actions">
       {#if ticket.inLibrary}
@@ -98,8 +98,27 @@
   .day { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
   .date { min-height: 40px; padding: 0 10px; border-radius: var(--radius); background: var(--panel-hi); border: 1px solid var(--line); color: var(--text); font-size: 16px; }
   .note { position: relative; }
-  textarea { display: block; padding: 12px 14px 26px; line-height: 1.45; resize: vertical; min-height: 104px; }
-  .status { position: absolute; right: 12px; bottom: 7px; font-size: 12px; pointer-events: none; }
+  /* A page of ruled paper to write on. */
+  textarea {
+    --rule: 28px;
+    display: block;
+    width: 100%;
+    min-height: calc(var(--rule) * 4 + 16px);
+    padding: 6px 16px 10px;
+    border: 0;
+    border-radius: 3px;
+    outline: none;
+    resize: vertical;
+    font-size: 24px;
+    line-height: var(--rule);
+    color: #33261f;
+    background: linear-gradient(transparent calc(var(--rule) - 1px), rgba(90, 70, 50, 0.2) 0) 0 6px / 100% var(--rule) local, #efe3c8;
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.3);
+  }
+  textarea::placeholder { color: rgba(51, 38, 31, 0.6); }
+  textarea:focus { box-shadow: 0 0 0 2px var(--accent), 0 5px 14px rgba(0, 0, 0, 0.3); }
+  :global(html[data-light='1']) textarea { color: var(--text); background-color: rgb(var(--panel-hi-rgb)); }
+  .status { position: absolute; right: 12px; bottom: 7px; font-size: 12px; color: #6b5a4c; pointer-events: none; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .done { margin-left: auto; }
   @media (max-width: 480px) {

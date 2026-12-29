@@ -11,6 +11,9 @@ public enum MediaKind
 
     /// <summary>A group of movies or shows: a server collection, one made in Lightcone, or an automatic one.</summary>
     Collection,
+
+    /// <summary>A video from a local "videos" folder (game clips, recordings): plays straight away, never listed under Movies.</summary>
+    Clip,
 }
 
 /// <summary>

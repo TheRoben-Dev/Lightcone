@@ -22,13 +22,25 @@ public partial class FeatureCard : Control
         col.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         col.AddThemeConstantOverride("separation", 18);
         AddChild(col);
-        var small = UiTheme.Label("OUR", UiTheme.SmallSize + 2, UiTheme.AccentText);
+        var dossier = UiTheme.Dossier;
+        var small = UiTheme.Label(dossier ? "REEL 01  ·  NOW SHOWING" : "OUR", UiTheme.SmallSize + 2, dossier ? Dossier.Paper3 : UiTheme.AccentText);
         small.HorizontalAlignment = HorizontalAlignment.Center;
         col.AddChild(small);
-        var big = UiTheme.Label("FEATURE PRESENTATION", UiTheme.TitleSize + 14, Colors.White);
+        var big = UiTheme.Label(dossier ? "Feature presentation" : "FEATURE PRESENTATION", UiTheme.TitleSize + 14, Colors.White);
         big.HorizontalAlignment = HorizontalAlignment.Center;
         col.AddChild(big);
+        if (dossier)
+        {
+            // Room for the leader countdown under the words.
+            col.AddChild(new Control { CustomMinimumSize = new Vector2(0, 96), MouseFilter = MouseFilterEnum.Ignore });
+        }
         _title = UiTheme.Label("", UiTheme.FontSize + 2, new Color(1, 1, 1, 0.7f));
+        if (dossier)
+        {
+            _title.AddThemeFontOverride("font", DossierFonts.Italic);
+            _title.AddThemeFontSizeOverride("font_size", 26);
+            _title.AddThemeColorOverride("font_color", Dossier.Paper2);
+        }
         _title.HorizontalAlignment = HorizontalAlignment.Center;
         _title.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
         col.AddChild(_title);
@@ -51,6 +63,11 @@ public partial class FeatureCard : Control
     public override void _Draw()
     {
         DrawRect(new Rect2(Vector2.Zero, Size), Colors.Black);
+        if (UiTheme.Dossier)
+        {
+            DrawLeader();
+            return;
+        }
         // A frame of bulbs a third of the way in, chasing.
         var inset = new Vector2(Size.X * 0.16f, Size.Y * 0.26f);
         var r = new Rect2(inset, Size - inset * 2);
@@ -86,6 +103,41 @@ public partial class FeatureCard : Control
                 DrawCircle(p, 10, c with { A = 0.12f * fadeIn });
             }
         }
+    }
+}
+
+public partial class FeatureCard
+{
+    /// <summary>
+    /// Dossier: the bulbs give way to a hairline frame with crosshairs and a film-leader countdown
+    /// drawn as a line circle: degree ticks, the sweep filling each second, the count in mono and
+    /// one red mark at the top of the dial.
+    /// </summary>
+    private void DrawLeader()
+    {
+        var fadeIn = Mathf.Clamp((float)_t * 2, 0, 1);
+        var inset = new Vector2(Size.X * 0.16f, Size.Y * 0.2f);
+        var r = new Rect2(inset, Size - inset * 2);
+        Dossier.Frame(this, r, Dossier.Rule with { A = fadeIn }, Dossier.Paper2 with { A = fadeIn }, 14);
+        var left = Playback.PreShow.CardLeft > 0 ? Playback.PreShow.CardLeft : Math.Max(0, 4 - _t);
+        var count = Math.Max(1, (int)Math.Ceiling(left));
+        var sweep = Anim.Enabled ? 1 - (float)(left - Math.Floor(left)) : 1;
+        if (left <= 0)
+        {
+            sweep = 1;
+        }
+        var c = new Vector2(Size.X / 2, Size.Y / 2 + 34);
+        const float rad = 38;
+        Dossier.Gauge(this, c, rad, sweep % 1f == 0 ? 1 : sweep);
+        // The leader's crosshair through the dial.
+        DrawLine(c - new Vector2(rad + 22, 0), c + new Vector2(rad + 22, 0), Dossier.Rule, 1);
+        DrawLine(c - new Vector2(0, rad + 22), c + new Vector2(0, rad + 22), Dossier.Rule, 1);
+        DrawRect(new Rect2(Mathf.Round(c.X - 3), Mathf.Round(c.Y - rad - 3), 6, 6), Dossier.Signal with { A = fadeIn });
+        var f = DossierFonts.Numbers;
+        var txt = count.ToString("00");
+        var w = f.GetStringSize(txt, HorizontalAlignment.Left, -1, 22).X;
+        DrawRect(new Rect2(c.X - w / 2 - 6, c.Y - 15, w + 12, 28), Colors.Black);
+        DrawString(f, new Vector2(c.X - w / 2, c.Y + 8), txt, HorizontalAlignment.Left, -1, 22, Dossier.Paper with { A = fadeIn });
     }
 }
 
@@ -154,6 +206,11 @@ public partial class TicketStub : Control
 
     public override void _Draw()
     {
+        if (UiTheme.Dossier)
+        {
+            DrawDossier();
+            return;
+        }
         var off = (1 - _printed) * Size.Y;
         var rect = new Rect2(0, off, Size.X, Size.Y);
         var paper = PaperColor;
@@ -217,6 +274,100 @@ public partial class TicketStub : Control
         }
     }
 
+    /// <summary>
+    /// The Dossier ticket: paper (the theme's inverted active colour) with ink type. A mono caps
+    /// header and rule, the title in Instrument Serif, date, time, runtime and seat as labelled
+    /// mono fields, stars as square pips, and a Code 128 barcode of the admission number along
+    /// the bottom (scannable: it encodes the number printed under it). The stamp is the red mark.
+    /// </summary>
+    private void DrawDossier()
+    {
+        var off = (1 - _printed) * Size.Y;
+        var rect = new Rect2(0, off, Size.X, Size.Y);
+        var paper = PaperColor;
+        var ink = Dossier.Ink0;
+        var tear = Size.Y * 2 / 3f + 28;
+        var keep = Piece(rect, tear, 1, 10, left: false);
+        DrawColoredPolygon(keep, paper);
+        var stub = Piece(rect, tear, 1, 10, left: true);
+        DrawColoredPolygon(stub, paper);
+        _poster.Position = new Vector2(14, 14 + off);
+        // Perforation: a column of 1 px dashes.
+        for (var py = 14f; py < Size.Y - 12; py += 7)
+        {
+            DrawLine(new Vector2(Mathf.Round(tear) + 0.5f, off + py), new Vector2(Mathf.Round(tear) + 0.5f, off + py + 3), ink with { A = 0.45f }, 1);
+        }
+        var fs = _small ? 0.72f : 1f;
+        int S(int v) => Math.Max(9, (int)(v * fs));
+        var caps = DossierFonts.Caps;
+        var mono = DossierFonts.Numbers;
+        var serif = DossierFonts.Display;
+        var x = tear + 22;
+        var w = Size.X - x - 20;
+        var y0 = off + S(30);
+        DrawString(caps, new Vector2(x, y0), "LIGHTCONE CINEMA · ADMIT ONE", HorizontalAlignment.Left, w, S(12), ink with { A = 0.7f });
+        var no = $"N° {Ticket.Number:000000}";
+        var nw = mono.GetStringSize(no, HorizontalAlignment.Left, -1, S(12)).X;
+        DrawString(mono, new Vector2(x + w - nw, y0), no, HorizontalAlignment.Left, -1, S(12), ink with { A = 0.7f });
+        DrawLine(new Vector2(x, Mathf.Round(y0 + S(9)) + 0.5f), new Vector2(x + w, Mathf.Round(y0 + S(9)) + 0.5f), ink, 1);
+        var title = Ticket.Title;
+        var ts = S(40);
+        DrawMultilineString(serif, new Vector2(x, y0 + S(50)), title, HorizontalAlignment.Left, w, ts, 2, ink);
+        var lines = TitleLines(serif, title, w, ts);
+        var y = y0 + S(50) + (lines - 1) * S(38) + S(30);
+        var when = Ticket.When.ToLocalTime();
+        // Labelled fields: label in caps, value in mono beneath.
+        (string Label, string Value)[] fields =
+        [
+            ("DATE", $"{when:yyyy-MM-dd}"),
+            ("TIME", $"{when:HH:mm}"),
+            ("RUN", Ticket.Runtime is { } r and > 0 ? MediaItem.FormatDuration(r) : "—"),
+            ("SEAT", Ticket.Seat.ToUpperInvariant()),
+        ];
+        var fx = x;
+        foreach (var (label, value) in fields)
+        {
+            DrawString(caps, new Vector2(fx, y), label, HorizontalAlignment.Left, -1, S(10), ink with { A = 0.5f });
+            DrawString(mono, new Vector2(fx, y + S(20)), value, HorizontalAlignment.Left, -1, S(15), ink);
+            fx += Mathf.Max(mono.GetStringSize(value, HorizontalAlignment.Left, -1, S(15)).X, S(40)) + S(26);
+        }
+        // Stars as square pips, filled for the rating.
+        var py0 = y + S(42);
+        for (var i = 0; i < 5; i++)
+        {
+            var pip = new Rect2(x + i * S(18), py0, S(10), S(10));
+            if (i < Ticket.Stars)
+            {
+                DrawRect(pip, ink);
+            }
+            else
+            {
+                DrawRect(pip.Grow(-0.5f), ink with { A = 0.35f }, false, 1);
+            }
+        }
+        // The barcode, bottom right, encoding the admission number printed above it.
+        var code = $"LC{Ticket.Number:000000}";
+        var bh = S(30);
+        var bw = Dossier.Barcode(this, new Rect2(x + w * 0.42f, off + Size.Y - S(16) - bh, w * 0.58f, bh), code, ink, alignRight: true);
+        var cw = caps.GetStringSize(code, HorizontalAlignment.Left, -1, S(9)).X;
+        DrawString(caps, new Vector2(x + w - cw, off + Size.Y - S(5)), code, HorizontalAlignment.Left, -1, S(9), ink with { A = 0.55f });
+        _ = bw;
+        if (_stamp > 0)
+        {
+            // "ADMITTED" in signal red: a square frame, lands big and settles.
+            const string word = "ADMITTED";
+            var size = S(22);
+            var tw = caps.GetStringSize(word, HorizontalAlignment.Left, -1, size).X;
+            var scale = 1 + (1 - _stamp) * 0.8f;
+            var at = new Vector2(Size.X - S(70) - tw / 2, off + Size.Y * 0.5f);
+            DrawSetTransform(at, -0.12f, new Vector2(scale, scale));
+            var stampInk = Dossier.Signal with { A = 0.9f * _stamp };
+            DrawRect(new Rect2(-tw / 2 - 12, -size * 1.05f, tw + 24, size * 1.5f), stampInk, false, 2);
+            DrawString(caps, new Vector2(-tw / 2, 0), word, HorizontalAlignment.Left, -1, size, stampInk);
+            DrawSetTransform(Vector2.Zero);
+        }
+    }
+
     /// <summary>How far the "ADMITTED" stamp has landed (0 none, 1 settled).</summary>
     public void SetStamp(float v)
     {
@@ -228,7 +379,7 @@ public partial class TicketStub : Control
     public float TearU => (Size.Y * 2 / 3f + 28) / Size.X;
 
     /// <summary>The paper's colour in the current theme (the back of the ticket).</summary>
-    public static Color PaperColor => UiTheme.Spec.Light ? UiTheme.Panel.Lightened(0.15f) : new Color(0.96f, 0.92f, 0.84f);
+    public static Color PaperColor => UiTheme.Dossier ? Dossier.Paper : UiTheme.Spec.Light ? UiTheme.Panel.Lightened(0.15f) : new Color(0.96f, 0.92f, 0.84f);
 
     /// <summary>
     /// One half of the ticket, split at x = <paramref name="tearX"/>: rounded outer corners and a
@@ -290,6 +441,11 @@ public static class FestivalPoster
 {
     public static void Draw(CanvasItem ci, Vector2 size, MediaItem item, float radius)
     {
+        if (UiTheme.Dossier)
+        {
+            DrawDossier(ci, size, item);
+            return;
+        }
         var kind = MediaLibrary.FestivalKind(item.Id);
         var baseColor = UiTheme.TileColor(item.Title).Lerp(UiTheme.Accent, 0.35f).Darkened(0.55f);
         var box = new StyleBoxFlat { BgColor = baseColor };
@@ -351,6 +507,38 @@ public static class FestivalPoster
         var cs = Mathf.Clamp((int)(sh * 0.32f), 9, 16);
         var cw = font.GetStringSize(count.ToUpperInvariant(), HorizontalAlignment.Left, -1, cs).X;
         ci.DrawString(font, new Vector2((size.X - cw) / 2, sy + sh / 2 + cs * 0.36f), count.ToUpperInvariant(), HorizontalAlignment.Left, -1, cs, Colors.White);
+    }
+
+    /// <summary>
+    /// Dossier: a programme sheet. Ink with a hairline frame, a mono caps kind code and index, the
+    /// name in Instrument Serif, a line circle where the laurels were, and the film count over a
+    /// strip of square perforations.
+    /// </summary>
+    private static void DrawDossier(CanvasItem ci, Vector2 size, MediaItem item)
+    {
+        var kind = MediaLibrary.FestivalKind(item.Id);
+        var rect = new Rect2(Vector2.Zero, size);
+        ci.DrawRect(rect, Dossier.Ink2);
+        ci.DrawRect(rect.Grow(-0.5f), Dossier.Rule, false, 1);
+        var label = kind switch { "director" => "RETROSPECTIVE", "country" => "WORLD CINEMA", "decade" => "THROWBACK", _ => "FESTIVAL" };
+        var ls = Mathf.Clamp((int)(size.X * 0.055f), 8, 13);
+        ci.DrawString(DossierFonts.Caps, new Vector2(10, 10 + ls), label, HorizontalAlignment.Left, size.X - 20, ls, Dossier.Paper3);
+        var c = new Vector2(size.X / 2, size.Y * 0.4f);
+        Dossier.Gauge(ci, c, size.X * 0.26f, 0);
+        var ts = Mathf.Clamp((int)(size.X * 0.15f), 13, 46);
+        var w = size.X * 0.8f;
+        var th = DossierFonts.Display.GetMultilineStringSize(item.Title, HorizontalAlignment.Center, w, ts, 3).Y;
+        ci.DrawRect(new Rect2(size.X * 0.1f, c.Y - th / 2 - 2, w, th + 4), Dossier.Ink2);
+        ci.DrawMultilineString(DossierFonts.Display, new Vector2(size.X * 0.1f, c.Y - th / 2 + ts * 0.82f), item.Title, HorizontalAlignment.Center, w, ts, 3, Dossier.Paper);
+        var sy = size.Y * 0.8f;
+        var hole = Mathf.Max(3, Mathf.Round(size.X * 0.03f));
+        for (var x = hole; x + hole < size.X; x += hole * 2.5f)
+        {
+            ci.DrawRect(new Rect2(Mathf.Round(x) + 0.5f, Mathf.Round(sy) + 0.5f, hole, hole), Dossier.Rule, false, 1);
+        }
+        var count = (item.Subtitle ?? "").ToUpperInvariant();
+        var cs = Mathf.Clamp((int)(size.X * 0.05f), 8, 13);
+        ci.DrawString(DossierFonts.Caps, new Vector2(10, sy + hole + cs + 8), count, HorizontalAlignment.Left, size.X - 20, cs, Dossier.Paper2);
     }
 
     private static Vector2[] Leaf(float s) =>

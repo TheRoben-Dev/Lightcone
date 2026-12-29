@@ -2,8 +2,9 @@
   // A bottom sheet on phones, a centred card on wider screens. Drag down (or tap outside) to close.
   import type { Snippet } from 'svelte';
   import { app } from '../lib/store.svelte';
+  import { tv } from '../lib/tv';
 
-  let { open, onclose, title, wide = false, children }: { open: boolean; onclose: () => void; title?: string; wide?: boolean; children: Snippet } = $props();
+  let { open, onclose, title, raw = false, wide = false, children }: { open: boolean; onclose: () => void; title?: string; /** The title is a film's or a person's own name: never translated. */ raw?: boolean; wide?: boolean; children: Snippet } = $props();
   let dy = $state(0);
   // Rendered at the end of <body>: a parent with a transform (the pages' rise-in animation) would
   // otherwise turn position: fixed into "fixed to that parent".
@@ -27,7 +28,11 @@
     if (dy > 90) onclose();
     dy = 0;
   }
+  // Pages are stacking contexts (view transitions): render at the body so the sheet is above the tab bar.
 </script>
+
+<!-- Escape closes the sheet, and only the sheet. TV mode has its own Back. -->
+<svelte:window onkeydowncapture={(e) => { if (open && e.key === 'Escape' && !tv.on) { e.preventDefault(); e.stopImmediatePropagation(); onclose(); } }} />
 
 {#if open}
   <div class="portal" use:portal>
@@ -39,17 +44,19 @@
     style="transform: translateY({dy}px); transition: {dragging ? 'none' : ''}"
     role="dialog"
     aria-label={title}
+    data-raw={raw || undefined}
   >
     {#if app.size === 'compact'}
       <div class="grab" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} role="presentation"><span></span></div>
     {/if}
-    {#if title}<h3 class="label">{title}</h3>{/if}
+    {#if title}<h3 class="label" translate={raw ? 'no' : undefined}>{title}</h3>{/if}
     {@render children()}
   </div>
 </div>
 {/if}
 
 <style>
+  .portal { display: contents; }
   .scrim {
     position: fixed;
     inset: 0;

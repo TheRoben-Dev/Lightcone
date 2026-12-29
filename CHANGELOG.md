@@ -3,6 +3,61 @@
 User-facing changes per release. The section for a version opens its GitHub release notes and
 the in-app "What's new" page.
 
+## 0.14.1
+
+The app is now in maintenance mode: what it does today stays and keeps getting fixes, and new features go to the Lightcone site (the web app that comes with Lightcone Server).
+
+- Recommended for TV PCs, handhelds such as the Steam Deck and ROG Ally, and anything else you use with a controller. For touch, or a mouse and keyboard, use the site in your browser.
+- In the Desktop layout, Home has a card that opens your Lightcone Server's site, or its setup guide if you don't have one. "Don't show again" hides it for good. The same button is in Settings → Layout in both layouts.
+- Nothing is removed. Desktop mode, Plex, Jellyfin and your folders work as before.
+- Fixed: Usher's pick counts its end time from now, never goes past the time you chose, and "Ends by" offers times that suit the time of day. By day there's no limit until you choose one.
+
+## 0.14.0
+
+A new theme, **Dossier**: "Light, on record." Settings → Appearance → Theme.
+
+- Neutral ink and paper colours with one signal red, used only for what matters on a screen: the "now" mark on the player's timeline, the live dot while something plays, the full stop in the wordmark, the ADMITTED stamp.
+- Three typefaces, bundled (all SIL Open Font License): Instrument Serif for titles, the wordmark and clocks (italic for status messages), JetBrains Mono for times, numbers and spaced-out caps labels, and Inter for everything else.
+- 1 px hairline frames with + crosshairs at the corners instead of glow and shadows, square corners with one cut corner, and a 2 px paper-white focus frame. Sections are numbered (01 Recently added, 02 Collections, ...) with a rule to the edge. Disabled buttons are hatched.
+- The background is a dot-matrix night sky, drawn once for your screen size: stars, a faint nebula, and a halftone planet lit by the projector's beam, which splits into rays on the far side. One ray is red and drifts slowly outward (8 second loop, 10 frames a second). It holds still while something plays, when the window is in the background, and with Animated background off.
+- The cinema parts get the same treatment: posters without artwork become file cards (a reel drawn in fine lines over a hatched field, with the kind and year), the Feature presentation card counts down like a film leader, ticket stubs are printed on paper in serif and mono with a real barcode of the admission number (any barcode scanner reads it), the projector intro shows the title as a headline and the tip in italics, and festival posters become programme sheets.
+- Player: the timeline is a fine line with the played part in white, chapters as ticks and skippable parts hatched. In Desktop mode the volume also shows as a dial.
+- A clock in the top bar (Desktop mode: the bar above the page), updated once a minute. Settings → Updates prints this build on record as a barcode (host, version, channel and system).
+- Button glyphs are plain outlines in this theme, without the coloured face buttons. Menu sounds are short, high ticks.
+- Works the same in Controller and Desktop mode.
+
+## 0.13.1
+
+Add your own folders: movies, TV shows and clips from this device, a drive, an SD card or a network share.
+
+- Sources → Add a source → Folder opens a folder browser that works the same with a controller, a mouse or a keyboard. It starts from your home folder, drives, SD cards and USB drives, and network shares your computer has mounted (fstab or mount.cifs, GNOME Files and Dolphin shares, Finder's /Volumes on a Mac, mapped drives and `\\server\share` on Windows). B goes up a folder, Y (or "Use this folder") picks the one you're in, and "Type a path" takes a path on Lightcone's own keyboard (Shift + / types a backslash).
+- Name each folder and say what's in it: **Movies**, **TV shows** or **Videos**. Add as many as you like; choose one on Sources to edit its name, type or location, look for new files, or remove it.
+- TV show folders become real shows with seasons and episodes, like a Plex or Jellyfin library: "Show/Season 1/Show S01E02 - Title.mkv", "Show - 1x02.mkv", "Specials", "Staffel 2/05 - Title.mkv" and similar names all work. Continue watching, up next and marking seasons watched work as with any show.
+- Movies in a folder of their own are named after the folder ("Heat (1995)/heat_disc1.mkv" is Heat, 1995), release tags are dropped from titles, and extras and sample files are skipped.
+- Posters from the folder: poster.jpg, folder.jpg or cover.jpg next to a movie or in a show's folder, "Movie-poster.jpg", and episode thumbnails saved next to the episode.
+- No videos to try it with? The folder browser has a Practice folder: Lightcone makes a few tiny sample movies and episodes (about 25 MB) to add as a Movies folder and a TV shows folder.
+
+## 0.13.0
+
+A proper Desktop mode: made for a mouse and keyboard, sharp at any display scaling, and the cursor stays put.
+
+- The mouse cursor is never hidden in the Desktop layout (it used to vanish on every move). Settings → Layout can hide it over a full screen video once the controls fade, off by default.
+- Follows your display scaling: on Linux Lightcone now runs as a native Wayland app on Plasma, GNOME and other Wayland desktops, so 125% / 150% fractional scaling is sharp instead of blurry, and it follows the window to another monitor. X11 sessions use your desktop's scale (Xft.dpi, GDK_SCALE, QT_SCALE_FACTOR); Windows uses each monitor's DPI; macOS Retina as before. Steam's Game Mode stays on X11. `LIGHTCONE_DISPLAY=x11` opts out of Wayland.
+- Interface size (Settings → Layout, or Ctrl + / Ctrl − / Ctrl 0) on top of the display's scale, and Poster size (Settings, or Ctrl + mouse wheel).
+- The window remembers its size, position, monitor and maximized state. F11 or Alt+Enter toggle full screen. Smaller windows work: the sidebar folds to icons, toolbars move to their own line.
+- A bar above every page with a back button and a breadcrumb (click a step to go back to it), full screen and a keyboard shortcut sheet (?). Alt+← goes back too.
+- Posters react to the mouse: they lift, and a play button and a ⋯ menu fade in. Right-click a title (or press M) for quick actions: play, resume or start over, details, the show of an episode, watched, watchlist. With a controller, Start on a title opens the same actions.
+- Rows show ‹ › arrows on hover; the mouse wheel scrolls the page, Shift+wheel scrolls a row.
+- Player: a volume slider and mute button, the mouse wheel over the picture changes the volume, and files dropped on the window play.
+
+## 0.12.2
+
+Lightcone on Linux becomes part of the desktop, on KDE Plasma and in Game Mode.
+
+- Media keys, the Plasma media controls (panel and lock screen), KDE Connect and anything else that speaks MPRIS now show what's playing in Lightcone, with its poster, and control it: play, pause, stop, next, previous, seeking, volume, speed and shuffle. This works in Desktop and Controller mode and in Game Mode.
+- Search your library from the desktop: `lightcone search --json <text>` finds movies, shows, episodes, music and clips by title, show or artist, ignoring case and accents. It works from what's saved on this device, without starting Lightcone or going online. `lightcone play <id>` (or a `lightcone://play/…` link) plays a result in the running Lightcone, or starts it.
+- Folders on this device: a system can set up folders for new users (in /usr/share/lightcone/defaults.json), such as a clips folder. Videos in it get their own Home row and show up in search. A folder that isn't there yet fills in once it appears. Sources lists each folder, can look for new videos and can remove it.
+
 ## 0.12.1
 
 Lightcone on Linux fits in as a system package, and opens files.

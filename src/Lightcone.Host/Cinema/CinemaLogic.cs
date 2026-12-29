@@ -3,18 +3,12 @@ using Lightcone.Host.Library;
 
 namespace Lightcone.Host.Cinema;
 
-/// <summary>Usher's pick: one film tonight that ends before the time the evening should be over.</summary>
-public sealed record UsherPick(MediaItem Film, DateTime EndsAt, int MinutesFree, bool LateShow);
-
 /// <summary>What the credits markers say about the end of a film.</summary>
 public sealed record CreditsInfo(Marker Credits, bool SceneAfter, double? SceneAt);
 
 /// <summary>Pure decisions behind the cinema features, kept out of Godot so they can be unit tested.</summary>
 public static class CinemaLogic
 {
-    /// <summary>A buffer for the pre-show, the intro and getting settled.</summary>
-    public const int SettleMinutes = 10;
-
     /// <summary>"23:00" → 23:00; anything unreadable → 23:00.</summary>
     public static TimeOnly ParseEndBy(string? text) =>
         TimeOnly.TryParseExact(text ?? "", ["HH:mm", "H:mm"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : new TimeOnly(23, 0);
@@ -35,28 +29,6 @@ public static class CinemaLogic
             end = end.AddDays(-1);  // 00:30 and the evening ended at 23:00 yesterday
         }
         return (int)Math.Floor((end - now).TotalMinutes);
-    }
-
-    /// <summary>
-    /// A film that fits: the library's Surprise weighting (watchlist and half-watched films
-    /// first) limited to the time left, else a short one for the late show.
-    /// </summary>
-    public static UsherPick? Usher(MediaLibrary library, DateTime now, TimeOnly endBy, Random rng, ICollection<string>? skip = null)
-    {
-        var free = MinutesUntil(now, endBy);
-        var late = free < 75;
-        var max = late ? 100 : free - SettleMinutes;
-        var film = library.Surprise(rng, movies: true, shows: false, maxMinutes: max, skip: skip);
-        if (film == null && skip is { Count: > 0 })
-        {
-            film = library.Surprise(rng, movies: true, shows: false, maxMinutes: max);  // went round them all: start over
-        }
-        if (film == null)
-        {
-            return null;
-        }
-        var left = (library.PositionOf(film) is { } p ? (film.Duration ?? 0) - p : film.Duration ?? 0) / 60;
-        return new UsherPick(film, now.AddMinutes(SettleMinutes / 2.0 + left), free, late);
     }
 
     /// <summary>

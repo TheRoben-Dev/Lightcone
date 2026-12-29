@@ -9,6 +9,7 @@
   import Choice from '../components/Choice.svelte';
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import HomeLayout from '../components/HomeLayout.svelte';
   import LightsSetup from '../components/LightsSetup.svelte';
   import AccountPane from '../components/panes/AccountPane.svelte';
   import PeoplePane from '../components/panes/PeoplePane.svelte';
@@ -277,6 +278,9 @@
         {:else if active === 'people' && app.isAdmin}
           <PeoplePane />
         {:else if active === 'appearance'}
+          <div class="group panel">
+            <Choice label="Language" value={s.language ?? 'auto'} options={[{ value: 'auto', label: 'Same as the device' }, { value: 'en', label: 'English' }, { value: 'sv', label: 'Svenska' }]} onchange={(v) => app.save({ language: v })} />
+          </div>
           <h3 class="label dim">Theme</h3>
           <div class="themes">
             {#each themes as t}
@@ -305,6 +309,9 @@
           </div>
           <div class="group panel">
             <Toggle label="Animated background" hint="The theme’s slow backdrop behind the menus." checked={s.animatedBackground} onchange={(v) => app.save({ animatedBackground: v })} />
+            <Choice label="Ambient mode" value={s.ambientMinutes ?? 5} options={[0, 2, 5, 10, 20].map((v) => ({ value: v, label: v ? `After ${v} minutes` : 'Off' }))} onchange={(v) => app.save({ ambientMinutes: v })} hint="Idle on the menus: a slow slideshow of your library with a clock. Any touch brings the menus back." />
+            <Choice label="Poster size" value={s.posterSize ?? 100} options={[{ value: 80, label: 'Small' }, { value: 100, label: 'Normal' }, { value: 125, label: 'Large' }, { value: 150, label: 'Extra large' }]} onchange={(v) => app.save({ posterSize: v })} />
+            <Choice label="CRT screen" value={s.crt ? (s.crtLevel ?? 2) : 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: 'Subtle' }, { value: 2, label: 'Medium' }, { value: 3, label: 'Strong' }]} onchange={(v) => app.save(v ? { crt: true, crtLevel: v } : { crt: false })} hint="Scanlines and a curved-glass shade over the menus. Films stay clean." />
             <Toggle label="Reduce motion" hint="Turns off transitions and animations." checked={s.reduceMotion} onchange={(v) => app.save({ reduceMotion: v })} />
             <Choice label="Menu sounds" value={s.soundVolume} options={[{ value: 0, label: 'Off' }, { value: 25, label: 'Quiet' }, { value: 50, label: 'Medium' }, { value: 75, label: 'Loud' }, { value: 100, label: 'Full' }]} onchange={(v) => app.save({ soundVolume: v })} />
           </div>
@@ -315,13 +322,22 @@
             <Toggle label="Projector intro" hint="The lamp strikes and the film goes up on the screen while it loads." checked={s.projectorIntro !== false} onchange={(v) => app.save({ projectorIntro: v })} />
             <Toggle label="Skip intros automatically" checked={s.autoSkipIntro} onchange={(v) => app.save({ autoSkipIntro: v })} />
             <Choice label="Up next countdown" value={s.upNextSeconds} options={[0, 5, 10, 15, 20, 30].map((v) => ({ value: v, label: v ? `${v} seconds` : 'Off' }))} onchange={(v) => app.save({ upNextSeconds: v })} />
+            <Choice label="Still watching?" value={s.stillWatchingAfter ?? 3} options={[{ value: 0, label: 'Never ask' }, { value: 2, label: 'After 2 episodes' }, { value: 3, label: 'After 3 episodes' }, { value: 5, label: 'After 5 episodes' }]} onchange={(v) => app.save({ stillWatchingAfter: v })} hint="Asks when episodes have run on by themselves for a while." />
+            <Choice label="Recap after a break" value={s.recapAfterDays ?? 7} options={[{ value: -1, label: 'Off' }, { value: 3, label: 'After 3 days' }, { value: 7, label: 'After a week' }, { value: 14, label: 'After 2 weeks' }, { value: 30, label: 'After a month' }]} onchange={(v) => app.save({ recapAfterDays: v })} hint="“Previously”: what happened last, before the next episode of a show you left for a while." />
             <Toggle label="Smart resume" hint="Starts a few seconds early to catch the last line again." checked={s.smartResume} onchange={(v) => app.save({ smartResume: v })} />
             <Toggle label="Hide spoilers" hint="No thumbnails or summaries for unwatched episodes." checked={s.hideSpoilers} onchange={(v) => app.save({ hideSpoilers: v })} />
           </div>
           <div class="group panel">
             <Choice label="Subtitles" value={s.subtitleLanguages?.[0] ?? ''} options={langOptions} onchange={(v) => app.save({ subtitleLanguages: v ? [v] : [] })} />
             <Choice label="Audio language" value={s.audioLanguages?.[0] ?? 'en'} options={langOptions.slice(1)} onchange={(v) => app.save({ audioLanguages: [v] })} />
+            <Toggle label="Night mode" hint="Loud scenes come down and quiet dialogue comes up, for late nights and thin walls." checked={!!s.nightMode} onchange={(v) => app.save({ nightMode: v })} />
+            <Toggle label="Clear voices" hint="Lifts the dialogue: the centre channel on surround tracks, speech frequencies on stereo." checked={!!s.clearVoices} onchange={(v) => app.save({ clearVoices: v })} />
+            <Choice label="Media volume" value={s.mediaGainDb ?? 0} options={[-12, -9, -6, -3, 0, 3, 6, 9, 12].map((v) => ({ value: v, label: v === 0 ? '0 dB, as mixed' : v > 0 ? `+${v} dB` : `−${-v} dB` }))} onchange={(v) => app.save({ mediaGainDb: v })} hint="For quiet or loud mixes, on top of the device volume." />
             <Choice label="Subtitle size" value={s.subtitleScale} options={[75, 90, 100, 115, 130, 150].map((v) => ({ value: v, label: `${v}%` }))} onchange={(v) => app.save({ subtitleScale: v })} />
+            <Choice label="Subtitle colour" value={s.subtitleColor ?? 'white'} options={[{ value: 'white', label: 'White' }, { value: 'yellow', label: 'Yellow' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }]} onchange={(v) => app.save({ subtitleColor: v })} />
+            <Choice label="Subtitle style" value={s.subtitleStyle ?? 'outline'} options={[{ value: 'outline', label: 'Outline' }, { value: 'shadow', label: 'Drop shadow' }, { value: 'box', label: 'Dark box' }]} onchange={(v) => app.save({ subtitleStyle: v })} />
+            <Choice label="Subtitle height" value={s.subtitlePosition ?? 100} options={[{ value: 100, label: 'Bottom' }, { value: 95, label: 'A little higher' }, { value: 90, label: 'Higher' }, { value: 80, label: 'Much higher' }]} onchange={(v) => app.save({ subtitlePosition: v })} />
+            <Toggle label="Bold subtitles" checked={!!s.subtitleBold} onchange={(v) => app.save({ subtitleBold: v })} />
           </div>
           <div class="group panel">
             <Choice label="Quality at home" value={s.quality} options={qualityOptions} onchange={(v) => app.save({ quality: v })} hint="Original plays the file as it is, or repackages it without re-encoding." />
@@ -330,6 +346,7 @@
         {:else if active === 'cinema'}
           <h3 class="label dim">The show</h3>
           <div class="group panel">
+            <Choice label="Pre-show" value={s.preShowTrailers ?? 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: '1 trailer' }, { value: 2, label: '2 trailers' }, { value: 3, label: '3 trailers' }]} onchange={(v) => app.save({ preShowTrailers: v })} hint="Before a movie that starts from the top: trailers of films in your library you haven’t seen, same genre first." />
             <Toggle label="Feature presentation card" hint="A “Feature presentation” card before a film that starts from the top." checked={s.featureCard !== false} onchange={(v) => app.save({ featureCard: v })} />
             <Toggle label="Lights down" hint="The picture and the room ease into darkness as a film starts." checked={s.lightsDown !== false} onchange={(v) => app.save({ lightsDown: v })} />
             <Choice label="Fade time" value={s.lightsDownSeconds ?? 4} options={[2, 4, 6, 10].map((v) => ({ value: v, label: `${v} seconds` }))} onchange={(v) => app.save({ lightsDownSeconds: v })} />
@@ -352,7 +369,7 @@
           </div>
           <h3 class="label dim">Programming</h3>
           <div class="group panel">
-            <Toggle label="Usher’s pick" hint="One film on Home that ends before your evening should." checked={s.usherPick !== false} onchange={(v) => app.save({ usherPick: v })} />
+            <Toggle label="Usher’s pick" hint="One film on Home that ends before the time you choose there." checked={s.usherPick !== false} onchange={(v) => app.save({ usherPick: v })} />
             <Toggle label="Festival nights" hint="Themed programmes from your library, three films each, new every week." checked={s.festivals !== false} onchange={(v) => { app.save({ festivals: v }); app.dirty++; }} />
           </div>
           <h3 class="label dim">Atmosphere</h3>
@@ -362,6 +379,9 @@
             <Toggle label="Projector hum" hint="A soft hum in the menus and while paused, at the menu-sound volume." checked={!!s.projectorHum} onchange={(v) => app.save({ projectorHum: v })} />
           </div>
         {:else if active === 'library'}
+          <h3 class="label dim">Home rows</h3>
+          <HomeLayout />
+          <h3 class="label dim">Library</h3>
           <div class="group panel">
             <Toggle label="Music tab" hint="Movies and TV come first; music can go." checked={s.musicTab} onchange={(v) => app.save({ musicTab: v })} />
             <Toggle label="Automatic collections" hint="By franchise, director, genre and decade." checked={s.autoCollections} onchange={(v) => app.save({ autoCollections: v })} />
@@ -385,7 +405,7 @@
           <h3 class="label dim">Plex</h3>
           <div class="group panel padded">
             {#if srv?.plex.signedIn}
-              <p>Signed in as <b>{srv.plex.name}</b>.</p>
+              <p>Signed in as <b translate="no">{srv.plex.name}</b>.</p>
               <button class="btn" onclick={plexSignOut}>Sign out of Plex</button>
             {:else if plexPin}
               <p>Go to <b>plex.tv/link</b> on any device and enter:</p>
@@ -404,7 +424,7 @@
               <input class="input" placeholder="Server address, e.g. 192.168.0.10:8096" bind:value={jfUrl} autocapitalize="off" autocomplete="off" spellcheck="false" />
               <button class="btn" disabled={busy || !jfUrl} onclick={jfFind}>Find server</button>
             {:else}
-              <p>Found <b>{jfFound.name}</b>.</p>
+              <p>Found <b translate="no">{jfFound.name}</b>.</p>
               {#if jfCode}
                 <p>Enter this code in Jellyfin under Quick Connect:</p>
                 <div class="bigcode">{jfCode}</div>
@@ -421,15 +441,15 @@
           </div>
         {:else if active === 'devices'}
           <div class="group panel padded app">
-            <p><b>The Lightcone app is the best way to watch.</b> On a Steam Deck, ROG Ally, gaming PC, Mac or TV box it plays everything in full quality straight from the server, with the controller-first interface and every cinema feature.</p>
-            <p class="dim">In the app: Settings › Servers › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
+            <p><b>Using a TV PC or a handheld?</b> The Lightcone app is made for a controller: Steam Deck, ROG Ally, or a PC connected to the TV. On anything with touch, or a mouse and keyboard, stay on this site.</p>
+            <p class="dim">In the app: Sources › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
             <a class="btn" href="https://github.com/TheRoben-Dev/Lightcone/releases" target="_blank" rel="noopener">Get the Lightcone app</a>
           </div>
           <div class="group panel">
             {#each devices as d}
               <div class="srow">
                 <span class="ico"><Icon name={d.kind === 'app' ? 'tv' : 'devices'} size={19} /></span>
-                <span class="stext"><span>{d.name}{#if d.current} <span class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
+                <span class="stext"><span translate="no">{d.name}{#if d.current} <span class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
                 <button class="btn ghost small" onclick={() => revoke(d.id, d.name, d.current)}>Unpair</button>
               </div>
             {/each}
@@ -471,7 +491,7 @@
         {:else if active === 'about'}
           <div class="group panel padded">
             <p><b>Lightcone Server</b> {app.version}</p>
-            <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this page is the browser version of Lightcone for phones, tablets and anything without the app.</p>
+            <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this site is Lightcone for phones, tablets, laptops and desktops. The app is for TV PCs and handhelds.</p>
             <p class="dim small">Away from home? Install Tailscale on the server and your devices. It gives you an https address that works everywhere, with nothing opened on your router.</p>
             {#if app.isAdmin}<HttpsHelp />{/if}
             <div class="btns">

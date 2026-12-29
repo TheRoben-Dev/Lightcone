@@ -1,5 +1,6 @@
 <script lang="ts">
   // Titles people asked for. The owner and admins see everyone's and can answer; others see their own.
+  import { locale } from '../lib/i18n.svelte';
   import { api, type MediaRequest } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Notifications from '../components/Notifications.svelte';
@@ -15,7 +16,7 @@
   });
   const open = $derived(all?.filter((r) => r.status === 'open') ?? []);
   const closed = $derived(all?.filter((r) => r.status !== 'open') ?? []);
-  const day = (d: string) => new Date(d).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  const day = (d: string) => new Date(d).toLocaleDateString(locale(), { dateStyle: 'medium' });
 
   async function close(r: MediaRequest, status: 'declined' | 'available' | 'removed') {
     try {
@@ -33,7 +34,7 @@
     <button class="open" onclick={() => { sound.play('confirm'); app.navigate(itemPath(r.itemId)); }}>
       <span class="art">{#if r.poster}<img src={r.poster} alt="" loading="lazy" />{/if}</span>
       <span class="text">
-        <span class="name">{r.title}{#if r.year}<span class="dim">{' '}({r.year})</span>{/if}</span>
+        <span class="name" translate="no">{r.title}{#if r.year}<span class="dim">{' '}({r.year})</span>{/if}</span>
         {#if r.seasons.length}<span class="small">{seasonList(r.seasons).replace('s', 'S')}</span>{/if}
         <span class="dim small">{r.people.length ? `${r.people.join(', ')} · ` : ''}{day(r.asked)}{r.status === 'available' ? ' · In Lightcone' : r.status === 'declined' ? ' · Declined' : ''}</span>
       </span>

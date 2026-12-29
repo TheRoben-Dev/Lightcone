@@ -13,7 +13,7 @@ public static class MediaActions
     {
         switch (item.Kind)
         {
-            case MediaKind.Episode or MediaKind.Track:
+            case MediaKind.Episode or MediaKind.Track or MediaKind.Clip:
                 Play(item);
                 break;
             default:
