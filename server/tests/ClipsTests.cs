@@ -1,0 +1,164 @@
+using Lightcone.Web;
+using Xunit;
+
+public sealed class ClipsTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("lc-clips-").FullName;
+    private string Folder => Path.Combine(_dir, "Clips");
+    private static readonly Account Ann = new() { Id = "ann", Username = "ann", DisplayName = "Ann" };
+    private static readonly Account Bo = new() { Id = "bo", Username = "bo" };
+
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    private Clips Make()
+    {
+        var c = new Clips(Path.Combine(_dir, "data"));
+        c.Configure(true, Folder, 8L << 30);
+        return c;
+    }
+
+    private static ClipUploadBody Body(string clientId = "c1", long size = 10, string file = "a.mp4", string? title = "Triple kill", string? game = "destiny 2") =>
+        new(clientId, file, size, title, new ClipGame(game, null), null, null, null);
+
+    private static async Task<Clip> Send(Clips c, ClipUploadBody b, Account who, ClipKey? key = null)
+    {
+        var (u, _) = c.StartUpload(b, who, key);
+        var (_, clip) = await c.AppendAsync(u!, 0, new MemoryStream(new byte[b.Size]), default);
+        return clip!;
+    }
+
+    [Fact]
+    public async Task UploadResumesAfterARestartAndNeverDuplicates()
+    {
+        var c = Make();
+        var (u, _) = c.StartUpload(Body(), Ann, null);
+        Assert.Equal((4, null), await c.AppendAsync(u!, 0, new MemoryStream([1, 2, 3, 4]), default));
+
+        c = new Clips(Path.Combine(_dir, "data"));   // the server restarted
+        var (again, _) = c.StartUpload(Body(), Ann, null);
+        Assert.Equal(u!.Id, again!.Id);
+        Assert.Equal(4, c.Offset(again));
+        // A piece for the wrong place is not written; the answer says where to go on.
+        Assert.Equal((4, null), await c.AppendAsync(again, 0, new MemoryStream([9, 9]), default));
+        var (at, clip) = await c.AppendAsync(again, 4, new MemoryStream([5, 6, 7, 8, 9, 10]), default);
+        Assert.Equal(10, at);
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, File.ReadAllBytes(c.PathOf(clip!)));
+        Assert.Equal("Destiny 2", clip!.Game);
+
+        Assert.Equal(clip.Id, c.StartUpload(Body(), Ann, null).Clip!.Id);
+        Assert.NotNull(c.StartUpload(Body(), Bo, null).Upload);          // someone else's clip with the same id
+        Assert.NotNull(c.StartUpload(Body(size: 11), Ann, null).Upload); // the file changed
+        Assert.Single(c.All);
+    }
+
+    [Fact]
+    public async Task TooManyBytesAreRefused()
+    {
+        var c = Make();
+        var (u, _) = c.StartUpload(Body(size: 3), Ann, null);
+        await Assert.ThrowsAsync<ClipException>(() => c.AppendAsync(u!, 0, new MemoryStream(new byte[4]), default));
+        Assert.Empty(c.All);
+    }
+
+    [Fact]
+    public void RefusalsHaveTheirOwnStatus()
+    {
+        var c = Make();
+        int Status(ClipUploadBody b) => Assert.Throws<ClipException>(() => c.StartUpload(b, Ann, null)).Status;
+        Assert.Equal(400, Status(Body(file: "notes.txt")));
+        Assert.Equal(400, Status(Body(clientId: " ")));
+        Assert.Equal(413, Status(Body(size: 9L << 30)));
+        Directory.Delete(Path.Combine(Folder, Clips.MetaName), true);    // the NAS share went away
+        Assert.Equal(503, Status(Body()));
+        c.Configure(false, Folder, 8L << 30);
+        Assert.Equal(403, Status(Body()));
+    }
+
+    [Fact]
+    public async Task NamesCantLeaveTheFolder()
+    {
+        var c = Make();
+        var clip = await Send(c, Body(title: "../../../etc/passwd", game: "..", file: "../x.MP4"), Ann);
+        Assert.StartsWith(Folder + "/Other/", Path.GetFullPath(c.PathOf(clip)));
+        Assert.True(File.Exists(c.PathOf(clip)));
+        var emoji = await Send(c, Body("c2", title: string.Concat(Enumerable.Repeat("🎮", 70)), game: null), Ann);
+        Assert.True(File.Exists(c.PathOf(emoji)));
+    }
+
+    [Fact]
+    public async Task DeletedClipsComeBackForAWeek()
+    {
+        var c = Make();
+        var clip = await Send(c, Body(), Ann);
+        c.Delete(clip.Id);
+        Assert.False(File.Exists(c.PathOf(clip)));
+        c.Restore(clip.Id);
+        Assert.True(File.Exists(c.PathOf(clip)));
+
+        c.Delete(clip.Id);
+        Assert.Null(c.StartUpload(Body(), Ann, null).Clip!.Deleted);     // sending it again restores it
+        c.Delete(clip.Id);
+        c.Sweep(DateTime.UtcNow.AddDays(6));
+        Assert.Single(c.All);
+        c.Sweep(DateTime.UtcNow.AddDays(8));
+        Assert.Empty(c.All);
+        Assert.Empty(Directory.GetFiles(Path.Combine(Folder, Clips.MetaName, "deleted")));
+    }
+
+    [Fact]
+    public async Task GameNamesKeepOneSpelling()
+    {
+        var c = Make();
+        Assert.Equal("ARK: Survival Ascended", (await Send(c, Body("a", game: "ARK: Survival Ascended"), Ann)).Game);
+        Assert.Equal("ARK: Survival Ascended", (await Send(c, Body("b", game: "ark: survival ascended"), Bo)).Game);
+    }
+
+    private static ProbeInfo Info(string codec, string container, params string[] audio) =>
+        new(container, 30, codec, 1920, 1080, false, false, audio.Select((a, i) => new AudioTrack(i + 1, a, 2, null, null, i == 0)).ToList(), []);
+
+    [Theory]
+    [InlineData("h264", "yuv420p", "mov,mp4", 1, "all", false, false)]
+    [InlineData("h264", "yuv420p", "mov,mp4", 0, "all", false, false)]
+    [InlineData("h264", "yuv420p", "mov,mp4", 2, "none", true, true)]       // game and mic apart: mixed, video untouched
+    [InlineData("h264", "yuv420p", "matroska,webm", 1, "none", true, true)]
+    [InlineData("h264", "yuv444p", "mov,mp4", 1, "none", true, false)]
+    [InlineData("hevc", "yuv420p", "mov,mp4", 1, "some", true, false)]
+    [InlineData("av1", "yuv420p", "mov,mp4", 2, "none", true, false)]
+    public void PlaybackPlans(string codec, string pix, string container, int tracks, string original, bool copy, bool keepVideo) =>
+        Assert.Equal(new Clips.PlaybackPlan(original, copy, keepVideo), Clips.Plan(Info(codec, container, Enumerable.Repeat("aac", tracks).ToArray()), pix));
+
+    [Fact]
+    public void CodesWorkOnceAndKeysCanBeRevoked()
+    {
+        var k = new ClipKeys(Path.Combine(_dir, "keys.json"));
+        var code = k.NewCode("ann");
+        Assert.Equal(Pairing.PairResult.Ok, k.Connect(code[..3] + " " + code[3..], "Savefile", "PC", out var secret, out var key));
+        Assert.Equal("ann", key!.AccountId);
+        Assert.Equal(Pairing.PairResult.Wrong, k.Connect(code, "Savefile", "PC", out _, out _));
+        Assert.Equal(key.Id, new ClipKeys(Path.Combine(_dir, "keys.json")).Check(secret)!.Id);
+        Assert.DoesNotContain(secret, File.ReadAllText(Path.Combine(_dir, "keys.json")));
+        k.Revoke(key.Id);
+        Assert.Null(k.Check(secret));
+
+        code = k.NewCode("ann");
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal(Pairing.PairResult.Wrong, k.Connect("", null, null, out _, out _));
+        }
+        Assert.Equal(Pairing.PairResult.Locked, k.Connect(code, null, null, out _, out _));
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/clips/connection", true)]
+    [InlineData("POST", "/api/clips/uploads", true)]
+    [InlineData("PATCH", "/api/clips/uploads/0123456789abcdef0123456789abcdef", true)]
+    [InlineData("DELETE", "/api/clips/0123456789ab", true)]
+    [InlineData("GET", "/api/clips", false)]
+    [InlineData("GET", "/api/clips/0123456789ab", false)]
+    [InlineData("GET", "/api/clips/0123456789ab/video", false)]
+    [InlineData("POST", "/api/clips/code", false)]
+    [InlineData("DELETE", "/api/clips/keys/0123456789ab", false)]
+    [InlineData("GET", "/api/home", false)]
+    [InlineData("PUT", "/api/admin/clips", false)]
+    public void KeysOnlySendClips(string method, string path, bool allowed) => Assert.Equal(allowed, ClipKeys.Allows(method, path));
+}

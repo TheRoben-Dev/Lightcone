@@ -16,6 +16,7 @@
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
   import TmdbCredit from '../components/TmdbCredit.svelte';
+  import ClipsPane from '../components/panes/ClipsPane.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
   import { tv } from '../lib/tv';
 
@@ -29,6 +30,7 @@
     { id: 'library', label: 'Library', icon: 'film' },
     { id: 'sources', label: 'Other servers', icon: 'collection' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
+    ...(app.isAdmin || (app.clips && app.account?.mayUpload) ? [{ id: 'clips', label: 'Game clips', icon: 'gamepad' }] : []),
     ...(app.isAdmin
       ? [
           { id: 'server', label: 'Server', icon: 'server', admin: true },
@@ -263,6 +265,8 @@
 
         {#if active === 'account'}
           <AccountPane />
+        {:else if active === 'clips'}
+          <ClipsPane />
         {:else if active === 'server' && app.isAdmin}
           <ServerPane />
         {:else if active === 'libraries' && app.isAdmin}

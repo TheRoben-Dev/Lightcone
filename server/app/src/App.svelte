@@ -19,6 +19,8 @@
   import Requests from './pages/Requests.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
+  import Clips from './pages/Clips.svelte';
+  import ClipPage from './pages/Clip.svelte';
   import Tickets from './pages/Tickets.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
@@ -36,7 +38,7 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'browse' || r.name === 'person' || r.name === 'requests' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'browse' || r.name === 'person' || r.name === 'requests' || r.name === 'clip' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -57,6 +59,7 @@
       hello = await api.hello();
       app.version = hello.version;
       app.account = hello.account ?? null;
+      app.clips = !!hello.clips;
       app.switching = false;
       if (hello.paired && hello.account) await app.loadSettings();
     } catch (e) {
@@ -117,6 +120,10 @@
           {#key 'show'}<Library kind="show" />{/key}
         {:else if r.name === 'music'}
           {#key 'album'}<Library kind="album" />{/key}
+        {:else if r.name === 'clips'}
+          <Clips />
+        {:else if r.name === 'clip'}
+          {#key r.params.id}<ClipPage id={r.params.id} />{/key}
         {:else if r.name === 'item'}
           {#key r.params.id}<Item id={r.params.id} />{/key}
         {:else if r.name === 'search'}
