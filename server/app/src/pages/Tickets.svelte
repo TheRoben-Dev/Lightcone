@@ -37,7 +37,7 @@
 {#if tickets && total === 0}
   <div class="empty panel">
     <h2 class="label">No stubs yet</h2>
-    <p class="dim">Finish a movie and its ticket stub lands here, with your rating on it.</p>
+    <p class="dim">Finish a movie, or mark one watched, and its ticket stub lands here, with your rating on it.</p>
   </div>
 {:else if tickets}
   <p class="summary dim">

@@ -154,7 +154,7 @@ export const api = {
   search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
   watchlist: () => get<{ items: Item[]; offServer: Item[] }>('/api/watchlist'),
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
-  setWatched: (id: string, on: boolean) => post<Item>('/api/watched', { id, on }),
+  setWatched: (id: string, on: boolean) => post<WatchedResult>('/api/watched', { id, on }),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
     post<ProgressResult>('/api/progress', { id, position, duration, state }),
@@ -181,6 +181,8 @@ export const api = {
 };
 
 export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null }
+/** Marking a movie watched asks for its rating, like finishing it in the player. */
+export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean }
 export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
 export interface UsherPick { item: Item; endsAt: string; minutesFree: number; lateShow: boolean; endBy: string }
 export interface LightTarget { id: string; name: string; kind: string }
