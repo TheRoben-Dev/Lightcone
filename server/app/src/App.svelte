@@ -17,6 +17,9 @@
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
   import Tickets from './pages/Tickets.svelte';
+  import CastPage from './pages/CastPage.svelte';
+  import CollectSheet from './components/CollectSheet.svelte';
+  import DownloadSheet from './components/DownloadSheet.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
   import ShellUpdate from './components/ShellUpdate.svelte';
@@ -37,7 +40,7 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'downloads' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -65,6 +68,16 @@
     }
   }
 
+  // "/" or Ctrl+K opens Search from anywhere, as on most sites.
+  function onKey(e: KeyboardEvent) {
+    const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]');
+    if (tv.on || typing || playing || !hello?.account || e.altKey) return;
+    if ((e.key === '/' && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
+      e.preventDefault();
+      app.navigate('/search');
+    }
+  }
+
   onMount(() => {
     whenUnpaired((why) => {
       if (!hello) return;
@@ -76,6 +89,8 @@
     return off;
   });
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#if hello?.account && app.settings}
   {#key app.theme.id}
@@ -103,7 +118,7 @@
   {#if playing}
     {#key r.params.id}
       {#await loadPlayer() then { default: Player }}
-        <Player id={r.params.id} startAt={r.query.has('start') ? Number(r.query.get('start')) : null} />
+        <Player id={r.params.id} startAt={r.query.has('start') ? Number(r.query.get('start')) : null} shuffle={r.query.get('shuffle')} list={r.query.get('list')} />
       {/await}
     {/key}
   {:else}
@@ -126,6 +141,8 @@
           <Watchlist />
         {:else if r.name === 'tickets'}
           <Tickets />
+        {:else if r.name === 'cast'}
+          {#key r.params.source + r.params.key}<CastPage source={r.params.source} person={r.params.key} />{/key}
         {:else if r.name === 'add' && app.account?.mayUpload}
           <AddMedia />
         {:else if r.name === 'settings'}
@@ -143,8 +160,11 @@
   {#if !playing}<NowPlaying />{/if}
   <Ambient />
   <ItemMenu />
+  <CollectSheet />
+  <DownloadSheet />
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
+{#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}
 <Toast />
 {#if tv.on}<TvKeyboard />{/if}
 {#if tv.on && !playing}<ShellUpdate />{/if}

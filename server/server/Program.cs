@@ -231,7 +231,7 @@ app.MapGet("/api/state", () => Results.Ok(new
     libraryVersion = Cur.Host.Library.StateVersion,
 }));
 
-app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows().Select(Cur.Map.Row)));
+app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows(Cur.Host.Settings.HomeOrder, Cur.Host.Settings.HomeHidden).Select(Cur.Map.Row)));
 
 app.MapGet("/api/library/{kind}", (string kind, string? sort, bool? desc, string? filter) =>
 {
@@ -298,6 +298,8 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         series = item.Kind is MediaKind.Movie ? Cur.Map.Items(Cur.Host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? Cur.Host.Library.MarkersOf(item) : null,
         canCast = Cur.Host.Library.CanCast(item),
+        canDownload = LibraryApi.CanDownload(item),
+        recap = RecapFor(item),
         trivia = await TriviaFor(item, ct),
     });
 });
@@ -828,11 +830,17 @@ app.MapPost("/api/subsearch/fetch", async (SubFetchBody b, CancellationToken ct)
     }
 });
 
-app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, CancellationToken ct) =>
+app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, double? shift, CancellationToken ct) =>
 {
     if (Cur.Streams.Get(sid) is not { } s || await Cur.Streams.SubtitleAsync(s, index, ct) is not { } f)
     {
         return Results.NotFound();
+    }
+    if (s.Subtitles.FirstOrDefault(t => t.Index == index) is { Image: false } track)
+    {
+        // shift: for players that can't move subtitles themselves (TV shells).
+        var styled = track.Index < 1000 && track.Codec is "ass" or "ssa";
+        return Results.Text(SubtitleStyling.Apply(await File.ReadAllTextAsync(f.Path, ct), Cur.Host.Settings, styled, shift ?? 0), "text/plain; charset=utf-8");
     }
     return Results.File(f.Path, f.Type);
 });
@@ -917,6 +925,7 @@ app.MapGet("/api/log", () =>
     return Results.Text(string.Join('\n', lines.TakeLast(400)), "text/plain");
 });
 
+LibraryApi.Map(app, http);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
 
@@ -961,6 +970,22 @@ object TicketDto(Lightcone.Host.Cinema.Ticket t) => new
 {
     t.ItemId, t.Title, t.Year, poster = t.PosterUrl == null ? null : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director,
 };
+
+// "Previously" (desktop RecapPage): the episode before this one, when the show rested for a while.
+object? RecapFor(MediaItem episode)
+{
+    var lib = Cur.Host.Library;
+    var after = Cur.Host.Settings.RecapAfterDays;
+    if (after < 0 || episode.Kind != MediaKind.Episode || episode.ParentId == null || lib.PositionOf(episode) != null ||
+        lib.PreviousEpisode(episode) is not { } prev || !lib.IsWatched(prev))
+    {
+        return null;
+    }
+    var last = lib.Find(episode.ParentId) is { } show ? lib.ShowLastViewed(show) : lib.LastViewed(prev);
+    return last == null || after == 0 || DateTime.UtcNow - last.Value.ToUniversalTime() >= TimeSpan.FromDays(after)
+        ? new { episode = Cur.Map.Item(prev), last = last?.ToUniversalTime() }
+        : null;
+}
 
 async Task<TriviaFact?> TriviaFor(MediaItem item, CancellationToken ct)
 {

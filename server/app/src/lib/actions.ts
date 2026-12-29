@@ -13,6 +13,31 @@ export function play(item: Item, fromStart = false) {
   app.navigate(`/play/${encodeURIComponent(item.id)}${fromStart ? '?start=0' : ''}`);
 }
 
+/** Random episodes of a show, one after another. */
+export async function shuffleShow(show: Item) {
+  try {
+    const first = await api.next({ shuffle: show.id });
+    if (!first) return;
+    sound.play('launch');
+    shufflePlayed.clear();
+    app.navigate(`/play/${encodeURIComponent(first.id)}?start=0&shuffle=${encodeURIComponent(show.id)}`);
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+  }
+}
+/** Episodes this shuffle already played. */
+export const shufflePlayed = new Set<string>();
+
+/** A collection or festival night: its films back to back, starting with `first`. */
+export function playList(list: Item, first: Item, fromStart = false) {
+  sound.play('launch');
+  app.navigate(`/play/${encodeURIComponent(first.id)}?list=${encodeURIComponent(list.id)}${fromStart ? '&start=0' : ''}`);
+}
+
+const MY_PREFIX = 'collection:user:';
+export const isMyCollection = (id: string) => id.startsWith(MY_PREFIX);
+export const myCollectionId = (id: string) => id.slice(MY_PREFIX.length);
+
 export async function toggleWatched(item: Item): Promise<Item | null> {
   try {
     const { item: updated, ticket, review } = await api.setWatched(item.id, !item.watched);

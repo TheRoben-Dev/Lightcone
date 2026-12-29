@@ -55,6 +55,9 @@ export interface ItemPage {
   series?: Item[] | null;
   markers?: Marker[] | null;
   canCast?: boolean;
+  canDownload?: boolean;
+  /** "Previously": the episode before this one, when the show rested for a while. */
+  recap?: { episode: Item; last?: string | null } | null;
   trivia?: Record<string, unknown> | null;
 }
 
@@ -73,7 +76,16 @@ export interface PlayResponse {
   subtitles: SubtitleTrack[];
   markers: Marker[];
   reason: string;
+  chapters: { start: number; title?: string | null }[];
+  choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null } | null;
+  audioDelay: number;
+  quality: string;
+  canConvert: boolean;
 }
+
+/** One seek preview: an image, and the part of it to show (all of it when width is 0). */
+export interface PreviewFrame { url: string; x: number; y: number; width: number; height: number; at: number }
+export interface MyCollection { id: string; name: string; count: number; has: boolean }
 
 export type Role = 'owner' | 'admin' | 'member' | 'kids';
 export interface Account {
@@ -179,7 +191,18 @@ export const api = {
   unlinkLights: (key: string) => del(`/api/lights?key=${encodeURIComponent(key)}`),
   testLights: (key: string) => post('/api/lights/test', { key }),
   surprise: (maxMinutes?: number) => post<Item>('/api/surprise', { movies: true, shows: true, maxMinutes }),
-  play: (id: string, start: number, caps: DeviceCaps, audio?: number | null) => post<PlayResponse>('/api/play', { id, start, caps, audio }),
+  play: (id: string, start: number, caps: DeviceCaps, opts: { audio?: number | null; quality?: string | null; audioDelay?: number | null } = {}) =>
+    post<PlayResponse>('/api/play', { id, start, caps, ...opts }),
+  next: (b: { after?: string | null; shuffle?: string | null; list?: string | null; played?: string[] }) => post<Item | null>('/api/next', b),
+  choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number }) => post<void>('/api/choice', b),
+  preview: (id: string, t: number) => get<PreviewFrame | null>(`/api/preview?id=${encodeURIComponent(id)}&t=${t.toFixed(1)}`),
+  person: (source: string, key: string, name: string) => get<Item[]>(`/api/person?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`),
+  homeSections: () => get<{ id: string; name: string; hidden: boolean }[]>('/api/home/sections'),
+  myCollections: (item?: string) => get<MyCollection[]>(`/api/mycollections${item ? `?item=${encodeURIComponent(item)}` : ''}`),
+  createCollection: (name: string, item?: string) => post<{ id: string; name: string }>('/api/mycollections', { name, item }),
+  renameCollection: (id: string, name: string) => put<void>(`/api/mycollections/${id}`, { name }),
+  setInCollection: (id: string, item: string, on: boolean) => put<void>(`/api/mycollections/${id}`, { item, on }),
+  deleteCollection: (id: string) => del<void>(`/api/mycollections/${id}`),
   stop: (session: string) => del(`/api/play/${session}`),
   settings: () => get<{ app: AppSettings; web: WebSettings }>('/api/settings'),
   saveSettings: (app?: AppSettings, web?: WebSettings) => put<{ app: AppSettings; web: WebSettings }>('/api/settings', { app, web }),
