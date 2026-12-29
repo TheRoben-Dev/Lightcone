@@ -242,7 +242,8 @@ export const api = {
   withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),
   closeRequest: (id: string, status: 'declined' | 'available' | 'removed') => post('/api/admin/requests', { id, status }),
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
-  setWatched: (id: string, on: boolean) => post<WatchedResult>('/api/watched', { id, on }),
+  setWatched: (id: string, on: boolean, when?: string) => post<WatchedResult>('/api/watched', { id, on, when }),
+  removeMemory: (t: Ticket) => del(`/api/memories?id=${encodeURIComponent(t.itemId)}&number=${t.number}`),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
     post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
@@ -295,7 +296,9 @@ export const api = {
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
 };
 
-export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; inLibrary: boolean }
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean }
+/** A film Lightcone doesn't have, seen somewhere else. */
+export const elsewhere = (t: Ticket) => t.itemId.startsWith('tmdb:');
 /** Every movie watched, for the Memories page. */
 export interface Memories {
   tickets: Ticket[];

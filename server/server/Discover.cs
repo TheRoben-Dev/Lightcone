@@ -114,7 +114,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             minutes is > 0 ? minutes * 60 : null, minutes is > 0 ? MediaItem.FormatDuration(minutes.Value * 60) : null,
             Tmdb.Image(Tmdb.Str(r, "poster_path"), "w342"),
             null, null, null, null, null,
-            "tmdb", "Not in Lightcone", false, false, null, null,
+            "tmdb", "Not in Lightcone", false, Cur.Host.Tickets.Of(t.ItemId) != null, null, null,
             Cur.Host.Library.Lists.OnWatchlist(t.ItemId), Certificate(r),
             Tmdb.Num(r, "vote_average") is { } v and > 0 && Tmdb.Num(r, "vote_count") is >= 10 ? Math.Round(v, 1) : null,
             true, [], [], null, request?.Status);
@@ -287,6 +287,39 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         var d = await DetailsAsync(t, ct);
         Cur.Host.Library.Lists.SetWatchlist(t.ItemId, on);
         return Results.Ok(Missing(t, d, Tmdb.Str(d, "title") ?? Tmdb.Str(d, "name") ?? "", Tmdb.Year(Tmdb.Str(d, "release_date") ?? Tmdb.Str(d, "first_air_date"))));
+    }
+
+    // ---------------- seen somewhere else ----------------
+
+    /// <summary>
+    /// A film seen at the cinema or a friend's place: its ticket goes in the Ticket box and Memories.
+    /// When the library has it after all, that film is marked watched instead. Null: no such film.
+    /// </summary>
+    public async Task<(ItemDto Item, Lightcone.Host.Cinema.Ticket? Ticket, bool Review)?> SeenAsync(string id, DateTime when, CancellationToken ct)
+    {
+        if (Parse(id) is not { Kind: MediaKind.Movie } t)
+        {
+            return null;
+        }
+        var d = await DetailsAsync(t, ct);
+        var title = Tmdb.Str(d, "title") ?? "";
+        var year = Tmdb.Year(Tmdb.Str(d, "release_date"));
+        if (Owned(t, d, title, year) is { } mine)
+        {
+            var r = Cur.Cinema.Mark(mine, true);
+            return (Cur.Map.Item(mine), r.Ticket is { } p ? Cur.Host.Tickets.Edit(p.ItemId, p.Number, when: when) : null, r.Review);
+        }
+        var credits = d.TryGetProperty("credits", out var c) ? c : default;
+        var film = new MediaItem
+        {
+            Id = t.ItemId, Title = title, Kind = MediaKind.Movie, Year = year, SourceId = "tmdb", SourceName = "TMDB",
+            PosterUrl = Tmdb.Image(Tmdb.Str(d, "poster_path"), "w342"),
+            Duration = Tmdb.Int(d, "runtime") is { } m and > 0 ? m * 60 : null,
+            Genres = Tmdb.List(d, "genres").Select(g => Tmdb.Str(g, "name")).OfType<string>().ToList(),
+            Directors = Tmdb.List(credits, "crew").Where(p => Tmdb.Str(p, "job") == "Director").Select(p => Tmdb.Str(p, "name")).OfType<string>().Take(3).ToList(),
+        };
+        var seen = Cur.Cinema.Seen(film, when);
+        return (Missing(t, d, title, year), seen.Ticket, seen.Review);
     }
 
     // ---------------- endpoints ----------------

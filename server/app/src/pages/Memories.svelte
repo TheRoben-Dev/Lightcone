@@ -180,6 +180,7 @@
     <h2 class="label">Your first memory is one movie away</h2>
     <p class="dim">Watch a movie, or mark one you’ve already seen, and it’s kept here with its ticket, your stars and a note if you like.</p>
     <button class="btn primary" onclick={() => app.navigate('/movies')}>Browse movies</button>
+    <button class="btn" onclick={() => app.navigate('/search')}>Add a movie you’ve seen</button>
   </div>
 {:else}
   {#if memory}
@@ -213,9 +214,12 @@
     </div>
   {/if}
   {#if shown.length}
+    <div class="line">
     <p class="lead">
       {`${shown.length} ${shown.length === 1 ? 'movie' : 'movies'}${hours >= 1 ? `, ${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'} in the dark` : ''}.`}
     </p>
+    <button class="btn ghost" onclick={() => app.navigate('/search')}><Icon name="plus" size={18} />Add a movie you’ve seen</button>
+    </div>
   {/if}
 
   <div class="ruler" bind:clientWidth={room}></div>
@@ -351,6 +355,9 @@
   .chip { flex: none; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--panel); color: var(--dim); font-weight: 600; font-size: 14px; border: 1px solid var(--line); transition: background-color 0.2s, color 0.2s; }
   .chip.on { background: var(--panel-hi); color: var(--text); border-color: var(--accent); }
   .lead { margin: 0 var(--gutter) 24px; padding-top: 14px; font-size: 18px; }
+  .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; margin: 0 var(--gutter) 20px; padding-top: 10px; }
+  .line .lead { margin: 0; padding: 4px 0; }
+  .line .btn { margin-inline: -14px; }
 
   .head { margin: 0 var(--gutter) 6px; font-size: 32px; font-weight: 600; line-height: 1.1; }
   .ruler { height: 0; margin: 0 var(--gutter); }

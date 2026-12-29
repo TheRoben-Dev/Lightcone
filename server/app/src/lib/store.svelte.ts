@@ -43,6 +43,10 @@ class AppState {
   collecting = $state<import('./api').Item | null>(null);
   /** Picking what to download of this item. */
   downloading = $state<import('./api').Item | null>(null);
+  /** Asking which day this film, which Lightcone doesn't have, was seen. */
+  seeing = $state<import('./api').Item | null>(null);
+  /** One remembered film, opened from outside Memories. */
+  memory = $state<import('./api').Ticket | null>(null);
   /** After a finished movie: its ticket stub and the Review card (shown once the player has closed). */
   review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean } | null>(null);
 

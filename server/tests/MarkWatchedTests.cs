@@ -99,4 +99,33 @@ public sealed class MarkWatchedTests : IDisposable
         Assert.Null(_host.Tickets.Edit(t.ItemId, t.Number, note: " ")!.Note);
         Assert.Null(_host.Tickets.Edit("nope", 1, stars: 3));
     }
+
+    [Fact]
+    public void A_film_seen_at_the_cinema_counts_like_the_others()
+    {
+        var film = new MediaItem { Id = "tmdb:movie:9001", Title = "Doomsday Test", Kind = MediaKind.Movie, Year = 2026, SourceId = "tmdb", SourceName = "TMDB", Duration = 9600, Genres = ["Testing"] };
+        // Its ticket is the only record, so it prints with stubs switched off too.
+        _host.SaveSettings(_host.Settings with { TicketStubs = false });
+        var before = WatchStats.Compute(_host.Library);
+        var r = _cinema.Seen(film, DateTime.Now);
+        Assert.True(r.Review);
+        Assert.True(r.Ticket!.Marked);
+        _host.Tickets.Rate(film.Id, 4);
+        Assert.Equal(4, _host.Tickets.Of(film.Id)!.Stars);
+        Assert.Equal(r.Ticket.Number, _cinema.Seen(film, DateTime.Now).Ticket!.Number); // twice in a day: one ticket
+
+        var after = WatchStats.Compute(_host.Library, elsewhere: [r.Ticket]);
+        Assert.Equal(before.MoviesWatched + 1, after.MoviesWatched);
+        Assert.Equal(before.HoursWatched + 9600 / 3600.0, after.HoursWatched, 3);
+        Assert.True(after.HoursThisWeek > before.HoursThisWeek);
+
+        // Once the library has it and it's watched there, it isn't counted twice.
+        _host.Library.SetWatched(_movie, true);
+        var same = r.Ticket with { Title = _movie.Title.ToUpperInvariant(), Year = _movie.Year };
+        Assert.Equal(WatchStats.Compute(_host.Library).MoviesWatched, WatchStats.Compute(_host.Library, elsewhere: [same]).MoviesWatched);
+
+        Assert.True(_host.Tickets.Remove(film.Id, r.Ticket.Number));
+        Assert.False(_host.Tickets.Remove(film.Id, r.Ticket.Number));
+        Assert.Null(_host.Tickets.Of(film.Id));
+    }
 }

@@ -25,6 +25,8 @@
   import Tickets from './pages/Tickets.svelte';
   import CastPage from './pages/CastPage.svelte';
   import CollectSheet from './components/CollectSheet.svelte';
+  import SeenSheet from './components/SeenSheet.svelte';
+  import MemorySheet from './components/MemorySheet.svelte';
   import DownloadSheet from './components/DownloadSheet.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
@@ -184,6 +186,8 @@
   <ItemMenu />
   <CollectSheet />
   <DownloadSheet />
+  <SeenSheet />
+  {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}

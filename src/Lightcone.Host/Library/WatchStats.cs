@@ -1,3 +1,5 @@
+using Lightcone.Host.Cinema;
+
 namespace Lightcone.Host.Library;
 
 /// <summary>A show or genre on the stats page, with its watch time.</summary>
@@ -45,7 +47,8 @@ public sealed record WatchStats
     /// <summary>A day counts toward a streak with at least this much watched.</summary>
     public const double StreakMinutes = 5;
 
-    public static WatchStats Compute(MediaLibrary lib, DateTime? now = null)
+    /// <param name="elsewhere">Tickets of films no source has (seen at the cinema, say): they count too.</param>
+    public static WatchStats Compute(MediaLibrary lib, DateTime? now = null, IEnumerable<Ticket>? elsewhere = null)
     {
         var today = DateOnly.FromDateTime((now ?? DateTime.Now).ToLocalTime());
         var history = lib.History.Entries;
@@ -59,6 +62,15 @@ public sealed record WatchStats
 
         var watched = lib.All.Where(i => i.Kind is MediaKind.Movie or MediaKind.Episode && i.Playable && lib.IsWatched(i))
             .DistinctBy(i => i.Id).ToList();
+        // A film that has since landed in the library and is watched there counts once.
+        static string Film(string title, int? year) => $"{title.Trim().ToLowerInvariant()}|{year}";
+        var known = watched.Where(i => i.Kind == MediaKind.Movie).Select(i => Film(i.Title, i.Year)).ToHashSet();
+        var outside = (elsewhere ?? []).Where(t => !known.Contains(Film(t.Title, t.Year))).ToList();
+        foreach (var t in outside)
+        {
+            var day = DateOnly.FromDateTime(t.When.ToLocalTime());
+            perDay[day] = perDay.GetValueOrDefault(day) + (t.Runtime ?? 0);
+        }
         var recent = new List<(MediaItem, DateTime)>();
         foreach (var item in watched)
         {
@@ -120,6 +132,11 @@ public sealed record WatchStats
                 genreTime[g] = (s + (item.Duration ?? 0), c + 1);
             }
         }
+        foreach (var t in outside.Where(t => t.Genre != null))
+        {
+            var (s, c) = genreTime.GetValueOrDefault(t.Genre!);
+            genreTime[t.Genre!] = (s + (t.Runtime ?? 0), c + 1);
+        }
         var topGenres = genreTime.OrderByDescending(kv => kv.Value.Seconds).ThenByDescending(kv => kv.Value.Count).Take(5)
             .Select(kv => new StatsLine(kv.Key, kv.Value.Seconds / 3600, kv.Value.Count)).ToList();
 
@@ -130,11 +147,11 @@ public sealed record WatchStats
 
         return new WatchStats
         {
-            MoviesWatched = watched.Count(i => i.Kind == MediaKind.Movie),
+            MoviesWatched = watched.Count(i => i.Kind == MediaKind.Movie) + outside.DistinctBy(t => t.ItemId).Count(),
             EpisodesWatched = episodes.Count,
             ShowsStarted = started.Count,
             ShowsFinished = finished,
-            HoursWatched = watched.Sum(i => i.Duration ?? 0) / 3600,
+            HoursWatched = (watched.Sum(i => i.Duration ?? 0) + outside.Sum(t => t.Runtime ?? 0)) / 3600,
             HoursThisWeek = Hours(d => d >= weekStart && d <= today),
             HoursThisMonth = Hours(d => d >= monthStart && d <= today),
             HoursInLightcone = history.Sum(e => e.Seconds) / 3600,

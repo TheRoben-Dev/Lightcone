@@ -7,7 +7,7 @@
   import Row from '../components/Row.svelte';
   import Poster from '../components/Poster.svelte';
   import { app, itemPath } from '../lib/store.svelte';
-  import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList } from '../lib/actions';
+  import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList, seenElsewhere } from '../lib/actions';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
@@ -132,6 +132,8 @@
   const asked = $derived(about?.request?.status === 'open' ? about.request : null);
   const askedMissing = $derived(!!asked && (asked.seasons.length === 0 || missing.every((n) => asked.seasons.includes(n))));
   const creator = $derived(page?.people?.filter((p) => p.job === 'Creator').map((p) => p.name).join(', '));
+  // Out, or nearly: previews and other countries' premieres come before the date we know.
+  const canHaveSeen = $derived(item?.source === 'tmdb' && item.kind === 'movie' && (item.watched || !!about && (about.released || !!about.releaseDate && +new Date(about.releaseDate) - Date.now() < 30 * 86_400_000)));
   const outDate = $derived(about && !about.released && about.releaseDate ? new Date(about.releaseDate + 'T12:00:00').toLocaleDateString(locale(), { dateStyle: 'long' }) : '');
   async function ask(seasons: number[] = []) {
     if (!about || asking) return;
@@ -222,6 +224,9 @@
           {:else}
             <button class="btn primary big" disabled={asking} onclick={() => ask()}><Icon name="bell" size={18} />{asked ? 'Request it too' : 'Request'}</button>
           {/if}
+        {/if}
+        {#if canHaveSeen}
+          <button class="btn" class:on={item.watched} onclick={() => item && seenElsewhere(item)} title={item.watched ? 'Your ticket, stars and note' : 'Seen at the cinema or somewhere else'}><Icon name={item.watched ? 'ticket' : 'check'} size={18} />{item.watched ? 'Seen' : 'I’ve seen it'}</button>
         {/if}
         {#if about?.trailer && !trailer && !tv.on}
           <a class="btn" href={about.trailer} target="_blank" rel="noopener"><Icon name="trailer" size={18} />Trailer</a>

@@ -1,7 +1,7 @@
 <script lang="ts">
   // One remembered film: its ticket, your stars, the day you saw it, and a note to yourself.
   import { onDestroy } from 'svelte';
-  import { api, type Ticket } from '../lib/api';
+  import { api, elsewhere, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
@@ -56,6 +56,24 @@
     sound.play('success');
     void save({ stars: n });
   }
+  // Only films Lightcone doesn't have: their ticket is all there is to undo. Asked twice, for the note's sake.
+  let sure = $state(false);
+  async function remove() {
+    if (!sure) {
+      sure = true;
+      return;
+    }
+    clearTimeout(timer);
+    saved = note.trim();
+    try {
+      await api.removeMemory(ticket);
+      app.notify('Ticket removed', 'good');
+      onclose();
+      app.dirty++;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
   function redate(e: Event) {
     const v = (e.currentTarget as HTMLInputElement).value;
     if (!v || v === day) return;
@@ -83,7 +101,12 @@
     <div class="actions">
       {#if ticket.inLibrary}
         <button class="btn" onclick={() => { onclose(); sound.play('launch'); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
+      {/if}
+      {#if ticket.inLibrary || elsewhere(ticket)}
         <button class="btn" onclick={() => { onclose(); app.navigate(itemPath(ticket.itemId)); }}>Movie page</button>
+      {/if}
+      {#if elsewhere(ticket)}
+        <button class="btn ghost" onclick={remove}>{sure ? 'Remove for good?' : 'Remove'}</button>
       {/if}
       <button class="btn primary done" onclick={onclose}>Done</button>
     </div>

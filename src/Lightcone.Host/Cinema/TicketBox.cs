@@ -124,6 +124,21 @@ public sealed class TicketBox
         return true;
     }
 
+    /// <summary>Takes one stub out of the collection for good.</summary>
+    public bool Remove(string itemId, int number)
+    {
+        lock (_gate)
+        {
+            if (_state.Tickets.RemoveAll(t => t.ItemId == itemId && t.Number == number) == 0)
+            {
+                return false;
+            }
+            Save();
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
     private static Ticket Make(MediaItem item, DateTime when, int number) =>
         new(item.Id, item.Title, item.Year, item.PosterUrl, when, item.Duration, SeatFor(item.Id, when), number,
             Genre: item.Genres.FirstOrDefault(), Director: item.Directors.FirstOrDefault());

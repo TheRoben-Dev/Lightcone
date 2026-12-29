@@ -347,10 +347,22 @@ app.MapGet("/api/watchlist", async (CancellationToken ct) =>
 app.MapGet("/api/collections", (string? kind) =>
     Results.Ok(Cur.Map.Items(Cur.Host.Library.Collections(Enum.TryParse<MediaKind>(kind, true, out var k) ? k : null))));
 // Personal watch stats (this account). /api/stats is the server-wide stats API (Stats.cs).
-app.MapGet("/api/me/stats", () => Results.Ok(WatchStats.Compute(Cur.Host.Library)));
+app.MapGet("/api/me/stats", () => Results.Ok(WatchStats.Compute(Cur.Host.Library, elsewhere: Elsewhere())));
 
-app.MapPost("/api/watched", (IdFlagBody b) =>
+app.MapPost("/api/watched", async (WatchedBody b, CancellationToken ct) =>
 {
+    var when = b.When?.LocalDateTime;
+    if (BadDay(when))
+    {
+        return Results.BadRequest(new { error = "Pick a day that has already been." });
+    }
+    if (Discover.IsDatabaseId(b.Id))
+    {
+        // A film Lightcone doesn't have. Taking it back is removing its ticket (DELETE /api/memories).
+        return b.On && await discover.SeenAsync(b.Id, when ?? DateTime.Now, ct) is { } seen
+            ? Results.Ok(new { item = seen.Item, ticket = seen.Ticket == null ? null : TicketDto(seen.Ticket), review = seen.Review })
+            : Results.NotFound();
+    }
     if (Cur.Host.Library.Find(b.Id) is not { } item)
     {
         return Results.NotFound();
@@ -541,7 +553,7 @@ app.MapGet("/api/memories", () =>
     var all = Cur.Host.Tickets.All;
     var have = all.Select(t => t.ItemId).ToHashSet();
     var films = all.Select(t => (t.Title.ToLowerInvariant(), t.Year)).ToHashSet();
-    var stats = WatchStats.Compute(lib);
+    var stats = WatchStats.Compute(lib, elsewhere: Elsewhere());
     return Results.Ok(new
     {
         tickets = all.Select(TicketDto),
@@ -556,7 +568,7 @@ app.MapGet("/api/memories", () =>
 app.MapPut("/api/memories", async (MemoryBody b) =>
 {
     var when = b.When?.LocalDateTime;
-    if (when > DateTime.Now.AddDays(1) || when < new DateTime(1900, 1, 1))
+    if (BadDay(when))
     {
         return Results.BadRequest(new { error = "Pick a day that has already been." });
     }
@@ -572,6 +584,10 @@ app.MapPut("/api/memories", async (MemoryBody b) =>
     }
     return Results.Ok(TicketDto(t));
 });
+
+// Only films Lightcone doesn't have: the library would print the others again.
+app.MapDelete("/api/memories", (string id, int number) =>
+    Discover.IsDatabaseId(id) && Cur.Host.Tickets.Remove(id, number) ? Results.Ok() : Results.NotFound());
 
 app.MapPost("/api/rate", async (RateBody b) =>
 {
@@ -1197,9 +1213,13 @@ async Task RateOnServer(string id, int stars)
     }
 }
 
+static bool BadDay(DateTime? when) => when > DateTime.Now.AddDays(1) || when < new DateTime(1900, 1, 1);
+
+IEnumerable<Lightcone.Host.Cinema.Ticket> Elsewhere() => Cur.Host.Tickets.All.Where(t => Discover.IsDatabaseId(t.ItemId));
+
 object TicketDto(Lightcone.Host.Cinema.Ticket t) => new
 {
-    t.ItemId, t.Title, t.Year, poster = t.PosterUrl == null ? null : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director, t.Note,
+    t.ItemId, t.Title, t.Year, poster = t.PosterUrl is { } p && p.StartsWith("/api/", StringComparison.Ordinal) ? p : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director, t.Note, t.Marked,
     inLibrary = Cur.Host.Library.Find(t.ItemId) != null,
 };
 
@@ -1253,6 +1273,7 @@ internal sealed class PinState
 internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
+internal sealed record WatchedBody(string Id, bool On, DateTimeOffset? When);
 internal sealed record CastBody(string Id, string Target, double Position);
 internal sealed record CastAddressBody(string? Address);
 internal sealed record CastControlBody(string Target, string Command);

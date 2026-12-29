@@ -194,6 +194,22 @@ public sealed class Cinema
         }
     }
 
+    /// <summary>
+    /// A film Lightcone doesn't have, seen somewhere else on <paramref name="when"/>. Its ticket is
+    /// the only record of it, so it's printed whether or not Ticket stubs is on.
+    /// </summary>
+    public ReportResult Seen(MediaItem film, DateTime when)
+    {
+        lock (_gate)
+        {
+            if (!_host.Tickets.Backfilled)
+            {
+                _host.Tickets.Backfill(_host.Library);
+            }
+            return new(null, _host.Tickets.Add(film, when, marked: true), S.ReviewCard);
+        }
+    }
+
     /// <summary>Puts the lights back (the player closed without a final report, or a test).</summary>
     public void Up()
     {

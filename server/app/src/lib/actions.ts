@@ -56,6 +56,22 @@ export async function toggleWatched(item: Item): Promise<Item | null> {
   }
 }
 
+/** A film Lightcone doesn't have: ask when it was seen, or open the memory of it. */
+export async function seenElsewhere(item: Item) {
+  sound.play('confirm');
+  if (!item.watched) {
+    app.seeing = item;
+    return;
+  }
+  try {
+    const t = (await api.tickets()).find((x) => x.itemId === item.id);
+    if (t) app.memory = t;
+    else app.dirty++;
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+  }
+}
+
 export async function toggleWatchlist(item: Item): Promise<Item | null> {
   try {
     const updated = await api.setWatchlist(item.id, !item.onWatchlist);

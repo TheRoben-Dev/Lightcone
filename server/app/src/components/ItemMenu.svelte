@@ -2,7 +2,7 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { menu } from '../lib/menu.svelte';
-  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow, seenElsewhere } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
 
@@ -27,6 +27,9 @@
       <button class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>
       {#if item.source === 'tmdb' && item.request !== 'open'}
         <button class="row" onclick={() => run(() => requestTitle(item.id, item.title))}><Icon name="bell" /><span>Request</span></button>
+      {/if}
+      {#if item.source === 'tmdb' && item.kind === 'movie' && (item.watched || (item.year ?? 9999) <= new Date().getFullYear())}
+        <button class="row" onclick={() => run(() => seenElsewhere(item))}><Icon name={item.watched ? 'ticket' : 'check'} /><span>{item.watched ? 'Open the memory' : 'I’ve seen it'}</span></button>
       {/if}
       {#if item.kind === 'episode' && item.parentId}
         <button class="row" onclick={() => run(() => app.navigate(itemPath(item.parentId!)))}><Icon name="tv" /><span>Go to show</span></button>
