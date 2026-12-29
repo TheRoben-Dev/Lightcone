@@ -31,6 +31,8 @@
   import ShellUpdate from './components/ShellUpdate.svelte';
   import { tv, focus } from './lib/tv';
   import MiniPlayer from './components/MiniPlayer.svelte';
+  import CastRemote from './components/CastRemote.svelte';
+  import { gcast } from './lib/gcast.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
   import Ambient from './components/Ambient.svelte';
   import { music } from './lib/music.svelte';
@@ -129,7 +131,7 @@
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}" class:has-mini={!!music.current}>
+    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current}>
       <Nav />
       <main bind:this={main}>
         {#if r.name === 'home'}
@@ -174,6 +176,7 @@
         {/if}
       </main>
       <MiniPlayer />
+      <CastRemote />
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
@@ -207,6 +210,9 @@
   }
   .has-mini main {
     padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 92px);
+  }
+  .has-two main {
+    padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 162px);
   }
   .size-medium {
     --rail: calc(76px + var(--safe-left));

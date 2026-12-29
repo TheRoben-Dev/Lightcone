@@ -57,6 +57,7 @@ var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "reque
 var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
 var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
 clips.Start();
+var googleCast = new GoogleCast(opts, hostHelper, http);
 var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys);
 
 if (!accounts.Any)
@@ -329,7 +330,7 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         similar = Cur.Map.Items(similar),
         series = item.Kind is MediaKind.Movie ? Cur.Map.Items(Cur.Host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? Cur.Host.Library.MarkersOf(item) : null,
-        canCast = Cur.Host.Library.CanCast(item),
+        canCast = Cur.Host.Library.CanCast(item) || item is { Playable: true, Kind: MediaKind.Movie or MediaKind.Episode },
         canDownload = LibraryApi.CanDownload(item),
         recap = RecapFor(item),
         trivia = await TriviaFor(item, ct),
@@ -437,6 +438,63 @@ app.MapPost("/api/cast/control", async (CastControlBody b, CancellationToken ct)
     }
     return await Cur.Host.Library.CastControlAsync(target, cmd, ct) ? Results.Ok() : Results.Json(new { error = $"{target.Name} didn't answer." }, statusCode: 502);
 });
+
+// Google Cast (GoogleCast.cs): the server finds the screens and plays on them; the page is the remote.
+app.MapGet("/api/gcast/devices", async (HttpContext ctx, CancellationToken ct) =>
+{
+    googleCast.Saw(ctx.Request);
+    return Results.Ok((await googleCast.DevicesAsync(ct)).Select(d => new { key = d.Id, name = d.Name, product = d.Model, d.Address, d.Manual }));
+});
+app.MapGet("/api/gcast", () => Results.Ok(googleCast.PlaysOf(Cur.Account.Id).Select(CastDto).ToList()));
+app.MapPost("/api/gcast/play", async (CastRequest b, HttpContext ctx) =>
+{
+    googleCast.Saw(ctx.Request);
+    // Not tied to the page: a phone that locks right after the tap shouldn't call it off.
+    return await googleCast.PlayAsync(Cur.H, b, CancellationToken.None) is { } error
+        ? Results.Json(new { error }, statusCode: 502)
+        : Results.Ok(googleCast.PlayOf(Cur.Account.Id, b.Target) is { } p ? CastDto(p) : null);
+});
+app.MapPost("/api/gcast/control", async (CastCommandBody b) =>
+{
+    if (googleCast.PlayOf(Cur.Account.Id, b.Target) is not { } p)
+    {
+        return Results.Json(new { error = "Nothing is playing there any more." }, statusCode: 404);
+    }
+    return await p.ControlAsync(b.Command, b.Value, CancellationToken.None) is { } error ? Results.Json(new { error }, statusCode: 502) : Results.Ok(CastDto(p));
+});
+app.MapPost("/api/admin/gcast/devices", async (CastAddressBody b, CancellationToken ct) =>
+{
+    var (d, error) = await googleCast.AddAsync(b.Address ?? "", ct);
+    return d == null ? Results.Json(new { error }, statusCode: 400) : Results.Ok(new { key = d.Id, name = d.Name, product = d.Model, d.Address, d.Manual });
+});
+app.MapDelete("/api/admin/gcast/devices/{id}", (string id) => googleCast.Forget(id) ? Results.Ok() : Results.NotFound());
+
+object CastDto(CastPlay p)
+{
+    var ending = p.Ending;
+    p.Ending = null;
+    return new
+    {
+        key = p.Device.Id,
+        name = p.Device.Name,
+        item = p.Item == null ? null : Cur.Map.Item(p.Item),
+        next = p.Next == null ? null : Cur.Map.Item(p.Next),
+        state = p.State,
+        position = p.Position,
+        duration = p.Duration,
+        volume = p.Volume,
+        muted = p.Muted,
+        audio = p.Stream?.Audio,
+        audioTracks = p.Stream?.AudioTracks ?? [],
+        subtitle = p.Subtitle,
+        subtitles = p.Stream?.Subtitles.Where(t => !t.Image) ?? [],
+        markers = p.Stream?.Markers ?? [],
+        reason = p.Stream?.Reason,
+        stillWatching = p.StillWatching,
+        error = p.Error,
+        ending = ending == null || p.EndingItem == null ? null : new { item = Cur.Map.Item(p.EndingItem), ticket = ending.Ticket == null ? null : TicketDto(ending.Ticket), review = ending.Review },
+    };
+}
 
 // The pre-show (desktop PreShow): trailers of unwatched films from the library, same genre first.
 app.MapGet("/api/preshow", async (string id, CancellationToken ct) =>
@@ -960,8 +1018,11 @@ app.MapGet("/stream/{sid}/p", async (string sid, string u, HttpContext ctx) =>
 });
 
 app.MapGet("/stream/{sid}/{file}", (string sid, string file, HttpContext ctx) =>
+    Cur.Streams.Get(sid) is { } s ? StreamFile(s, file, ctx) : Results.NotFound());
+
+static IResult StreamFile(Streams.Session s, string file, HttpContext ctx)
 {
-    if (Cur.Streams.Get(sid) is not { } s || file.Contains("..", StringComparison.Ordinal) || file.Contains('/'))
+    if (file.Contains("..", StringComparison.Ordinal) || file.Contains('/'))
     {
         return Results.NotFound();
     }
@@ -971,13 +1032,63 @@ app.MapGet("/stream/{sid}/{file}", (string sid, string file, HttpContext ctx) =>
         return Results.NotFound();
     }
     ctx.Response.Headers.CacheControl = "no-cache";
-    var type = file.EndsWith(".m3u8", StringComparison.Ordinal) ? "application/vnd.apple.mpegurl" : "video/mp4";
     if (file.EndsWith(".m3u8", StringComparison.Ordinal))
     {
         // Until ffmpeg finishes, the playlist is an EVENT playlist that keeps growing.
-        return Results.Text(File.ReadAllText(path), type);
+        return Results.Text(File.ReadAllText(path), "application/vnd.apple.mpegurl");
     }
-    return Results.File(path, type, enableRangeProcessing: true);
+    return Results.File(path, "video/mp4", enableRangeProcessing: true);
+}
+
+// The same streams for a TV that fetches them itself (AirPlay, Google Cast). It has no sign-in, so the
+// address carries the stream's own random key: it opens this one stream, for as long as it runs.
+app.MapMethods("/tv/{key}/{file}", ["GET", "HEAD", "OPTIONS"], async (string key, string file, string? u, int? sub, double? shift, HttpContext ctx) =>
+{
+    var headers = ctx.Response.Headers;
+    headers.AccessControlAllowOrigin = "*";
+    headers.AccessControlAllowHeaders = "Content-Type, Accept-Encoding, Range";
+    headers.AccessControlExposeHeaders = "Content-Length, Content-Range, Accept-Ranges";
+    if (HttpMethods.IsOptions(ctx.Request.Method))
+    {
+        return Results.NoContent();
+    }
+    if (households.Loaded.Select(h => (House: h, Session: h.Streams.ByKey(key))).FirstOrDefault(x => x.Session != null) is not { Session: { } s } hit)
+    {
+        return Results.NotFound();
+    }
+    Cur.Value = hit.House;
+    switch (file)
+    {
+        case "direct" when s.Mode == "direct":
+            await hit.House.Streams.ProxyDirectAsync(s, ctx);
+            return Results.Empty;
+        case "p" when s.Mode == "server" && u != null:
+            await hit.House.Streams.ProxyHlsAsync(s, u, ctx, "/tv/" + key);
+            return Results.Empty;
+        case "poster":
+            return hit.House.Host.Library.Find(s.ItemId) is { } item && Cur.Map.Item(item).Poster is { } link && await images.GetAsync(link[(link.LastIndexOf('/') + 1)..], ctx.RequestAborted) is { } img
+                ? Results.File(img.Path, img.Type) : Results.NotFound();
+        case "master.m3u8" when s.Subtitles.FirstOrDefault(t => t.Index == sub) is { Image: false } track:
+            return Results.Text(TvPlaylist.Master(track, shift ?? 0), "application/vnd.apple.mpegurl");
+    }
+    if (file.StartsWith("sub-", StringComparison.Ordinal) && int.TryParse(Path.GetFileNameWithoutExtension(file)[4..], out var index) && s.Subtitles.Any(t => t.Index == index && !t.Image))
+    {
+        if (file.EndsWith(".m3u8", StringComparison.Ordinal))
+        {
+            return Results.Text(TvPlaylist.Subtitle(index, shift ?? 0, hit.House.Streams.ProbeOf(s.ItemId)?.Duration ?? 36000), "application/vnd.apple.mpegurl");
+        }
+        return await hit.House.Streams.SubtitleAsync(s, index, ctx.RequestAborted) is { } f
+            ? Results.Text(SubtitleStyling.ToVtt(await File.ReadAllTextAsync(f.Path, ctx.RequestAborted), hit.House.Host.Settings, shift ?? 0, ctx.Request.Query.ContainsKey("hls")), "text/vtt; charset=utf-8")
+            : Results.NotFound();
+    }
+    if (file == "index.m3u8" && File.Exists(Path.Combine(s.Dir, file)))
+    {
+        // It grows while the film plays, and a player may take that for live TV and start at its end.
+        headers.CacheControl = "no-cache";
+        var list = await File.ReadAllTextAsync(Path.Combine(s.Dir, file), ctx.RequestAborted);
+        return Results.Text(list.Replace("#EXTM3U\n", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n", StringComparison.Ordinal), "application/vnd.apple.mpegurl");
+    }
+    return StreamFile(s, file, ctx);
 });
 
 // ---------------- updates ----------------
@@ -1057,6 +1168,7 @@ foreach (var page in new[] { "item", "play", "cast" })
 
 app.Lifetime.ApplicationStopping.Register(() =>
 {
+    googleCast.Dispose();
     foreach (var h in households.Loaded)
     {
         h.Dispose();
@@ -1142,6 +1254,7 @@ internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
 internal sealed record CastBody(string Id, string Target, double Position);
+internal sealed record CastAddressBody(string? Address);
 internal sealed record CastControlBody(string Target, string Command);
 internal sealed record SubFetchBody(string Session, string Result);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);

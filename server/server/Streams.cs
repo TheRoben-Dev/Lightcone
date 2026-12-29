@@ -16,7 +16,11 @@ namespace Lightcone.Web;
 /// Dts / TrueHd / Opus: decodes or passes those through (to a soundbar or receiver).
 /// </summary>
 public sealed record DeviceCaps(bool Hls = true, bool Hevc = false, bool Av1 = false, bool Hdr = false, bool DolbyVision = false, bool Ac3 = false, bool Eac3 = false, bool Flac = true,
-    bool Mkv = false, bool Tracks = false, bool Dts = false, bool TrueHd = false, bool Opus = false);
+    bool Mkv = false, bool Tracks = false, bool Dts = false, bool TrueHd = false, bool Opus = false)
+{
+    /// <summary>Tallest H.264 picture it decodes (0: any). Older Chromecasts stop at 1080p.</summary>
+    public int MaxH264Height { get; init; }
+}
 
 public sealed record AudioTrack(int Index, string Codec, int Channels, string? Language, string? Title, bool Default);
 
@@ -31,7 +35,11 @@ public sealed record ProbeInfo(string Container, double Duration, string VideoCo
 /// <summary>A chapter in the file (seconds); the title is null for the plain "Chapter 3" kind.</summary>
 public sealed record Chapter(double Start, string? Title);
 
-public sealed record PlayRequest(string Id, double Start = 0, int? Audio = null, DeviceCaps? Caps = null, string? Quality = null, double? AudioDelay = null);
+public sealed record PlayRequest(string Id, double Start = 0, int? Audio = null, DeviceCaps? Caps = null, string? Quality = null, double? AudioDelay = null)
+{
+    /// <summary>Always an HLS stream, never the file itself: a TV that fetches it (AirPlay) can then show the subtitles too.</summary>
+    public bool Hls { get; init; }
+}
 
 /// <summary>The answer to a play request: where the video element should point and how its clock maps to the film.</summary>
 public sealed record PlayResponse(
@@ -53,6 +61,12 @@ public sealed record PlayResponse(
 
     /// <summary>Audio delay in effect, in seconds (0 when the server can't shift this stream).</summary>
     public double AudioDelay { get; init; }
+
+    /// <summary>
+    /// The same stream at an address that needs no sign-in, for a TV that fetches it by itself (AirPlay,
+    /// Google Cast): those never send this browser's cookie. The key in it lasts as long as the stream.
+    /// </summary>
+    public string TvUrl { get; init; } = "";
 
     /// <summary>The quality asked for, and whether other qualities can be picked.</summary>
     public string Quality { get; init; } = "original";
@@ -96,6 +110,8 @@ public sealed class Streams : IDisposable
     public sealed class Session
     {
         public required string Id { get; init; }
+        /// <summary>Opens this stream without signing in (see <see cref="PlayResponse.TvUrl"/>).</summary>
+        public string Key { get; } = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         public required string Device { get; init; }
         public required string ItemId { get; init; }
         public required string Mode { get; init; }
@@ -152,6 +168,31 @@ public sealed class Streams : IDisposable
             return s;
         }
         return null;
+    }
+
+    /// <summary>The stream a sign-in-free address belongs to.</summary>
+    public Session? ByKey(string key)
+    {
+        var s = _sessions.Values.FirstOrDefault(s => s.Key == key);
+        if (s != null)
+        {
+            s.LastUsed = DateTime.UtcNow;
+        }
+        return s;
+    }
+
+    /// <summary>Seconds of the film a remux has ready, counted from its start.</summary>
+    public static double Ready(Session s)
+    {
+        try
+        {
+            return File.ReadLines(Path.Combine(s.Dir, "index.m3u8")).Where(l => l.StartsWith("#EXTINF:", StringComparison.Ordinal))
+                .Sum(l => double.TryParse(l[8..].TrimEnd(','), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0);
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
     }
 
     // ---------------- probing ----------------
@@ -285,7 +326,7 @@ public sealed class Streams : IDisposable
 
     internal static bool VideoOk(ProbeInfo p, DeviceCaps c) => p.VideoCodec switch
     {
-        "h264" => true,
+        "h264" => c.MaxH264Height == 0 || p.Height <= c.MaxH264Height,
         "hevc" => c.Hevc,
         "av1" => c.Av1,
         _ => false,
@@ -338,7 +379,7 @@ public sealed class Streams : IDisposable
         return p.Audio.FirstOrDefault(a => a.Default) ?? p.Audio.FirstOrDefault();
     }
 
-    private static bool LangMatches(string? track, string want) =>
+    internal static bool LangMatches(string? track, string want) =>
         track != null && (track.StartsWith(want, StringComparison.OrdinalIgnoreCase) ||
                           (want == "en" && track == "eng") || (want == "sv" && track is "swe" or "sve"));
 
@@ -362,6 +403,7 @@ public sealed class Streams : IDisposable
             AudioDelay = res.Mode is "remux" or "transcode" ? delay : 0,
             Quality = QualityFor(req, item).Id,
             CanConvert = _host.Library.CanConvert(item),
+            TvUrl = _sessions.TryGetValue(res.Session, out var made) ? "/tv/" + made.Key + res.Url[("/stream/" + made.Id).Length..] : "",
         };
     }
 
@@ -447,7 +489,7 @@ public sealed class Streams : IDisposable
                 $"/stream/{id}/p?u={B64(q)}", 0, duration, audio?.Index, probe.Audio, [], markers, $"Converted by {source.Name} to {quality.Label}.");
         }
 
-        if (lavfi == null && af == "" && videoOk && DirectOk(probe, audio, caps) is { } contentType)
+        if (lavfi == null && af == "" && videoOk && !req.Hls && DirectOk(probe, audio, caps) is { } contentType)
         {
             var s = new Session { Id = id, Device = device, ItemId = item.Id, Mode = "direct", Dir = dir, Input = url, Subtitles = probe.Subtitles, ContentType = contentType };
             return Register(s, $"/stream/{id}/direct", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, "Direct play: the file as it is.");
@@ -718,7 +760,7 @@ public sealed class Streams : IDisposable
     /// <summary>Plays the original file through the server, with Range support (Safari needs it).</summary>
     public async Task ProxyDirectAsync(Session s, HttpContext ctx)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, s.Input);
+        using var req = new HttpRequestMessage(HttpMethods.IsHead(ctx.Request.Method) ? HttpMethod.Head : HttpMethod.Get, s.Input);
         if (ctx.Request.Headers.Range.ToString() is { Length: > 0 } range)
         {
             req.Headers.TryAddWithoutValidation("Range", range);
@@ -746,8 +788,9 @@ public sealed class Streams : IDisposable
     }
 
     /// <summary>Plex / Jellyfin HLS through the server: playlists are rewritten so every URI comes back here.</summary>
-    public async Task ProxyHlsAsync(Session s, string encoded, HttpContext ctx)
+    public async Task ProxyHlsAsync(Session s, string encoded, HttpContext ctx, string? prefix = null)
     {
+        prefix ??= "/stream/" + s.Id;
         string url;
         try
         {
@@ -777,14 +820,14 @@ public sealed class Streams : IDisposable
                 var l = line.TrimEnd('\r');
                 if (l.Length > 0 && !l.StartsWith('#'))
                 {
-                    sb.Append($"/stream/{s.Id}/p?u={B64(new Uri(baseUri, l).ToString())}\n");
+                    sb.Append($"{prefix}/p?u={B64(new Uri(baseUri, l).ToString())}\n");
                 }
                 else if (l.Contains("URI=\"", StringComparison.Ordinal))
                 {
                     var i = l.IndexOf("URI=\"", StringComparison.Ordinal) + 5;
                     var j = l.IndexOf('"', i);
                     var abs = new Uri(baseUri, l[i..j]).ToString();
-                    sb.Append(l[..i]).Append($"/stream/{s.Id}/p?u={B64(abs)}").Append(l[j..]).Append('\n');
+                    sb.Append(l[..i]).Append($"{prefix}/p?u={B64(abs)}").Append(l[j..]).Append('\n');
                 }
                 else
                 {

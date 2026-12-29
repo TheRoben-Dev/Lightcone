@@ -92,6 +92,18 @@ cmp "$f" "$WORK/film" || fail "the downloaded file differs from the uploaded one
 part="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$URL/api/download?id=$q")"
 [ "$part" = 206 ] || fail "a partial download answered $part, not 206"
 
+step "Google Cast: a pretend Chromecast on the host is found through the helper and plays the movie"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/cast.key" -out "$WORK/cast.pem" -days 2 -subj /CN=cast 2>/dev/null
+castip="$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+python3 -I "$ROOT/server/tests/fake_chromecast.py" --cert "$WORK/cast.pem" --key "$WORK/cast.key" --log "$WORK/cast.log" --address "$castip" --name "CI TV" >"$WORK/cast.out" 2>&1 &
+castpid=$!
+sleep 2
+api GET /api/gcast/devices | tee /dev/stderr | grep -q '"name":"CI TV"' || { cat "$WORK/cast.out"; fail "the pretend Chromecast wasn't found"; }
+api POST /api/gcast/play -d "{\"id\":\"$mid\",\"target\":\"0123456789abcdef\"}" >"$WORK/cast.json" || { cat "$WORK/cast.log" "$WORK/cast.out"; fail "casting didn't start"; }
+grep '"fetched"' "$WORK/cast.log" || fail "the screen never got the picture"
+api POST /api/gcast/control -d '{"target":"0123456789abcdef","command":"stop"}' >/dev/null || true
+kill "$castpid" 2>/dev/null || true
+
 step "Stats API and monitor tokens"
 st="$(api GET /api/stats)"
 echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \

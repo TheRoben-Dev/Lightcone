@@ -402,7 +402,7 @@
   </article>
 {/if}
 
-{#if page?.canCast && target}<CastSheet open={casting} item={target} position={resumable ? (target.position ?? 0) : 0} onclose={() => (casting = false)} />{/if}
+{#if page?.canCast && target}<CastSheet open={casting} item={target} apps={!page.item.id.startsWith('local-')} position={resumable ? (target.position ?? 0) : 0} onclose={() => (casting = false)} />{/if}
 
 <style>
   .plink:hover { text-decoration: underline; }

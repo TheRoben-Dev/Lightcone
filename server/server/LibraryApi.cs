@@ -78,9 +78,7 @@ internal static class LibraryApi
         // ---- what plays next ----
         app.MapPost("/api/next", (NextBody b) =>
         {
-            var next = b.Shuffle != null ? Shuffled(b.Shuffle, b.After, b.Played ?? [])
-                : b.List != null ? InList(b.List, b.After)
-                : b.After != null && Lib.Find(b.After) is { } a ? Lib.NextAfter(a) : null;
+            var next = Next(b.After, b.Shuffle, b.List, b.Played ?? []);
             return next == null ? Results.NoContent() : Results.Ok(Cur.Map.Item(next));
         });
 
@@ -209,6 +207,12 @@ internal static class LibraryApi
         }
         return res.Content.Headers.ContentType?.MediaType switch { "video/mp4" => ".mp4", "video/webm" => ".webm", "audio/flac" => ".flac", "audio/mpeg" => ".mp3", _ => ".mkv" };
     }
+
+    /// <summary>What plays after a title: from a shuffle, a collection or festival night, or the show itself.</summary>
+    internal static MediaItem? Next(string? after, string? shuffle, string? list, IReadOnlyCollection<string> played) =>
+        shuffle != null ? Shuffled(shuffle, after, played)
+        : list != null ? InList(list, after)
+        : after != null && Lib.Find(after) is { } a ? Lib.NextAfter(a) : null;
 
     /// <summary>A random episode not played in this shuffle, unwatched ones more often (as on desktop).</summary>
     private static MediaItem? Shuffled(string show, string? after, IReadOnlyCollection<string> played)

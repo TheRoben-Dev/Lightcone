@@ -24,7 +24,7 @@ import subprocess
 import sys
 import urllib.request
 
-VERSION = "2"
+VERSION = "3"
 SOCKET = os.environ.get("LIGHTCONE_HOST_SOCKET", "/run/lightcone/host.sock")
 INSTALL = os.environ.get("LIGHTCONE_INSTALL_DIR", "/opt/lightcone-server")
 ETC = "/etc/lightcone"
@@ -544,7 +544,85 @@ def status(_req):
             "hwaccel": env.get("LIGHTCONE_HWACCEL", "none"), "disks": disks}
 
 
+# ---------------- the home network (the companion's container can't hear multicast) ----------------
+
+CAST_SERVICE = "_googlecast._tcp.local"
+VIRTUAL_IF = re.compile(r"^(lo|docker|br-|veth|virbr|tailscale|wg|tun|tap|cni|flannel|podman)")
+
+
+def lan_addresses():
+    """The server's own IPv4 addresses on real networks: [{"address", "prefix"}]."""
+    out = []
+    for link in json.loads(run("ip", "-j", "-4", "addr", "show", "up", timeout=10).stdout or "[]"):
+        if VIRTUAL_IF.match(link.get("ifname", "")):
+            continue
+        for a in link.get("addr_info", []):
+            if a.get("scope") == "global" and a.get("local"):
+                out.append({"address": a["local"], "prefix": a.get("prefixlen", 24)})
+    return out
+
+
+def cast_discover(_req):
+    """Asks the network for Google Cast devices and passes the raw mDNS answers on; the companion reads them."""
+    import base64
+    import select
+    group = ("224.0.0.251", 5353)
+    addresses = lan_addresses()
+    name = b"".join(bytes([len(p)]) + p.encode() for p in CAST_SERVICE.split(".")) + b"\0"
+    head = b"\0\0\0\0\0\1\0\0\0\0\0\0"
+    socks, asks = [], []
+    for a in addresses:
+        # Port of our own: devices answer it directly.
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.bind((a["address"], 0))
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(a["address"]))
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+            socks.append(s)
+            asks.append((s, head + name + b"\0\x0c\x80\x01"))
+        except OSError:
+            s.close()
+    # The shared mDNS port: answers to the whole group, which firewalls such as ufw let through.
+    m = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        m.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        m.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        m.bind(("", 5353))
+        for a in addresses:
+            m.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(group[0]) + socket.inet_aton(a["address"]))
+        m.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        socks.append(m)
+        asks.append((m, head + name + b"\0\x0c\0\x01"))
+    except OSError:
+        m.close()
+    packets, seen = [], set()
+    try:
+        start = time.monotonic()
+        asked = 0
+        while time.monotonic() - start < 3 and len(packets) < 200:
+            if asked < 2 and time.monotonic() - start >= asked * 0.8:
+                asked += 1
+                for s, q in asks:
+                    try:
+                        s.sendto(q, group)
+                    except OSError:
+                        pass
+            for s in select.select(socks, [], [], 0.2)[0] if socks else []:
+                try:
+                    data, (sender, _port) = s.recvfrom(9000)
+                except OSError:
+                    continue
+                if b"_googlecast" in data and data[2] & 0x80 and (sender, data) not in seen:
+                    seen.add((sender, data))
+                    packets.append({"from": sender, "data": base64.b64encode(data).decode()})
+    finally:
+        for s in socks:
+            s.close()
+    return {"addresses": addresses, "port": int(read_env().get("LIGHTCONE_PORT") or 8650), "packets": packets}
+
+
 COMMANDS = {
+    "cast.discover": cast_discover,
     "status": status,
     "mounts.list": mounts_list,
     "mounts.add": mounts_add,

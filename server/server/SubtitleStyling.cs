@@ -131,5 +131,44 @@ public static class SubtitleStyling
         return string.Create(Inv, $"{cs / 360000}:{cs / 6000 % 60:00}:{cs / 100 % 60:00}.{cs % 100:00}");
     }
 
+    /// <summary>
+    /// The lines of an .ass file as WebVTT, for TVs that draw subtitles themselves (AirPlay, Google Cast).
+    /// Styling is left to the TV; drawings are dropped, line breaks kept, and the height follows the setting.
+    /// </summary>
+    public static string ToVtt(string ass, AppSettings s, double shift = 0, bool inHls = false)
+    {
+        var place = s.SubtitlePosition < 100 ? $" line:{Math.Clamp(s.SubtitlePosition, 50, 100) - 6}%" : "";
+        var cues = new List<(double From, double To, string Text)>();
+        foreach (var raw in ass.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var p = line.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase) ? line.Split(',', 10) : [];
+            if (p.Length < 10 || Time(p[1]) is not { } a || Time(p[2]) is not { } b || b + shift <= 0 || b <= a
+                || System.Text.RegularExpressions.Regex.IsMatch(p[9], @"\{[^}]*\\p[1-9]"))
+            {
+                continue;
+            }
+            var text = System.Text.RegularExpressions.Regex.Replace(p[9], @"\{[^}]*\}", "")
+                .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\\h", " ");
+            text = string.Join('\n', text.Replace("\\n", "\\N").Split("\\N").Select(t => t.Trim()).Where(t => t.Length > 0));
+            if (text.Length > 0)
+            {
+                cues.Add((Math.Max(0, a + shift), b + shift, text));
+            }
+        }
+        var sb = new StringBuilder(inHls ? "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n" : "WEBVTT\n\n");
+        foreach (var c in cues.OrderBy(c => c.From))
+        {
+            sb.Append($"{Clock(c.From)} --> {Clock(c.To)}{place}\n{c.Text}\n\n");
+        }
+        return sb.ToString();
+    }
+
+    private static string Clock(double t)
+    {
+        var ms = (long)Math.Round(t * 1000);
+        return string.Create(Inv, $"{ms / 3600000:00}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}.{ms % 1000:000}");
+    }
+
     private static string Num(double v) => v.ToString("0.##", Inv);
 }

@@ -100,10 +100,36 @@ export interface AudioTrack { index: number; codec: string; channels: number; la
 export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
 export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
 
+/** What a Google Cast screen is doing; the server is in charge of it, this page is a remote. */
+export interface CastState {
+  key: string;
+  name: string;
+  item?: Item | null;
+  next?: Item | null;
+  state: 'loading' | 'playing' | 'paused' | 'ended';
+  position: number;
+  duration: number;
+  volume: number;
+  muted: boolean;
+  audio?: number | null;
+  audioTracks: AudioTrack[];
+  subtitle?: number | null;
+  subtitles: SubtitleTrack[];
+  markers: Marker[];
+  reason?: string | null;
+  stillWatching: boolean;
+  error?: string | null;
+  ending?: { item: Item; ticket?: Ticket | null; review: boolean } | null;
+}
+export interface CastTarget { key: string; name: string; product: string; address?: string; manual?: boolean }
+export interface CastPlayBody { id: string; target: string; position: number; audio?: number | null; subtitle?: number | null; subtitlesOff?: boolean; subDelay?: number; audioDelay?: number; quality?: string | null; shuffle?: string | null; list?: string | null }
+
 export interface PlayResponse {
   session: string;
   mode: 'direct' | 'remux' | 'transcode' | 'server';
   url: string;
+  /** The same stream for a TV, which has no sign-in: the address holds a key for this stream alone. */
+  tvUrl: string;
   offset: number;
   duration: number;
   audio?: number | null;
@@ -224,6 +250,12 @@ export const api = {
   subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
   castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
   cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),
+  gcastDevices: () => get<CastTarget[]>('/api/gcast/devices'),
+  gcast: () => get<CastState[]>('/api/gcast'),
+  gcastPlay: (b: CastPlayBody) => post<CastState>('/api/gcast/play', b),
+  gcastControl: (target: string, command: string, value?: number) => post<CastState>('/api/gcast/control', { target, command, value }),
+  gcastAdd: (address: string) => post<CastTarget>('/api/admin/gcast/devices', { address }),
+  gcastForget: (key: string) => del<void>(`/api/admin/gcast/devices/${encodeURIComponent(key)}`),
   castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
   preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
   memories: () => get<Memories>('/api/memories'),
@@ -242,7 +274,7 @@ export const api = {
   unlinkLights: (key: string) => del(`/api/lights?key=${encodeURIComponent(key)}`),
   testLights: (key: string) => post('/api/lights/test', { key }),
   surprise: (maxMinutes?: number) => post<Item>('/api/surprise', { movies: true, shows: true, maxMinutes }),
-  play: (id: string, start: number, caps: DeviceCaps, opts: { audio?: number | null; quality?: string | null; audioDelay?: number | null } = {}) =>
+  play: (id: string, start: number, caps: DeviceCaps, opts: { audio?: number | null; quality?: string | null; audioDelay?: number | null; hls?: boolean } = {}) =>
     post<PlayResponse>('/api/play', { id, start, caps, ...opts }),
   next: (b: { after?: string | null; shuffle?: string | null; list?: string | null; played?: string[] }) => post<Item | null>('/api/next', b),
   choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number }) => post<void>('/api/choice', b),

@@ -30,6 +30,10 @@
   let canCast = $state(false);
   let casting = $state(false);
   let castOn = false;
+  // AirPlay: the TV fetches the stream itself and draws the picture, so what this page draws on top
+  // (styled subtitles) stays behind. Text subtitles then go inside the stream instead.
+  let wireless = $state(false);
+  let awayHinted = false;
 
   let { id, startAt, shuffle = null, list = null }: { id: string; startAt: number | null; shuffle?: string | null; list?: string | null } = $props();
 
@@ -207,9 +211,21 @@
     document.addEventListener('fullscreenchange', onFs);
     document.addEventListener('webkitfullscreenchange', onFs);
     const sleeper = window.setInterval(sleepTick, 1000);
+    const onWireless = () => {
+      const on = !!(video as HTMLVideoElement & { webkitCurrentPlaybackTargetIsWireless?: boolean }).webkitCurrentPlaybackTargetIsWireless;
+      if (on === wireless) return;
+      wireless = on;
+      if (on && !awayHinted && (location.protocol === 'https:' || location.hostname.endsWith('.ts.net'))) {
+        awayHinted = true;
+        app.notify('Nothing on the TV? Open Lightcone with the server’s home address, so the TV can reach it.');
+      }
+      if (subIndex != null) setSubtitle(subIndex);
+      else showTextTrack(false);
+    };
     const avail = (e: Event) => (airplay = (e as Event & { availability: string }).availability === 'available');
     if (!native) {
       video.addEventListener('webkitplaybacktargetavailabilitychanged', avail);
+      video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', onWireless);
       pipOk = !!document.pictureInPictureEnabled || 'webkitSupportsPresentationMode' in video;
     }
     return () => {
@@ -258,7 +274,7 @@
         recap = null;
         if (!go) return;
       }
-      canCast = !!page.canCast && !extra;
+      canCast = !!page.canCast && !extra && !native;
       card = fromTop && app.settings?.featureCard !== false;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
       if (pre.length) {
@@ -284,7 +300,7 @@
     const first = !res || !!trailer;
     const keepSub = subIndex;
     firstFrame = false;
-    const r = await api.play(playId, start, caps, { audio: audio ?? (first ? null : res?.audio), quality, audioDelay: first ? null : audioDelay });
+    const r = await api.play(playId, start, caps, { audio: audio ?? (first ? null : res?.audio), quality, audioDelay: first ? null : audioDelay, hls: wireless && subPicked && keepSub != null });
     disposeSubs();
     hls?.destroy();
     hls = null;
@@ -306,7 +322,8 @@
       hls.loadSource(r.url);
       hls.attachMedia(video);
     } else {
-      video.src = r.url;
+      // Apple plays it natively, and AirPlay hands this address to the TV: use the one that needs no sign-in.
+      video.src = caps.hls ? new URL(r.tvUrl, location.href).href : r.url;
     }
     if (r.mode === 'direct' || r.mode === 'server') {
       // The whole file is there: seek inside it.
@@ -364,6 +381,11 @@
       nativeSubtitle(index);
       return;
     }
+    if (wireless && res) {
+      void airSubtitle(index);
+      return;
+    }
+    showTextTrack(false);
     if (index == null || !res) return;
     const track = res.subtitles.find((s) => s.index === index);
     if (!track) return;
@@ -384,6 +406,44 @@
         timeOffset,
       });
     }
+  }
+
+  /** The subtitle inside an AirPlay stream, shown by the TV. */
+  function showTextTrack(on: boolean) {
+    if (native || !video?.textTracks) return;
+    for (const t of Array.from(video.textTracks)) if (t.kind === 'subtitles' || t.kind === 'captions') t.mode = on ? 'showing' : 'disabled';
+  }
+  async function airSubtitle(index: number | null) {
+    if (!res) return;
+    const track = index == null ? null : res.subtitles.find((s) => s.index === index);
+    if (!track) {
+      showTextTrack(false);
+      return;
+    }
+    if (track.image || res.mode === 'server') {
+      showTextTrack(false);
+      app.notify(track.image ? 'Picture subtitles can’t be shown over AirPlay.' : 'Subtitles can’t be shown over AirPlay at this quality.');
+      return;
+    }
+    if (res.mode === 'direct') {
+      // A plain file has nowhere to put them: carry on from here as a stream that does.
+      subPicked = true;
+      await startStream(video.currentTime, res.audio);
+      return;
+    }
+    const src = new URL(res.tvUrl.replace('index.m3u8', `master.m3u8?sub=${track.index}&shift=${(subDelay - res.offset).toFixed(2)}`), location.href).href;
+    if (video.src !== src) {
+      const at = video.currentTime;
+      const wasPaused = video.paused && !loading;
+      video.src = src;
+      video.addEventListener('loadedmetadata', () => {
+        if (at > 0) video.currentTime = at;
+        showTextTrack(true);
+      }, { once: true });
+      applyRate();
+      if (!wasPaused) await video.play().catch(() => (paused = true));
+    }
+    showTextTrack(true);
   }
 
   /** Native player: embedded tracks of a direct-played file switch in place; otherwise the server's subtitle file is side-loaded. */
@@ -804,6 +864,7 @@
       subs.setCurrentTime(video.paused, video.currentTime + at);
     }
     if (pgs) pgs.timeOffset = at;
+    if (wireless && subIndex != null) later(() => setSubtitle(subIndex));
     if (nv && subIndex != null && res?.mode !== 'direct') later(() => nativeSubtitle(subIndex));
     if (item) void api.choice({ id: item.id, subDelay }).catch(() => {});
   }
@@ -1066,7 +1127,7 @@
         {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
           <button class="btn ghost" onclick={() => { sheet = 'audio'; sound.play('confirm'); }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
-        {#if canCast && !trailer}
+        {#if (canCast || airplay) && !trailer}
           <button class="btn ghost" onclick={() => { video.pause(); casting = true; sound.play('confirm'); }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
         {/if}
         {#if res && !trailer && item && !id.startsWith('extra:')}
@@ -1143,8 +1204,10 @@
   {/if}
 </div>
 
-{#if canCast && item}
-  <CastSheet open={casting} {item} position={now} onclose={() => { casting = false; if (castOn) close(); }} oncast={() => { report('paused'); castOn = true; }} />
+{#if (canCast || airplay) && item}
+  <CastSheet open={casting} {item} position={now} apps={!item.id.startsWith('local-')} air={airplay ? () => { casting = false; showAirplay(); void video.play().catch(() => {}); } : undefined}
+    how={{ audio: res?.audio, subtitle: subIndex, subtitlesOff: subIndex == null, subDelay, audioDelay, quality, shuffle, list }}
+    ongcast={close} onclose={() => { casting = false; if (castOn) close(); }} oncast={() => { report('paused'); castOn = true; }} />
 {/if}
 
 <Sheet open={sheet === 'audio'} onclose={() => (sheet = '')} title="Audio">

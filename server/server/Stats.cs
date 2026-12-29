@@ -383,6 +383,10 @@ public sealed class Stats
 
     private static StatsDevice WebDevice(Streams.Session st, Lookup lookup, string? address)
     {
+        if (st.Device.StartsWith("cast:", StringComparison.Ordinal))
+        {
+            return new StatsDevice(st.Device, "Google Cast", "Google Cast", "other", null, address);
+        }
         var d = lookup.Devices.GetValueOrDefault(st.Device);
         return new StatsDevice(st.Device, d?.Name ?? "Browser", d?.Kind == "app" ? "Lightcone" : "Lightcone Web", d?.Kind == "app" ? "app" : "web", null, address);
     }

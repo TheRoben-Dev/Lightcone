@@ -45,6 +45,10 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
   admins see requests under Search › Requests. Notifications are turned on per device there or in Settings ›
   Account; they need the https address (see [below](#an-https-address-with-tailscale)), and on iPhone and iPad
   the Home Screen app, added from that address. They go through the browser maker's push service, encrypted end to end.
+- **On the TV:** the screen button on a movie, episode or in the player lists Chromecasts and Google TVs on the
+  server's home network. The server starts them, so it works from any browser, iPhone included. AirPlay is in
+  the player on Safari (iPhone, iPad, Mac). The TV fetches the film from the server's address at home; set
+  `LIGHTCONE_CAST_URL` (such as `http://192.168.1.10:8650`) in the `.env` next to the compose file if it picks the wrong one.
 - **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
   read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
 - **Game clips**: a Clips page shared with everyone on the server, apart from movies and shows. Off until an admin turns it
