@@ -41,12 +41,35 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
   only talk to the server. This product uses the TMDB API but is not endorsed or certified by TMDB.
 - **Requests and notifications:** titles that aren't in the library get a Request button. The owner and
   admins see requests under Search › Requests. Notifications are turned on per device there or in Settings ›
-  Account; they need the https address (`sudo tailscale serve --bg 8650`), and on iPhone and iPad the
-  Home Screen app. They go through the browser maker's push service, encrypted end to end.
+  Account; they need the https address (see [below](#an-https-address-with-tailscale)), and on iPhone and iPad
+  the Home Screen app, added from that address. They go through the browser maker's push service, encrypted end to end.
 - **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
   read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
 - **Game clips**: a Clips page shared with everyone on the server, apart from movies and shows. Off until an admin turns it
   on and picks a folder in Settings › Game clips. Savefile sends clips straight there. See [docs/clips-api.md](docs/clips-api.md).
+
+## An https address with Tailscale
+
+Notifications, and Lightcone away from home, need an https address. Run this on the server:
+
+```sh
+sudo tailscale serve --bg 8650
+```
+
+If Tailscale runs in Docker, run it inside its container (here called `tailscale`):
+
+```sh
+# the container uses network_mode: host
+sudo docker exec tailscale tailscale serve --bg 8650
+# any other network: localhost is the container, so use the server's own address (Tailscale 1.92+)
+sudo docker exec tailscale tailscale serve --bg http://192.168.1.10:8650
+```
+
+If Tailscale refuses the second command, set `network_mode: host` on the container and use the first.
+Keep the container's state folder on a volume. If it sets `TS_SERVE_CONFIG`, that file replaces these
+settings on every start. If the command prints a link to turn on HTTPS or Serve, open it first.
+`tailscale serve status` shows the address. Open Lightcone there and sign in again: to a browser it is
+a new site.
 
 ## Managing
 

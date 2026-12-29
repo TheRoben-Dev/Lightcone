@@ -15,6 +15,7 @@
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
+  import HttpsHelp from '../components/HttpsHelp.svelte';
   import TmdbCredit from '../components/TmdbCredit.svelte';
   import ClipsPane from '../components/panes/ClipsPane.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
@@ -471,7 +472,8 @@
           <div class="group panel padded">
             <p><b>Lightcone Server</b> {app.version}</p>
             <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this page is the browser version of Lightcone for phones, tablets and anything without the app.</p>
-            <p class="dim small">Away from home? Install Tailscale on the server and your devices, then run <code>sudo tailscale serve --bg 8650</code> on the server. You get an https address that works everywhere, with nothing opened on your router.</p>
+            <p class="dim small">Away from home? Install Tailscale on the server and your devices. It gives you an https address that works everywhere, with nothing opened on your router.</p>
+            {#if app.isAdmin}<HttpsHelp />{/if}
             <div class="btns">
               <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
             </div>

@@ -6,6 +6,7 @@
   import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
   import Toggle from './Toggle.svelte';
+  import HttpsHelp from './HttpsHelp.svelte';
 
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const installed = matchMedia('(display-mode: standalone)').matches || !!(navigator as Navigator & { standalone?: boolean }).standalone;
@@ -19,7 +20,9 @@
   const what = $derived(app.isAdmin ? 'When someone requests a title, or one you asked for arrives.' : 'When a title you asked for arrives.');
   const problem = $derived(
     !window.isSecureContext
-      ? 'Notifications need the https address of this server. With Tailscale, run “sudo tailscale serve --bg 8650” on the server and open the address it shows.'
+      ? app.isAdmin
+        ? 'Notifications need an https address for this server. Tailscale can make one.'
+        : 'Notifications need the https address of this server. Ask the owner for it.'
       : apple && !installed
         ? 'On iPhone and iPad, add Lightcone to your Home Screen first (Share › Add to Home Screen), then turn this on in the app you get there.'
         : !works
@@ -82,7 +85,7 @@
 {#if !tv.on}
   <div class="group panel">
     {#if problem}
-      <div class="why"><span>Notifications on this device</span><span class="dim">{problem}</span></div>
+      <div class="why"><span>Notifications on this device</span><span class="dim">{problem}</span>{#if !window.isSecureContext && app.isAdmin}<HttpsHelp />{/if}</div>
     {:else}
       <Toggle label="Notifications on this device" hint={what} checked={on} onchange={change} />
       {#if on}<button class="test" onclick={test}>Send a test notification</button>{/if}
