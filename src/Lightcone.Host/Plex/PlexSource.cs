@@ -737,7 +737,7 @@ public sealed class PlexSource : IMediaSource
                 for (var start = 0; ; start += PageSize)
                 {
                     using var list = await _client.GetJsonAsync(
-                        $"{uri}/library/sections/{key}/all?type={k}&includeGuids=0&X-Plex-Container-Start={start}&X-Plex-Container-Size={PageSize}",
+                        $"{uri}/library/sections/{key}/all?type={k}&includeGuids=1&X-Plex-Container-Start={start}&X-Plex-Container-Size={PageSize}",
                         token, ct, TimeSpan.FromMinutes(2));
                     var n = 0;
                     foreach (var m in Metadata(list.RootElement))
@@ -987,12 +987,42 @@ public sealed class PlexSource : IMediaSource
             SeasonTitle = seasonTitle is { Length: > 0 } ? seasonTitle : null,
             SeasonPosterUrl = seasonThumb == null ? null : PhotoUrl(uri, token, seasonThumb, 400, 600),
             Guid = PlexClient.Str(m, "guid"),
+            TmdbId = ExternalId(m, "tmdb"),
+            ImdbId = ExternalId(m, "imdb"),
+            TvdbId = ExternalId(m, "tvdb"),
             Collections = collections,
             Directors = directors,
             Countries = countries,
             ContentRating = PlexClient.Str(m, "contentRating") is { Length: > 0 } cr ? cr : null,
             Rating = rating is > 0 and <= 10 ? Math.Round(rating.Value, 1) : null,
         };
+    }
+
+    /// <summary>A movie's or show's id at TMDB, IMDb or TVDB: the "Guid" list ("tmdb://603"), or an old agent's guid.</summary>
+    internal static string? ExternalId(JsonElement m, string site)
+    {
+        if (PlexClient.Str(m, "type") is not ("movie" or "show"))
+        {
+            return null;
+        }
+        if (m.TryGetProperty("Guid", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var g in list.EnumerateArray())
+            {
+                if (PlexClient.Str(g, "id") is { } id && id.StartsWith(site + "://", StringComparison.OrdinalIgnoreCase) && id.Length > site.Length + 3)
+                {
+                    return id[(site.Length + 3)..];
+                }
+            }
+        }
+        var agent = site switch { "tmdb" => "themoviedb", "tvdb" => "thetvdb", _ => site };
+        var prefix = $"com.plexapp.agents.{agent}://";
+        if (PlexClient.Str(m, "guid") is { } old && old.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var id = old[prefix.Length..].Split('?', '/')[0];
+            return id.Length > 0 ? id : null;
+        }
+        return null;
     }
 
     private static string? FirstPart(JsonElement m) =>

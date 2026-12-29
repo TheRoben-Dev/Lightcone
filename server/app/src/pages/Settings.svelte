@@ -15,6 +15,7 @@
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
+  import TmdbCredit from '../components/TmdbCredit.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
   import { tv } from '../lib/tv';
 
@@ -469,6 +470,7 @@
             <div class="btns">
               <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
             </div>
+            <TmdbCredit />
             {#if log}<pre class="log">{log}</pre>{/if}
           </div>
         {/if}

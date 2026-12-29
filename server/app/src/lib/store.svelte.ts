@@ -13,6 +13,7 @@ function parse(): Route {
   if (seg[0] === 'item' && seg[1]) return { name: 'item', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'play' && seg[1]) return { name: 'play', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
+  if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
   return { name: seg[0], params: {}, query };
 }
 

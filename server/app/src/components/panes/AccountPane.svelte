@@ -5,6 +5,7 @@
   import { sound } from '../../lib/sound';
   import Avatar from '../Avatar.svelte';
   import Icon from '../Icon.svelte';
+  import Notifications from '../Notifications.svelte';
 
   let name = $state(app.account?.name ?? '');
   let current = $state('');
@@ -83,6 +84,9 @@
         {#if app.account.hasPin}<button class="btn ghost" onclick={() => savePin('')}>Remove</button>{/if}
       </div>
     </div>
+
+    <h3>Notifications</h3>
+    <Notifications />
 
     <h3>Password</h3>
     <form class="group panel padded" onsubmit={changePassword}>

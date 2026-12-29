@@ -10,6 +10,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Lightcone.Server.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Lightcone.Host\Lightcone.Host.csproj" />
   </ItemGroup>
 </Project>

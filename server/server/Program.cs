@@ -50,6 +50,10 @@ var households = new Households(opts, images, http, jellyfin);
 var hostHelper = new HostHelper(server.HelperSocket);
 var ingest = new Ingest(server, jellyfin, households, Path.Combine(opts.DataDir, "inbox.json"));
 var monitorTokens = new MonitorTokens(Path.Combine(opts.DataDir, "monitor-tokens.json"));
+var tmdb = new Tmdb(http, opts.DataDir, opts.CacheDir, server.MetadataLanguage, server.MetadataCountry,
+    Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_API"), Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_IMAGES"));
+var push = new WebPush(http, opts.DataDir);
+var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households);
 var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens);
 
 if (!accounts.Any)
@@ -202,7 +206,7 @@ app.Use(async (ctx, next) =>
     {
         await next();
     }
-    catch (Exception e) when (e is HttpRequestException or HostHelperException && !ctx.Response.HasStarted)
+    catch (Exception e) when (e is HttpRequestException or HostHelperException or TmdbException && !ctx.Response.HasStarted)
     {
         // Jellyfin or the host helper said no: tell the page why instead of a bare 500.
         AppLog.Warn($"server: {ctx.Request.Method} {path}: {e.Message}");
@@ -252,6 +256,10 @@ app.MapGet("/api/library/{kind}", (string kind, string? sort, bool? desc, string
 
 app.MapGet("/api/item", async (string id, CancellationToken ct) =>
 {
+    if (Discover.IsDatabaseId(id))
+    {
+        return await discover.PageAsync(id, ct);
+    }
     var item = Cur.Host.Library.Find(id);
     if (item == null)
     {
@@ -301,7 +309,12 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
 });
 
 app.MapGet("/api/search", (string q) => Results.Ok(Cur.Map.Items(Cur.Host.Library.Search(q))));
-app.MapGet("/api/watchlist", () => Results.Ok(new { items = Cur.Map.Items(Cur.Host.Library.Watchlist()), offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()) }));
+app.MapGet("/api/watchlist", async (CancellationToken ct) =>
+{
+    // First: a saved title that has landed in the library moves over to its library entry.
+    var saved = await discover.WatchlistAsync(ct);
+    return Results.Ok(new { items = Cur.Map.Items(Cur.Host.Library.Watchlist()), offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()), saved });
+});
 app.MapGet("/api/collections", (string? kind) =>
     Results.Ok(Cur.Map.Items(Cur.Host.Library.Collections(Enum.TryParse<MediaKind>(kind, true, out var k) ? k : null))));
 // Personal watch stats (this account). /api/stats is the server-wide stats API (Stats.cs).
@@ -324,8 +337,12 @@ app.MapPost("/api/watched", (IdFlagBody b) =>
     return Results.Ok(Cur.Map.Item(item));
 });
 
-app.MapPost("/api/watchlist", (IdFlagBody b) =>
+app.MapPost("/api/watchlist", async (IdFlagBody b, CancellationToken ct) =>
 {
+    if (Discover.IsDatabaseId(b.Id))
+    {
+        return await discover.SetWatchlistAsync(b.Id, b.On, ct);
+    }
     if (Cur.Host.Library.Find(b.Id) is not { } item)
     {
         return Results.NotFound();
@@ -787,6 +804,8 @@ app.MapGet("/api/log", () =>
 
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
+discover.Map(app);
+_ = Task.Run(() => discover.RunAsync(app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------
 

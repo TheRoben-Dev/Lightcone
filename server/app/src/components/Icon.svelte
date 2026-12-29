@@ -56,6 +56,7 @@
     wand: 'M15 4V2M15 10V8M11 6h2M17 6h2M4 20 14 10M18 13l1 1M12 2l1 1',
     inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',
     signout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
+    bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
     ticket: 'M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM9 5v14',
   };
   const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd']);

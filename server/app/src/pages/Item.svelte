@@ -1,16 +1,17 @@
 <script lang="ts">
   // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
   // info; on phones everything stacks.
-  import { api, fmtTime, type ItemPage, type Item } from '../lib/api';
+  import { api, fmtTime, type ItemPage, type Item, type About } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Row from '../components/Row.svelte';
   import Poster from '../components/Poster.svelte';
   import { app, itemPath } from '../lib/store.svelte';
-  import { play, toggleWatched, toggleWatchlist } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList } from '../lib/actions';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
   import { sound } from '../lib/sound';
+  import { tv } from '../lib/tv';
   import FixSheet from '../components/FixSheet.svelte';
 
   let { id }: { id: string } = $props();
@@ -18,13 +19,21 @@
   let error = $state('');
   let season = $state<number | null>(null);
   let fixing = $state(false);
+  let about = $state<About | null>(null);
+  let asking = $state(false);
 
   $effect(() => {
     void app.dirty;
     const current = id;
     api.item(current).then((p) => {
       if (current !== id) return;
+      if (p.redirect) {
+        app.navigate(itemPath(p.redirect), true);
+        return;
+      }
       page = p;
+      if (p.database) about = p.database;
+      else if (p.item.kind === 'movie' || p.item.kind === 'show') api.about(current).then((a) => { if (current === id) about = a; }).catch(() => {});
       error = '';
       if (p.seasons?.length && (season === null || !p.seasons.some((s) => s.key === season))) {
         // Open on the season of the next episode to watch.
@@ -49,6 +58,7 @@
           item.contentRating,
           item.durationText,
           item.rating ? `★ ${item.rating.toFixed(1)}` : null,
+          item.source === 'tmdb' && item.kind === 'show' && about?.seasons.length ? `${about.seasons.length} season${about.seasons.length === 1 ? '' : 's'}` : null,
           item.kind === 'show' && page?.seasons ? `${page.seasons.length} season${page.seasons.length === 1 ? '' : 's'}` : null,
         ].filter(Boolean).join(' · ')
       : '',
@@ -66,6 +76,24 @@
     if (!item) return;
     const u = await toggleWatchlist(item);
     if (u && page) page = { ...page, item: u };
+  }
+  // Titles from the movie database: ask for them, or for the seasons that are missing.
+  const missing = $derived(about?.missing ?? []);
+  const asked = $derived(about?.request?.status === 'open' ? about.request : null);
+  const askedMissing = $derived(!!asked && (asked.seasons.length === 0 || missing.every((n) => asked.seasons.includes(n))));
+  const creator = $derived(page?.people?.filter((p) => p.job === 'Creator').map((p) => p.name).join(', '));
+  const outDate = $derived(about && !about.released && about.releaseDate ? new Date(about.releaseDate + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'long' }) : '');
+  async function ask(seasons: number[] = []) {
+    if (!about || asking) return;
+    asking = true;
+    await requestTitle(about.id, title, seasons);
+    asking = false;
+  }
+  async function takeBack() {
+    if (!about || asking) return;
+    asking = true;
+    await withdrawRequest(about.id);
+    asking = false;
   }
   function pickSeason(k: number) {
     sound.play('toggle');
@@ -86,7 +114,8 @@
 {:else}
   <article class="page" class:split={app.size === 'regular' && !!page?.seasons?.length} style="--tile: {tileColor(title, app.theme)}">
     <div class="backdrop" aria-hidden="true">
-      {#if item.poster}<div class="bimg" style="background-image: url({item.poster})"></div>{/if}
+      {#if item.source === 'tmdb' && about?.backdrop}<div class="bimg sharp" style="background-image: url({about.backdrop})"></div>
+      {:else if item.poster}<div class="bimg" style="background-image: url({item.poster})"></div>{/if}
     </div>
     <div class="top">
       <button class="btn round glass" onclick={() => { sound.play('back'); app.back(); }} aria-label="Back"><Icon name="back" /></button>
@@ -105,6 +134,7 @@
           {/if}
           <h1 class="label">{title}</h1>
           <p class="meta dim">{meta}</p>
+          {#if item.source === 'tmdb'}<p class="where">{outDate ? `Out ${outDate}` : 'Not in Lightcone'}</p>{/if}
           {#if item.genres?.length}<p class="genres dim">{item.genres.slice(0, 4).join(' · ')}</p>{/if}
         </div>
       </div>
@@ -123,6 +153,16 @@
             <button class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
           {/if}
         {/if}
+        {#if item.source === 'tmdb' && about}
+          {#if asked?.mine}
+            <button class="btn big on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={18} />Requested</button>
+          {:else}
+            <button class="btn primary big" disabled={asking} onclick={() => ask()}><Icon name="bell" size={18} />{asked ? 'Request it too' : 'Request'}</button>
+          {/if}
+        {/if}
+        {#if about?.trailer && !tv.on}
+          <a class="btn" href={about.trailer} target="_blank" rel="noopener"><Icon name="trailer" size={18} />Trailer</a>
+        {/if}
         {#if item.kind === 'movie' || item.kind === 'show'}
           <button class="btn round" class:on={item.onWatchlist} onclick={watchlist} aria-label={item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}>
             <Icon name={item.onWatchlist ? 'bookmark-fill' : 'bookmark'} size={20} />
@@ -139,12 +179,24 @@
           </button>
         {/if}
       </div>
+      {#if about?.request?.status === 'declined' && item.source === 'tmdb'}<p class="dim credit">An earlier request for this was declined.</p>{/if}
+      {#if missing.length}
+        <div class="missing panel">
+          <span>Lightcone is missing {seasonList(missing)}.</span>
+          {#if askedMissing && asked?.mine}
+            <button class="btn on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={16} />Requested</button>
+          {:else}
+            <button class="btn" disabled={asking} onclick={() => ask(missing)}><Icon name="bell" size={16} />Request {missing.length === 1 ? 'it' : 'them'}</button>
+          {/if}
+        </div>
+      {/if}
       {#if fixing}<FixSheet {item} open={fixing} onclose={() => (fixing = false)} />{/if}
 
       {#if item.overview && !(spoilers && item.kind === 'episode' && !item.watched)}
         <p class="overview">{item.overview}</p>
       {/if}
       {#if director}<p class="credit"><span class="dim">Directed by</span> {director}</p>{/if}
+      {#if creator}<p class="credit"><span class="dim">Created by</span> {creator}</p>{/if}
 
       {#if trivia}
         <aside class="trivia panel">
@@ -196,18 +248,35 @@
           {#each page.children as c, i (c.id)}<Poster item={c} delay={Math.min(i, 16) * 25} />{/each}
         </div>
       {/if}
+      {#if item.source === 'tmdb' && item.kind === 'show' && about?.seasons.length}
+        <section class="cast">
+          <h2 class="label">Seasons</h2>
+          <div class="scroll-x people">
+            {#each about.seasons as s (s.number)}
+              <div class="season">
+                <div class="sposter" style="--tile: {tileColor(s.title, app.theme)}">
+                  {#if s.poster}<img src={s.poster} alt="" loading="lazy" />{:else}<span>{s.number}</span>{/if}
+                </div>
+                <span class="pname">{s.title}</span>
+                <span class="prole dim">{[s.year, `${s.episodes} episode${s.episodes === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
       {#if cast.length}
         <section class="cast">
           <h2 class="label">Cast</h2>
           <div class="scroll-x people">
             {#each cast.slice(0, 20) as p (p.key + p.name)}
-              <div class="person">
+              {@const link = p.sourceId === 'tmdb'}
+              <svelte:element this={link ? 'button' : 'div'} class="person" role={link ? 'link' : undefined} onclick={link ? () => { sound.play('confirm'); app.navigate('/person/' + p.key.split(':')[2]); } : undefined}>
                 <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
                   {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}<span>{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
                 </div>
                 <span class="pname">{p.name}</span>
                 <span class="prole dim">{p.role ?? ''}</span>
-              </div>
+              </svelte:element>
             {/each}
           </div>
         </section>
@@ -244,6 +313,47 @@
     filter: blur(34px) saturate(1.3) brightness(0.55);
     animation: fade 0.8s var(--ease);
   }
+  .bimg.sharp {
+    inset: 0;
+    background-position: center 20%;
+    filter: saturate(1.1) brightness(0.42);
+  }
+  .where {
+    display: inline-block;
+    margin: 10px 0 0;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--panel) 70%, transparent);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .missing {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    max-width: 70ch;
+    margin: 12px 0 4px;
+    padding: 10px 12px 10px 16px;
+    font-size: 14.5px;
+  }
+  .season { flex: 0 0 118px; display: flex; flex-direction: column; gap: 3px; }
+  .sposter {
+    aspect-ratio: 2/3;
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: var(--tile);
+    color: #fff;
+    font-size: 30px;
+    font-weight: 800;
+    border: var(--hairline) solid var(--line);
+    margin-bottom: 4px;
+  }
+  .sposter img { width: 100%; height: 100%; object-fit: cover; }
   .top {
     position: sticky;
     top: 0;
