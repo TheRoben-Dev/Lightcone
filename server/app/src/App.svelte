@@ -21,6 +21,7 @@
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
   import ClipPage from './pages/Clip.svelte';
+  import Memories from './pages/Memories.svelte';
   import Tickets from './pages/Tickets.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
@@ -136,6 +137,8 @@
           <Requests />
         {:else if r.name === 'watchlist'}
           <Watchlist />
+        {:else if r.name === 'memories'}
+          <Memories />
         {:else if r.name === 'tickets'}
           <Tickets />
         {:else if r.name === 'add' && app.account?.mayUpload}

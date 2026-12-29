@@ -9,7 +9,7 @@ import { sound } from '../sound';
 import { tv } from './shell.svelte';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])';
-const ROOTS = ['home', 'movies', 'shows', 'music', 'clips', 'watchlist', 'search'];
+const ROOTS = ['home', 'movies', 'shows', 'music', 'clips', 'watchlist', 'memories', 'search'];
 const LONG_PRESS = 550;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
@@ -281,7 +281,7 @@ class Focus {
   }
 
   private tab(step: number) {
-    const names = ['home', 'movies', 'shows', ...(app.settings?.musicTab ? ['music'] : []), ...(app.clips ? ['clips'] : []), 'watchlist', 'search'];
+    const names = ['home', 'movies', 'shows', ...(app.settings?.musicTab ? ['music'] : []), ...(app.clips ? ['clips'] : []), 'watchlist', 'memories', 'search'];
     const paths = names.map((n) => (n === 'home' ? '/' : '/' + n));
     const at = performance.now() - this.lastTab.at < 900 ? this.lastTab.i : names.indexOf(app.route.name);
     const to = (at < 0 ? 0 : at + step + names.length) % names.length;

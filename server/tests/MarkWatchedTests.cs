@@ -69,4 +69,34 @@ public sealed class MarkWatchedTests : IDisposable
         Assert.Null(m.Ticket);
         Assert.True(_host.Library.IsWatched(_movie));
     }
+
+    [Fact]
+    public void Films_watched_elsewhere_get_a_ticket_once()
+    {
+        var tickets = _host.Tickets;
+        tickets.CatchUp(_host.Library); // first run: the backfill
+        Assert.True(tickets.Backfilled);
+        var before = tickets.Count;
+        _host.Library.SetWatched(_movie, true);
+        Assert.Equal(1, tickets.CatchUp(_host.Library));
+        Assert.Equal(0, tickets.CatchUp(_host.Library));
+        Assert.Equal(before + 1, tickets.Count);
+        Assert.Equal(tickets.Count, tickets.All.Select(t => t.Number).Distinct().Count());
+    }
+
+    [Fact]
+    public void A_memory_keeps_its_note_stars_and_day()
+    {
+        var t = _cinema.Mark(_movie, true).Ticket!;
+        var day = new DateTime(2019, 5, 4, 20, 30, 0, DateTimeKind.Local);
+        Assert.NotNull(_host.Tickets.Edit(t.ItemId, t.Number, stars: 5, note: "  With Alex, in the rain. ", when: day));
+        // A later viewing of the same film is its own memory.
+        var again = _host.Tickets.Add(_movie, DateTime.Now);
+        Assert.NotEqual(t.Number, again.Number);
+        var old = _host.Tickets.Edit(t.ItemId, t.Number)!;
+        Assert.Equal((5, "With Alex, in the rain.", day), (old.Stars, old.Note, old.When));
+        Assert.Equal(0, again.Stars);
+        Assert.Null(_host.Tickets.Edit(t.ItemId, t.Number, note: " ")!.Note);
+        Assert.Null(_host.Tickets.Edit("nope", 1, stars: 3));
+    }
 }
