@@ -413,11 +413,23 @@ html[data-theme='dossier'] :is(.panel, .hero):not(.sheet) {
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
 }
 html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-right-color: var(--line); }
-/* The current place in the sidebar turns to paper, like a tab in a file. */
-html[data-theme='dossier'] .side .item.on { color: var(--on-accent); }
-html[data-theme='dossier'] .side .item .glow { background: var(--accent); box-shadow: none; }
-/* Signal red, kept for what is happening now: progress and the unwatched count. */
-html[data-theme='dossier'] :is(.progress span, .bar > span, .fill, .mini .line) { background: var(--signal) !important; box-shadow: none; }
-html[data-theme='dossier'] .ribbon { background: var(--signal); }
+html[data-theme='dossier'] .side .item .glow { background: #2a2a2f; box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+html[data-theme='dossier'] .brand .word::after { content: '.'; color: var(--signal); }
+html[data-theme='dossier'] .chip.on { background: var(--accent); }
+/* Shelves are numbered sections: "01  CONTINUE WATCHING ————". */
+html[data-theme='dossier'] main { counter-reset: shelf; }
+html[data-theme='dossier'] .shelf { counter-increment: shelf; }
+html[data-theme='dossier'] .shelf header { align-items: center; gap: 14px; justify-content: flex-start; }
+html[data-theme='dossier'] .shelf header::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+html[data-theme='dossier'] .shelf header .more { order: 2; font-size: 12px; }
+html[data-theme='dossier'] .shelf h2 { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+html[data-theme='dossier'] .shelf h2::before { content: counter(shelf, decimal-leading-zero); margin-right: 14px; color: var(--text); }
+/* No artwork: diagonal hatch and a film reel in line. */
+html[data-theme='dossier'] .tile .gen {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100' fill='none' stroke='%239a9893' stroke-opacity='.55'><circle r='30'/><circle r='36' stroke-dasharray='1 5.28' stroke-width='5' stroke-opacity='.4'/><circle r='20' stroke-opacity='.4'/><circle cy='-15' r='4.5'/><circle cx='13' cy='7.5' r='4.5'/><circle cx='-13' cy='7.5' r='4.5'/><circle r='1' fill='%23eceae5'/></svg>") center / min(62%, 130px) no-repeat,
+    repeating-linear-gradient(-45deg, rgba(154, 152, 147, 0.09) 0 1px, transparent 1px 7px),
+    #0f0f12;
+}
 html[data-theme='dossier'] .tile .art { border-color: var(--line); }
 html[data-theme='dossier'] .tile .beam { display: none; }
