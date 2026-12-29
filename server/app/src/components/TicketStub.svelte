@@ -7,7 +7,9 @@
   import type { Ticket } from '../lib/api';
   import { app } from '../lib/store.svelte';
 
-  let { ticket, stars = ticket.stars, small = false }: { ticket: Ticket; stars?: number; small?: boolean } = $props();
+  // brief: the day without the clock time, for tickets in a list. An empty `when` or a 0 number
+  // (watched, but nobody knows when) leaves that part off.
+  let { ticket, stars = ticket.stars, small = false, brief = false }: { ticket: Ticket; stars?: number; small?: boolean; brief?: boolean } = $props();
 
   let root: HTMLDivElement;
   let left: HTMLDivElement;
@@ -38,10 +40,10 @@
 
   const when = $derived(new Date(ticket.when));
   const dateText = $derived(
-    when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
-      '  ·  ' +
-      when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) +
-      (ticket.runtime ? `  ·  ${fmtRuntime(ticket.runtime)}` : ''),
+    (ticket.when
+      ? when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
+        (brief ? '' : '  ·  ' + when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))
+      : 'Some other time') + (ticket.runtime ? `  ·  ${fmtRuntime(ticket.runtime)}` : ''),
   );
   const light = $derived(app.theme.light);
 
@@ -97,11 +99,11 @@
   }
 </script>
 
-<div class="stub" class:small class:light class:printing class:torn bind:this={root} style="--tear: {TEAR}%">
+<div class="stub" class:brief class:small class:light class:printing class:torn bind:this={root} style="--tear: {TEAR}%">
   <div class="half left" bind:this={left}>
     <div class="face front" style="clip-path: {leftClip}">
       <div class="poster">
-        {#if ticket.poster}<img src={ticket.poster} alt="" />{:else}<span>{ticket.title}</span>{/if}
+        {#if ticket.poster}<img src={ticket.poster} alt="" loading="lazy" decoding="async" />{:else}<span>{ticket.title}</span>{/if}
       </div>
     </div>
     <div class="face back" style="clip-path: {leftBackClip}"></div>
@@ -112,13 +114,13 @@
         <div class="house">LIGHTCONE CINEMA · ADMIT ONE</div>
         <div class="title">{ticket.title}{ticket.year ? ` (${ticket.year})` : ''}</div>
         <div class="line">{dateText}</div>
-        <div class="seat">{ticket.seat.toUpperCase()}</div>
+        {#if ticket.seat}<div class="seat">{ticket.seat.toUpperCase()}</div>{/if}
         <div class="stars" aria-label="{stars} of 5 stars">
           {#each [1, 2, 3, 4, 5] as n}
             <svg viewBox="0 0 24 24" class:on={n <= stars}><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.2 1.3-6.6-4.9-4.6 6.6-.8z" /></svg>
           {/each}
         </div>
-        <div class="no">No. {String(ticket.number).padStart(6, '0')}</div>
+        {#if ticket.number}<div class="no">No. {String(ticket.number).padStart(6, '0')}</div>{/if}
       </div>
       {#if stamp}<div class="stamp">ADMITTED</div>{/if}
     </div>
@@ -145,6 +147,16 @@
   }
   .stub.small {
     width: min(520px, 100%);
+  }
+  .stub.brief {
+    width: 100%;
+  }
+  /* A page full of tickets: no layer each, and a lighter shadow. */
+  .stub.brief:not(.torn) {
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+  }
+  .brief .half {
+    will-change: auto;
   }
   .stub.light {
     --paper: color-mix(in srgb, var(--panel) 70%, white);

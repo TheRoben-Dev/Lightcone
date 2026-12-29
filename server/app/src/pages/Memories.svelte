@@ -1,15 +1,12 @@
 <script lang="ts">
   // Memories: a quiet place to look back at every movie you've watched. One film from the past in
   // the lamplight, the ones you loved, a diary by month, and the numbers at the end.
-  import { api, type Memories, type Ticket } from '../lib/api';
+  import { api, type Item, type Memories, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
-  import { tileColor } from '../lib/themes';
   import Icon from '../components/Icon.svelte';
   import MemorySheet from '../components/MemorySheet.svelte';
   import PageHeader from '../components/PageHeader.svelte';
-  import Row from '../components/Row.svelte';
-  import Stars from '../components/Stars.svelte';
   import TicketStub from '../components/TicketStub.svelte';
 
   let data = $state<Memories | null>(null);
@@ -128,6 +125,15 @@
     const m = Math.round(s / 60);
     return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
   }
+  /** A ticket for a film nobody knows the date of. */
+  const blank = (i: Item): Ticket => ({ itemId: i.id, title: i.title, year: i.year, poster: i.poster, when: '', runtime: i.duration, seat: '', number: 0, stars: 0, inLibrary: true });
+
+  // Tickets share the page's width in one to four columns, so months line up with each other.
+  let room = $state(0);
+  const GAP = 22;
+  const across = $derived(room < 620 ? 1 : room < 960 ? 2 : room < 1500 ? 3 : 4);
+  const cell = $derived(room ? Math.floor((room - GAP * (across - 1)) / across) : 320);
+
   function look(t: Ticket) {
     sound.play('confirm');
     openKey = key(t);
@@ -142,15 +148,9 @@
   }
 </script>
 
-{#snippet film(t: Ticket, dated = false)}
-  <button class="film" onclick={() => look(t)} aria-label="{t.title}, {at(t).toLocaleDateString()}">
-    <span class="art chamfer" style="--tile: {tileColor(t.title, app.theme)}">
-      <span class="gen label">{t.title}</span>
-      {#if t.poster}<img src={t.poster} alt="" loading="lazy" decoding="async" onerror={(e) => (e.currentTarget as HTMLImageElement).remove()} />{/if}
-    </span>
-    <span class="cap label">{t.title}</span>
-    <span class="sub dim">{at(t).toLocaleDateString(undefined, dated ? { day: 'numeric', month: 'short', year: 'numeric' } : { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-    {#if t.stars}<Stars value={t.stars} size={12} />{/if}
+{#snippet film(t: Ticket, onclick: () => void)}
+  <button class="film" {onclick} aria-label={t.when ? `${t.title}, ${at(t).toLocaleDateString()}` : t.title}>
+    <TicketStub ticket={t} brief />
     {#if t.note}<span class="quote dim">“{t.note}”</span>{/if}
   </button>
 {/snippet}
@@ -171,7 +171,7 @@
     <section class="lamp panel" aria-label="Look back">
       {#if memory.t.poster}<img class="wash" src={memory.t.poster} alt="" aria-hidden="true" />{/if}
       {#key key(memory.t)}
-        <button class="stubwrap" onclick={() => look(memory.t)} aria-label="Open {memory.t.title}"><TicketStub ticket={memory.t} small /></button>
+        <button class="stubwrap" onclick={() => look(memory.t)} aria-label="Open {memory.t.title}"><TicketStub ticket={memory.t} small brief={app.size === 'compact'} /></button>
         <div class="words">
           <p class="eyebrow">{eyebrow}</p>
           <h2 class="label">{memory.t.title}</h2>
@@ -203,18 +203,19 @@
     </p>
   {/if}
 
+  <div class="ruler" bind:clientWidth={room}></div>
   {#if loved.length && shown.length > loved.length}
     <section>
       <h2 class="head label">The ones you loved</h2>
-      <div class="shelf scroll-x">{#each loved.slice(0, 20) as t (key(t))}<div class="cell">{@render film(t, true)}</div>{/each}</div>
+      <div class="shelf scroll-x" style="--w: {across === 1 ? Math.floor(cell * 0.88) : cell}px">{#each loved.slice(0, 20) as t (key(t))}<div class="cell">{@render film(t, () => look(t))}</div>{/each}</div>
     </section>
   {/if}
 
-  <div class="diary">
+  <div class="diary" style="--w: {cell}px">
     {#each diary.slice(0, months) as g (g.id)}
       <section>
         <h2 class="label">{g.title}</h2>
-        <div class="films">{#each g.films as t (key(t))}<div class="cell">{@render film(t)}</div>{/each}</div>
+        <div class="films">{#each g.films as t (key(t))}<div class="cell">{@render film(t, () => look(t))}</div>{/each}</div>
       </section>
     {/each}
   </div>
@@ -222,7 +223,12 @@
     <div class="older"><button class="btn" onclick={() => (months += 12)}>Further back</button></div>
   {/if}
   {#if year === null && data.undated.length}
-    <Row title="Watched some other time" items={data.undated} />
+    <section>
+      <h2 class="head label">Watched some other time</h2>
+      <div class="films pad" style="--w: {cell}px">
+        {#each data.undated as i (i.id)}<div class="cell">{@render film(blank(i), () => { sound.play('confirm'); app.navigate(itemPath(i.id)); })}</div>{/each}
+      </div>
+    </section>
   {/if}
 
   {#if tickets.length}
@@ -331,26 +337,18 @@
 
   .head { margin: 0 var(--gutter) 12px; font-size: 19px; font-weight: 700; }
   /* Months sit side by side while they fit, so a quiet month doesn't leave a hole. */
-  .diary { display: flex; flex-wrap: wrap; gap: 28px 34px; padding: 0 var(--gutter); margin-bottom: 30px; }
+  .diary { display: flex; flex-wrap: wrap; gap: 28px 22px; padding: 0 var(--gutter); margin-bottom: 30px; }
+  .pad { padding: 0 var(--gutter); }
+  .ruler { height: 0; margin: 0 var(--gutter); }
   .diary section { margin: 0; min-width: 0; }
   .diary h2 { margin: 0 0 12px; font-size: 19px; font-weight: 700; }
-  .films { display: flex; flex-wrap: wrap; gap: 20px 14px; }
-  .shelf { display: flex; gap: 12px; padding: 2px var(--gutter) 6px; }
-  .cell { flex: none; width: 146px; }
-  @media (max-width: 599px) {
-    .shelf .cell { width: 118px; }
-    .diary section { width: 100%; }
-    .films { gap: 18px 12px; }
-    .films .cell { width: calc((100% - 24px) / 3); }
-  }
-  .film { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; text-align: left; transition: transform 0.25s var(--ease); }
-  .film:active { transform: scale(0.97); }
-  .art { position: relative; width: 100%; aspect-ratio: 2 / 3; margin-bottom: 5px; border-radius: var(--radius); overflow: hidden; background: linear-gradient(160deg, color-mix(in srgb, var(--tile) 75%, white), var(--tile) 60%); border: var(--hairline) solid var(--line); }
-  .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .gen { position: absolute; inset: auto 10px 10px; color: #fff; font-weight: 700; font-size: 14px; line-height: 1.15; }
-  .cap { max-width: 100%; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { font-size: 12.5px; }
-  .quote { font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .films { display: flex; flex-wrap: wrap; gap: 22px; }
+  .shelf { display: flex; gap: 22px; padding: 2px var(--gutter) 6px; }
+  .cell { flex: none; width: var(--w); content-visibility: auto; contain-intrinsic-size: auto 150px; }
+  .shelf .cell { content-visibility: visible; }
+  .film { display: block; width: 100%; padding: 2px 0; text-align: left; transition: transform 0.25s var(--ease); }
+  .film:active { transform: scale(0.98); }
+  .quote { margin: 10px 4px 0; font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .older { display: grid; place-items: center; margin: 0 var(--gutter) 30px; }
 
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; padding: 0 var(--gutter); align-items: start; }
