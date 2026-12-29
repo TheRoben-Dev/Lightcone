@@ -10,9 +10,14 @@ export function play(item: Item, fromStart = false) {
 
 export async function toggleWatched(item: Item): Promise<Item | null> {
   try {
-    const updated = await api.setWatched(item.id, !item.watched);
-    sound.play('toggle');
-    app.notify(updated.watched ? `Marked “${item.title}” watched` : `Marked “${item.title}” unwatched`, 'good');
+    const { item: updated, ticket, review } = await api.setWatched(item.id, !item.watched);
+    if (ticket || review) {
+      // A movie: its ticket and the stars, as after playing it. The card says enough, so no toast.
+      app.review = { item: updated, ticket: ticket ?? null, rate: review };
+    } else {
+      sound.play('toggle');
+      app.notify(updated.watched ? `Marked “${item.title}” watched` : `Marked “${item.title}” unwatched`, 'good');
+    }
     app.dirty++;
     return updated;
   } catch (e) {

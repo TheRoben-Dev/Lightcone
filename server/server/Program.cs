@@ -344,8 +344,8 @@ app.MapPost("/api/watched", (IdFlagBody b) =>
             Cur.Host.Library.SetWatched(e, true);
         }
     }
-    Cur.Host.Library.SetWatched(item, b.On);
-    return Results.Ok(Cur.Map.Item(item));
+    var r = Cur.Cinema.Mark(item, b.On);
+    return Results.Ok(new { item = Cur.Map.Item(item), ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review });
 });
 
 app.MapPost("/api/watchlist", (IdFlagBody b) =>

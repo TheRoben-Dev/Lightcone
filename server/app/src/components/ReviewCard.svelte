@@ -1,5 +1,5 @@
 <script lang="ts">
-  // After a movie (desktop ReviewPage): its ticket stub prints, and with the Review card on, five
+  // After a movie, played or marked watched (desktop ReviewPage): its ticket stub prints, and with the Review card on, five
   // stars to rate it. The rating goes onto the stub and to the server (Plex rating, Jellyfin like);
   // then the usher tears the ticket and the card closes.
   import { onMount } from 'svelte';
