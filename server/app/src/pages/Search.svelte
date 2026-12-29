@@ -195,6 +195,7 @@
   .input::-webkit-search-cancel-button { display: none; }
   .clear {
     position: absolute;
+    z-index: 11;
     right: 8px;
     top: 50%;
     translate: 0 -50%;
