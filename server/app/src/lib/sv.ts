@@ -540,6 +540,7 @@ export const table: Record<string, string> = {
   "Shows you spent time with": "Serier du ägnat tid åt",
   "Flip through the Ticket box": "Bläddra i biljettlådan",
   "A year ago this week": "För ett år sedan den här veckan",
+  "Some other time": "Någon annan gång",
   "Today": "I dag",
   "Last night": "I går kväll",
   "This past week": "Senaste veckan",
@@ -927,6 +928,7 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
+  "Some other time  ·  {0}": "Någon annan gång · {0}",
   "{0} · Owner: runs the server": "{0} · Ägare: sköter servern",
   "{0} · Admin: manages the library and people": "{0} · Administratör: hanterar bibliotek och personer",
   "{0} · Member": "{0} · Medlem",

@@ -1,6 +1,6 @@
 # Game clips API
 
-How an app such as Savefile sends game clips to Lightcone Server. In place since 0.1.0-test.9.
+How an app such as Savefile sends game clips to Lightcone Server. In place since 0.1.0-test.10.
 
 Clips have their own store (`clips.json`) and their own folder. They never enter Jellyfin, search, the watchlist or any movie and show filter, and everyone with an account sees all of them.
 

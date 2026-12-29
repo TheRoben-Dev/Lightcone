@@ -68,7 +68,7 @@
 
 <Sheet raw open={true} wide {onclose} title={ticket.title}>
   <div class="mem">
-    <TicketStub {ticket} />
+    <TicketStub {ticket} brief={app.size === 'compact'} />
     <div class="rate">
       <Stars value={ticket.stars} size={30} onrate={rate} />
       {#if !tv.on}
