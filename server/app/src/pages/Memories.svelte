@@ -15,6 +15,7 @@
   let openKey = $state<string | null>(null);
   let turn = $state(0);
   let months = $state(6);
+  let undated = $state(24);
 
   $effect(() => {
     void app.dirty;
@@ -226,8 +227,9 @@
     <section>
       <h2 class="head label">Watched some other time</h2>
       <div class="films pad" style="--w: {cell}px">
-        {#each data.undated as i (i.id)}<div class="cell">{@render film(blank(i), () => { sound.play('confirm'); app.navigate(itemPath(i.id)); })}</div>{/each}
+        {#each data.undated.slice(0, undated) as i (i.id)}<div class="cell">{@render film(blank(i), () => { sound.play('confirm'); app.navigate(itemPath(i.id)); })}</div>{/each}
       </div>
+      {#if data.undated.length > undated}<div class="older more"><button class="btn" onclick={() => (undated += 48)}>Show more</button></div>{/if}
     </section>
   {/if}
 
@@ -344,12 +346,16 @@
   .diary h2 { margin: 0 0 12px; font-size: 19px; font-weight: 700; }
   .films { display: flex; flex-wrap: wrap; gap: 22px; }
   .shelf { display: flex; gap: 22px; padding: 2px var(--gutter) 6px; }
-  .cell { flex: none; width: var(--w); content-visibility: auto; contain-intrinsic-size: auto 150px; }
-  .shelf .cell { content-visibility: visible; }
+  .cell { flex: none; width: var(--w); }
+  /* Notes are read in the diary; here they would only leave a gap under the row. */
+  .shelf .quote { display: none; }
+  .film { border-radius: var(--radius); }
   .film { display: block; width: 100%; padding: 2px 0; text-align: left; transition: transform 0.25s var(--ease); }
   .film:active { transform: scale(0.98); }
   .quote { margin: 10px 4px 0; font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .older { display: grid; place-items: center; margin: 0 var(--gutter) 30px; }
+
+  .more { margin: 22px var(--gutter) 0; }
 
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; padding: 0 var(--gutter); align-items: start; }
   .block { margin: 0; padding: 18px; }
