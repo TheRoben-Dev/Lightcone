@@ -793,7 +793,10 @@ public partial class SmokeTest : Node
         Step("v12-setup", () =>
         {
             Main.Instance.ApplyLayout("auto");
-            H().SaveSettings(H().Settings with { PreShowTrailers = 2, FilmGrain = "subtle", ScopeMatte = "curtain", ProjectorHum = true, UsherEndBy = "23:30", UsherPick = true });
+            // Far enough ahead that a film fits whenever this runs (a fixed time left too little of a late evening).
+            var now = DateTime.Now;
+            var endBy = now.Hour is >= 1 and < 6 ? "05:59" : now.AddHours(4).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            H().SaveSettings(H().Settings with { PreShowTrailers = 2, FilmGrain = "subtle", ScopeMatte = "curtain", ProjectorHum = true, UsherEndBy = endBy, UsherPick = true });
             Main.Instance.SwitchTab("Home");
             if (Main.Instance.TopOrNull is HomeScreen home)
             {
