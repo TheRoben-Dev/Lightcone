@@ -156,6 +156,12 @@
   .stub.brief:not(.torn) {
     filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
   }
+  .brief .house {
+    white-space: nowrap;
+  }
+  .brief .title {
+    flex: none;
+  }
   .brief .half {
     will-change: auto;
   }

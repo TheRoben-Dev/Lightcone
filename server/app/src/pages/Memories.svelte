@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Memories: a quiet place to look back at every movie you've watched. One film from the past in
-  // the lamplight, the ones you loved, a diary by month, and the numbers at the end.
+  // Memories: a scrapbook of every movie you've watched. One film from the past in the lamplight, the
+  // ones you loved, then an album page for each month with its tickets taped in, and the numbers.
   import { locale } from '../lib/i18n.svelte';
   import { api, type Item, type Memories, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
@@ -8,6 +8,7 @@
   import Icon from '../components/Icon.svelte';
   import MemorySheet from '../components/MemorySheet.svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import ScrapTicket from '../components/ScrapTicket.svelte';
   import TicketStub from '../components/TicketStub.svelte';
 
   let data = $state<Memories | null>(null);
@@ -95,6 +96,23 @@
   });
   const peak = $derived(Math.max(1, ...bars.map((b) => b.n)));
 
+  /** Words pencilled on a few tickets: seen before, five stars, or the first film of its year. */
+  const scribbles = $derived.by(() => {
+    const said = new Map<string, string>();
+    const seen = new Set<string>();
+    let y = 0;
+    for (const t of [...tickets].reverse()) {
+      const film = `${t.title}|${t.year}`;
+      const first = at(t).getFullYear() !== y;
+      y = at(t).getFullYear();
+      if (seen.has(film)) said.set(key(t), 'again!');
+      else if (t.stars === 5) said.set(key(t), 'loved it');
+      else if (first && years.length > 1 && y !== years.at(-1)) said.set(key(t), `first of ${y}`);
+      seen.add(film);
+    }
+    return said;
+  });
+
   function top(pick: (t: Ticket) => string | null | undefined, min = 1) {
     const n = new Map<string, number>();
     for (const t of shown) {
@@ -132,9 +150,11 @@
 
   // Tickets share the page's width in one to four columns, so months line up with each other.
   let room = $state(0);
-  const GAP = 22;
-  const across = $derived(room < 620 ? 1 : room < 960 ? 2 : room < 1500 ? 3 : 4);
-  const cell = $derived(room ? Math.floor((room - GAP * (across - 1)) / across) : 320);
+  const GAP = 26;
+  const across = $derived(room < 780 ? 1 : room < 1400 ? 2 : room < 1900 ? 3 : 4);
+  // A page's own margins, holes included. Pages side by side each need theirs.
+  const EDGE = $derived(app.size === 'compact' ? 28 : 70);
+  const cell = $derived(room ? Math.min(460, Math.floor((room - GAP * (across - 1) - EDGE * across) / across)) : 300);
 
   function look(t: Ticket) {
     sound.play('confirm');
@@ -149,13 +169,6 @@
     months = 6;
   }
 </script>
-
-{#snippet film(t: Ticket, onclick: () => void)}
-  <button class="film" {onclick} aria-label={t.when ? `${t.title}, ${at(t).toLocaleDateString(locale())}` : t.title}>
-    <TicketStub ticket={t} brief />
-    {#if t.note}<span class="quote dim" translate="no">“{t.note}”</span>{/if}
-  </button>
-{/snippet}
 
 <PageHeader title="Memories" />
 {#if error}
@@ -175,10 +188,10 @@
       {#key key(memory.t)}
         <button class="stubwrap" onclick={() => look(memory.t)} aria-label="Open {memory.t.title}"><TicketStub ticket={memory.t} small brief={app.size === 'compact'} /></button>
         <div class="words">
-          <p class="eyebrow">{eyebrow}</p>
+          <p class="eyebrow hand">{eyebrow}</p>
           <h2 class="label" translate="no">{memory.t.title}</h2>
           {#if memory.t.note}
-            <p class="said" translate="no">“{memory.t.note}”</p>
+            <p class="said hand" translate="no">{memory.t.note}</p>
           {:else}
             <p class="dim">{lines[memory.t.stars] || 'You haven’t rated this one yet. How was it?'}</p>
           {/if}
@@ -201,23 +214,23 @@
   {/if}
   {#if shown.length}
     <p class="lead">
-      {shown.length} {shown.length === 1 ? 'movie' : 'movies'}{#if hours >= 1}, {Math.round(hours)} {Math.round(hours) === 1 ? 'hour' : 'hours'} in the dark{/if}.
+      {`${shown.length} ${shown.length === 1 ? 'movie' : 'movies'}${hours >= 1 ? `, ${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'} in the dark` : ''}.`}
     </p>
   {/if}
 
   <div class="ruler" bind:clientWidth={room}></div>
   {#if loved.length && shown.length > loved.length}
     <section>
-      <h2 class="head label">The ones you loved</h2>
-      <div class="shelf scroll-x" style="--w: {across === 1 ? Math.floor(cell * 0.88) : cell}px">{#each loved.slice(0, 20) as t (key(t))}<div class="cell">{@render film(t, () => look(t))}</div>{/each}</div>
+      <h2 class="head hand">The ones you loved</h2>
+      <div class="shelf scroll-x" style="--w: {Math.min(380, Math.floor(cell * 0.94))}px">{#each loved.slice(0, 20) as t (key(t))}<div class="cell"><ScrapTicket ticket={t} note={false} loose={0.7} onclick={() => look(t)} /></div>{/each}</div>
     </section>
   {/if}
 
-  <div class="diary" style="--w: {cell}px">
+  <div class="diary" class:zigzag={across === 1 && app.size !== 'compact'} style="--w: {cell}px">
     {#each diary.slice(0, months) as g (g.id)}
-      <section>
-        <h2 class="label">{g.title}</h2>
-        <div class="films">{#each g.films as t (key(t))}<div class="cell">{@render film(t, () => look(t))}</div>{/each}</div>
+      <section class="page">
+        <h2 class="hand">{g.title}</h2>
+        <div class="films">{#each g.films as t (key(t))}<div class="cell"><ScrapTicket ticket={t} scribble={scribbles.get(key(t))} onclick={() => look(t)} /></div>{/each}</div>
       </section>
     {/each}
   </div>
@@ -225,10 +238,10 @@
     <div class="older"><button class="btn" onclick={() => (months += 12)}>Further back</button></div>
   {/if}
   {#if year === null && data.undated.length}
-    <section>
-      <h2 class="head label">Watched some other time</h2>
-      <div class="films pad" style="--w: {cell}px">
-        {#each data.undated.slice(0, undated) as i (i.id)}<div class="cell">{@render film(blank(i), () => { sound.play('confirm'); app.navigate(itemPath(i.id)); })}</div>{/each}
+    <section class="page alone">
+      <h2 class="hand">Some other time</h2>
+      <div class="films" style="--w: {cell}px">
+        {#each data.undated.slice(0, undated) as i (i.id)}<div class="cell"><ScrapTicket ticket={blank(i)} onclick={() => { sound.play('confirm'); app.navigate(itemPath(i.id)); }} /></div>{/each}
       </div>
       {#if data.undated.length > undated}<div class="older more"><button class="btn" onclick={() => (undated += 48)}>Show more</button></div>{/if}
     </section>
@@ -236,7 +249,7 @@
 
   {#if tickets.length}
     <section class="numbers">
-      <h2 class="head label">{year === null ? 'Looking back' : `Your ${year}`}</h2>
+      <h2 class="head hand">{year === null ? 'Looking back' : `Your ${year}`}</h2>
       <div class="cols">
         <figure class="panel block">
           <figcaption>{year === null ? 'Movies a month, last 12 months' : 'Movies a month'}</figcaption>
@@ -274,7 +287,7 @@
         {/if}
         {#if facts.length}
           <dl class="panel block">
-            {#each facts as [big, small] (small)}<div><dt class="label">{big}</dt><dd class="dim">{small}</dd></div>{/each}
+            {#each facts as [big, small] (small)}<div><dt>{big}</dt><dd class="dim">{small}</dd></div>{/each}
           </dl>
         {/if}
       </div>
@@ -329,8 +342,9 @@
   .words { min-width: 0; animation: fade 0.5s var(--ease); }
   .words p { margin: 0; line-height: 1.5; }
   .words h2 { margin: 4px 0 8px; font-size: clamp(22px, 2.6vw, 32px); line-height: 1.12; }
-  .words .eyebrow { color: var(--accent-text); font-weight: 600; font-size: 14px; }
-  .said { font-size: 17px; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .words .eyebrow { color: var(--accent-text); font-weight: 600; font-size: 23px; line-height: 1.1; }
+  .words .said { line-height: 1.15; }
+  .said { font-size: 25px; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 
   .years { display: flex; gap: 8px; padding: 0 var(--gutter); }
@@ -338,25 +352,49 @@
   .chip.on { background: var(--panel-hi); color: var(--text); border-color: var(--accent); }
   .lead { margin: 0 var(--gutter) 24px; padding-top: 14px; font-size: 18px; }
 
-  .head { margin: 0 var(--gutter) 12px; font-size: 19px; font-weight: 700; }
-  /* Months sit side by side while they fit, so a quiet month doesn't leave a hole. */
-  .diary { display: flex; flex-wrap: wrap; gap: 28px 22px; padding: 0 var(--gutter); margin-bottom: 30px; }
-  .pad { padding: 0 var(--gutter); }
+  .head { margin: 0 var(--gutter) 6px; font-size: 32px; font-weight: 600; line-height: 1.1; }
   .ruler { height: 0; margin: 0 var(--gutter); }
-  .diary section { margin: 0; min-width: 0; }
-  .diary h2 { margin: 0 0 12px; font-size: 19px; font-weight: 700; }
-  .films { display: flex; flex-wrap: wrap; gap: 22px; }
-  .shelf { display: flex; gap: 22px; padding: 2px var(--gutter) 6px; }
+
+  /* The album: a black-paper page for each month, punched on the left, pages side by side while they fit. */
+  .diary { display: flex; flex-wrap: wrap; align-items: stretch; gap: 26px; padding: 0 var(--gutter); margin-bottom: 30px; }
+  .page {
+    position: relative;
+    min-width: 0;
+    margin: 0;
+    padding: 18px 22px 34px 48px;
+    border-radius: 3px 10px 10px 3px;
+    background:
+      radial-gradient(circle at 20px calc(50% - 74px), var(--bg) 6px, rgba(var(--dim-rgb), 0.35) 6.5px, transparent 7.5px),
+      radial-gradient(circle at 20px calc(50% + 74px), var(--bg) 6px, rgba(var(--dim-rgb), 0.35) 6.5px, transparent 7.5px),
+      linear-gradient(90deg, rgba(0, 0, 0, 0.28), transparent 38px),
+      repeating-linear-gradient(94deg, rgba(var(--dim-rgb), 0.025) 0 1px, transparent 1px 5px),
+      repeating-linear-gradient(3deg, rgba(var(--dim-rgb), 0.02) 0 1px, transparent 1px 7px),
+      var(--panel);
+    box-shadow: 0 14px 30px -16px rgba(0, 0, 0, 0.8), 3px 3px 0 -1px var(--panel-hi), 5px 6px 0 -2px var(--panel);
+  }
+  .page.alone { margin: 0 var(--gutter) 30px; width: fit-content; }
+  .page h2 { margin: 0 0 18px; font-size: 34px; font-weight: 600; line-height: 1; rotate: -1.2deg; transform-origin: 0 100%; }
+  .page h2::first-letter { text-transform: uppercase; }
+  .films { display: flex; flex-wrap: wrap; gap: 26px; }
+  /* Room above and below for the tilt and the tape: a sideways scroller cuts off what sticks out. */
+  .shelf { display: flex; gap: 22px; padding: 22px var(--gutter) 34px; margin-bottom: -14px; }
+  :global(html.pad-on) .shelf { padding-block: 22px 34px; margin-block: 0 -14px; }
   .cell { flex: none; width: var(--w); }
-  /* Notes are read in the diary; here they would only leave a gap under the row. */
-  .shelf .quote { display: none; }
-  .film { border-radius: var(--radius); }
-  .film { display: block; width: 100%; padding: 2px 0; text-align: left; transition: transform 0.25s var(--ease); }
-  .film:active { transform: scale(0.98); }
-  .quote { margin: 10px 4px 0; font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .page .cell { margin-bottom: 14px; }
+  .page { flex: 1 1 auto; }
+  .diary .films { justify-content: space-around; }
+  .diary .films .cell:last-child:nth-child(odd):not(:first-child) { margin-right: auto; }
+  .zigzag .page { width: 100%; }
+  .zigzag .films .cell { margin-right: auto; }
+  .zigzag .films .cell:nth-child(even) { margin: 0 0 14px auto; }
+  @media (max-width: 599px) {
+    .page { width: 100%; padding: 16px 10px 26px 18px; background: linear-gradient(90deg, rgba(0, 0, 0, 0.28), transparent 22px), repeating-linear-gradient(94deg, rgba(var(--dim-rgb), 0.025) 0 1px, transparent 1px 5px), var(--panel); }
+    .page.alone { width: auto; }
+    .films { gap: 18px; }
+  }
   .older { display: grid; place-items: center; margin: 0 var(--gutter) 30px; }
 
-  .more { margin: 22px var(--gutter) 0; }
+  .more { margin: 22px 0 0; }
 
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; padding: 0 var(--gutter); align-items: start; }
   .block { margin: 0; padding: 18px; }
@@ -372,7 +410,7 @@
   li > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
   .show { min-height: 32px; }
   dl > div + div { margin-top: 14px; }
-  dt { font-size: 18px; font-weight: 700; }
+  dt { font-family: var(--hand); font-size: 25px; font-weight: 600; line-height: 1.1; }
   dd { margin: 2px 0 0; font-size: 14px; }
   .box { margin: 14px calc(var(--gutter) - 8px) 0; }
 

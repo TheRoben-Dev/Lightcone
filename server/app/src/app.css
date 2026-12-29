@@ -10,12 +10,26 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/Caveat.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/Caveat-ext.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
 @font-face { font-family: 'Inter'; src: url('/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: 'JetBrains Mono'; src: url('/fonts/JetBrainsMono.ttf') format('truetype'); font-weight: 100 800; font-display: swap; }
 @font-face { font-family: 'Instrument Serif'; src: url('/fonts/InstrumentSerif-Regular.ttf') format('truetype'); font-display: swap; }
 @font-face { font-family: 'Instrument Serif'; src: url('/fonts/InstrumentSerif-Italic.ttf') format('truetype'); font-style: italic; font-display: swap; }
 
 :root {
+  --hand: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
   --on-accent: #fff;
   --signal: #e0313f;
   --bg: #070608;
@@ -180,6 +194,20 @@ html[data-chamfer='1'] .btn {
   border-color: var(--accent);
 }
 
+/* Handwriting (Memories). Themes with a typeface of their own write in that instead. */
+.hand {
+  font-family: var(--hand);
+}
+html[data-theme='nightgrid'],
+html[data-theme='terminal'],
+html[data-theme='brick'],
+html[data-theme='pocket'],
+html[data-theme='polygon'] {
+  --hand: var(--font);
+}
+html[data-theme='dossier'] {
+  --hand: 'Instrument Serif', serif;
+}
 .dim {
   color: var(--dim);
 }
@@ -418,7 +446,10 @@ html[data-theme='dossier'] :is(.panel, .hero):not(.sheet) {
 html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-right-color: var(--line); }
 html[data-theme='dossier'] .side .item .glow { background: #2a2a2f; box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
 html[data-theme='dossier'] .brand .word::after { content: '.'; color: var(--signal); }
-html[data-theme='dossier'] .chip.on { background: var(--accent); }
+html[data-theme='dossier'] .chip.on { background: var(--accent); color: var(--bg); }
+/* The accent is the colour of paper here, so what's printed on a ticket uses the red. */
+html[data-theme='dossier'] :is(.stub, .scribble) { --accent: #d0273a; }
+html[data-theme='dossier'] .hand { font-weight: 400; }
 /* Shelves are numbered sections: "01  CONTINUE WATCHING ————". */
 html[data-theme='dossier'] main { counter-reset: shelf; }
 html[data-theme='dossier'] .shelf { counter-increment: shelf; }

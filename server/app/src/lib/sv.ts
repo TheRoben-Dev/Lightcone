@@ -545,7 +545,8 @@ export const table: Record<string, string> = {
   "in the dark": "i mörkret",
   "The ones you loved": "De du älskade",
   "Further back": "Längre tillbaka",
-  "Watched some other time": "Sedda någon annan gång",
+  "again!": "igen!",
+  "loved it": "älskade den",
   "Looking back": "Tillbakablick",
   "Movies a month, last 12 months": "Filmer per månad, senaste 12 månaderna",
   "Movies a month": "Filmer per månad",
@@ -942,6 +943,7 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
+  "first of {0}": "första {0}",
   "Some other time  ·  {0}": "Någon annan gång · {0}",
   "{0} · Owner: runs the server": "{0} · Ägare: sköter servern",
   "{0} · Admin: manages the library and people": "{0} · Administratör: hanterar bibliotek och personer",
@@ -1017,6 +1019,12 @@ export const patterns: Record<string, string> = {
   "{0} days": "{0} dagar",
   "{0} hours": "{0} timmar",
   "{0} movies": "{0} filmer",
+  "{0} movies.": "{0} filmer.",
+  "{0} movie.": "{0} film.",
+  "{0} movies, {1} hours in the dark.": "{0} filmer, {1} timmar i mörkret.",
+  "{0} movies, {1} hour in the dark.": "{0} filmer, {1} timme i mörkret.",
+  "{0} movie, {1} hours in the dark.": "{0} film, {1} timmar i mörkret.",
+  "{0} movie, {1} hour in the dark.": "{0} film, {1} timme i mörkret.",
   "{0} movie": "{0} film",
   "{0} ep": "{0} avsn",
   "Back {0} seconds": "{0} sekunder bakåt",
