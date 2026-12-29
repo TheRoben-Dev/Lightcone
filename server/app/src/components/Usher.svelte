@@ -1,73 +1,222 @@
 <script lang="ts">
-  // Usher's pick (desktop HomeScreen.BuildUsher): one film tonight that ends before the time the
-  // evening should be over. "Another pick" rolls again; the pick holds for an hour on the server.
+  // Usher's pick: one film that is over in time. By day any length goes until you choose a time; in
+  // the evening the usual end applies. A long window also gets a line-up of films to watch in order.
+  // The server counts on this device's clock; end times are counted again every minute.
   import { api, type UsherPick } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { play } from '../lib/actions';
   import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
 
+  // The choice belongs to today: a time until it has passed, "any" for the rest of the sitting.
+  const KEY = 'lc.usher';
+  type Choice = { by: string; until: number };
+  function stored(): Choice | null {
+    try {
+      const c = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Choice | null;
+      return c && c.until > Date.now() ? c : null;
+    } catch {
+      return null;
+    }
+  }
+
+  let choice = $state<Choice | null>(stored());
   let pick = $state<UsherPick | null>(null);
   let busy = $state(false);
+  let asked = 0;
 
-  async function load(another = false) {
-    busy = true;
+  async function load(another: '' | 'pick' | 'lineup' = '', quiet = false) {
+    const mine = ++asked;
+    if (choice && choice.until <= Date.now()) choice = null;
+    busy = !quiet;
     try {
-      pick = await api.usher(another);
+      const r = await api.usher(choice?.by ?? null, another);
+      if (mine === asked) pick = r;
     } catch {
-      pick = null;
+      if (mine === asked && !quiet) pick = null;
     } finally {
-      busy = false;
+      if (mine === asked) busy = false;
     }
   }
   $effect(() => {
     void app.dirty;
-    void app.settings?.usherEndBy;
     load();
   });
+  $effect(() => {
+    const again = () => document.visibilityState === 'visible' && !busy && void load('', true);
+    const timer = setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', again);
+    };
+  });
 
-  const times: string[] = [];
-  for (let m = 20 * 60; m <= 26 * 60; m += 30) times.push(`${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  function choose(by: string) {
+    const until = by === 'any' ? Date.now() + 6 * 3600_000 : Date.parse(by);
+    choice = { by, until };
+    try {
+      localStorage.setItem(KEY, JSON.stringify(choice));
+    } catch {
+      /* private mode: it lasts until the page closes */
+    }
+    sound.play('move');
+    // A late time chosen in the evening is when evenings usually end; one chosen by day is just for today.
+    const hour = new Date(until).getHours();
+    if (by !== 'any' && pick?.evening && (hour >= 20 || hour < 5)) {
+      const d = new Date(by);
+      void app.save({ usherEndBy: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` });
+    }
+    void load();
+  }
+
+  const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '');
   const film = $derived(pick?.item);
+  const lineup = $derived(pick?.lineup);
+  const kicker = $derived(pick?.lateShow ? 'The late show' : pick?.evening ? 'What’s on tonight' : 'Matinee');
+  const when = $derived.by(() => {
+    if (!pick) return '';
+    if (!film) return `No unwatched film ends by ${hhmm(pick.by)}. The shortest would end around ${hhmm(pick.shortestEndsAt)}.`;
+    if (!pick.endsAt) return 'No running time known for this one.';
+    if (pick.lateShow) return `Past your usual ${hhmm(pick.by)}, so a short one: ends around ${hhmm(pick.endsAt)}.`;
+    return `Play now and it ends around ${hhmm(pick.endsAt)}${pick.by ? `, before your ${hhmm(pick.by)}` : ''}.`;
+  });
+
+  function playLineup() {
+    if (!lineup) return;
+    sound.play('launch');
+    app.navigate(`/play/${encodeURIComponent(lineup.films[0].item.id)}?list=${encodeURIComponent(lineup.id)}`);
+  }
 </script>
 
-{#if pick && film}
+{#if pick}
   <section class="usher panel" class:busy>
-    <button class="poster chamfer" onclick={() => app.navigate(itemPath(film.id))} aria-label="{film.title}: details">
-      {#if film.poster}<img src={film.poster} alt="" />{:else}<span class="ph">{film.title}</span>{/if}
-    </button>
-    <div class="text">
-      <span class="kicker label">{pick.lateShow ? 'Usher’s pick · The late show' : 'Usher’s pick · What’s on tonight'}</span>
-      <h3>{film.title}{film.year ? ` (${film.year})` : ''}</h3>
-      <p class="dim">
-        {pick.lateShow
-          ? `Short enough for tonight: ${film.durationText ?? ''}. Ends around ${hhmm(pick.endsAt)}.`
-          : `Starts now, ends around ${hhmm(pick.endsAt)}: before your ${pick.endBy}.`}{film.genres.length ? ` · ${film.genres.slice(0, 2).join(', ')}` : ''}
-      </p>
-      <div class="buttons">
-        <button class="btn primary" onclick={() => play(film)}><Icon name="play" size={18} />Play</button>
-        <button class="btn" onclick={() => { sound.play('confirm'); load(true); }}>Another pick</button>
-        <label class="ends btn">
-          <span>Ends by</span>
-          <select value={pick.endBy} onchange={(e) => app.save({ usherEndBy: (e.currentTarget as HTMLSelectElement).value })}>
-            {#each times.includes(pick.endBy) ? times : [...times, pick.endBy] as t}<option value={t}>{t}</option>{/each}
-          </select>
-        </label>
+    <div class="one">
+      {#if film}
+        <button class="poster chamfer" onclick={() => app.navigate(itemPath(film.id))} aria-label="{film.title}: details">
+          {#if film.poster}<img src={film.poster} alt="" />{:else}<span class="ph">{film.title}</span>{/if}
+        </button>
+      {/if}
+      <div class="text">
+        <span class="kicker label">Usher’s pick · {kicker}</span>
+        <h3>{film ? `${film.title}${film.year ? ` (${film.year})` : ''}` : 'Nothing short enough'}</h3>
+        <p class="dim">{when}{film?.genres.length ? ` · ${film.genres.slice(0, 2).join(', ')}` : ''}</p>
+        <div class="buttons">
+          {#if film}
+            <button class="btn primary" onclick={() => play(film)}><Icon name="play" size={18} />Play</button>
+            <button class="btn" onclick={() => { sound.play('confirm'); load('pick'); }}>Another pick</button>
+          {/if}
+          <label class="ends btn">
+            <span>Ends by</span>
+            <select value={pick.lateShow ? '' : (pick.by ?? 'any')} onchange={(e) => choose((e.currentTarget as HTMLSelectElement).value)}>
+              {#if pick.lateShow}<option value="" disabled>short film</option>{/if}
+              <option value="any">any time</option>
+              {#each pick.times as t (t)}<option value={t}>{hhmm(t)}</option>{/each}
+            </select>
+          </label>
+        </div>
       </div>
     </div>
+
+    {#if lineup}
+      <div class="lineup">
+        <span class="kicker label">Or fill the time until {hhmm(pick.by)}</span>
+        <h3>{lineup.title}</h3>
+        <p class="dim">{lineup.why} Ends around {hhmm(lineup.endsAt)}, with 10-minute breaks.</p>
+        <ol>
+          {#each lineup.films as f (f.item.id)}
+            <li>
+              <button class="slot" onclick={() => app.navigate(itemPath(f.item.id))}>
+                <span class="thumb">{#if f.item.poster}<img src={f.item.poster} alt="" />{/if}</span>
+                <span class="what">
+                  <span class="time">{hhmm(f.startsAt)}</span>
+                  <span class="name">{f.item.title}</span>
+                  <span class="dim len">{f.item.year ?? ''}{f.item.year && f.item.durationText ? ' · ' : ''}{f.item.durationText ?? ''}</span>
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ol>
+        <div class="buttons">
+          <button class="btn primary" onclick={playLineup}><Icon name="play" size={18} />Play in order</button>
+          <button class="btn" onclick={() => { sound.play('confirm'); load('lineup'); }}>Another line-up</button>
+        </div>
+      </div>
+    {/if}
   </section>
 {/if}
 
 <style>
   .usher {
-    display: flex;
-    gap: 18px;
     margin: 0 var(--gutter) 28px;
     padding: 14px;
     border: 1px solid rgba(var(--accent-rgb), 0.45);
     animation: rise 0.6s var(--ease) both;
     transition: opacity 0.2s;
+  }
+  .one {
+    display: flex;
+    gap: 18px;
+  }
+  .lineup {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  ol {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    gap: 8px;
+    margin: 6px 0 0;
+    padding: 0;
+  }
+  .slot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 6px;
+    border-radius: var(--radius);
+    text-align: left;
+  }
+  .slot:hover {
+    background: var(--panel-hi);
+  }
+  .thumb {
+    flex: none;
+    width: 44px;
+    aspect-ratio: 2 / 3;
+    border-radius: calc(var(--radius) / 2);
+    overflow: hidden;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 35%, var(--panel-hi)), var(--panel-hi));
+  }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .what {
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .time {
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent-text);
+  }
+  .name {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .len {
+    font-size: 13px;
   }
   .usher.busy {
     opacity: 0.6;

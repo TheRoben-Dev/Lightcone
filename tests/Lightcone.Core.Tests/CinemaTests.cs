@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using Lightcone.Host;
 using Lightcone.Host.Cinema;
 using Lightcone.Host.Library;
 using Lightcone.Host.Lights;
@@ -334,21 +335,143 @@ public class CinemaTests : IDisposable
         Assert.True(CinemaLogic.MinutesUntil(new DateTime(2026, 11, 29, 0, 30, 0), endBy) < 0);
     }
 
+    private static readonly AppSettings Defaults = new() { PreShowTrailers = 0, UsherEndBy = "23:00" };
+
     [Fact]
-    public void UsherPicksAFilmThatEndsInTime()
+    public void UsherAlwaysEndsInTimeAndCountsFromNow()
     {
         var lib = Make();
-        var now = new DateTime(2026, 11, 28, 21, 0, 0);
+        var desk = new UsherDesk();
+        var start = new DateTime(2026, 11, 28, 13, 10, 0);
+        var by = new DateTime(2026, 11, 28, 15, 30, 0);
+        for (var m = 0; m < 135; m++)
+        {
+            var now = start.AddMinutes(m);
+            var card = desk.Card(lib, Defaults, now, new UsherChoice(by), another: m % 7 == 0, new Random(m))!;
+            if (card.Film == null)
+            {
+                Assert.True(card.ShortestEndsAt > by);
+                continue;
+            }
+            Assert.True(card.EndsAt <= by, $"{now:HH:mm}: {card.Film.Title} ends {card.EndsAt}");
+            Assert.Equal(now.AddMinutes(UsherDesk.SettleMinutes).AddSeconds(card.Film.Duration!.Value), card.EndsAt);
+        }
+        Assert.Null(desk.Card(lib, Defaults, by.AddMinutes(-20), new UsherChoice(by), false, new Random(1))!.Film);
+    }
+
+    [Fact]
+    public void UsherCountsTrailersAndWhatIsLeftOfAFilm()
+    {
+        var lib = Make();
+        var film = lib.All.First(i => i.Kind == MediaKind.Movie && lib.Untouched(i));
+        var now = new DateTime(2026, 11, 28, 13, 0, 0);
+        Assert.Equal(now.AddMinutes(10).AddSeconds(film.Duration!.Value), UsherDesk.EndsAt(lib, film, now, trailers: 2));
+        lib.Progress.Report(film.Id, 3000, film.Duration);
+        Assert.Equal(now.AddMinutes(5).AddSeconds(film.Duration!.Value - 3000), UsherDesk.EndsAt(lib, film, now, trailers: 2));
+    }
+
+    [Fact]
+    public void UsherFollowsTheTimeOfDay()
+    {
+        var lib = Make();
+        UsherCard At(int h, int m, UsherChoice? c = null) => new UsherDesk().Card(lib, Defaults, new DateTime(2026, 11, 28, h, m, 0), c ?? UsherChoice.Usual, false, new Random(3))!;
+        var day = At(13, 10);
+        Assert.Null(day.By);
+        Assert.False(day.Evening);
+        Assert.Equal(new DateTime(2026, 11, 28, 14, 30, 0), day.Times[0]);
+        Assert.Equal(new DateTime(2026, 11, 29, 1, 0, 0), day.Times[^1]);
+        Assert.Equal(new DateTime(2026, 11, 28, 23, 0, 0), At(19, 0).By);
+        Assert.Null(At(19, 0, UsherChoice.AnyLength).By);
+        var late = At(23, 40);
+        Assert.True(late.LateShow);
+        Assert.True(late.Film!.Duration <= 100 * 60);
+        Assert.False(At(23, 40, UsherChoice.AnyLength).LateShow);
+        Assert.False(UsherDesk.IsEveningHabit(new DateTime(2026, 11, 28, 14, 0, 0), new DateTime(2026, 11, 28, 21, 0, 0)));
+        Assert.True(UsherDesk.IsEveningHabit(new DateTime(2026, 11, 28, 19, 0, 0), new DateTime(2026, 11, 28, 22, 0, 0)));
+    }
+
+    [Fact]
+    public void ALongWindowGetsALineupThatFitsAndBelongsTogether()
+    {
+        var lib = Make();
+        var now = new DateTime(2026, 11, 28, 13, 0, 0);
+        var keys = new HashSet<string>();
+        for (var i = 0; i < 60; i++)
+        {
+            var hours = 4 + i % 8;
+            var desk = new UsherDesk();
+            var card = desk.Card(lib, Defaults, now, new UsherChoice(now.AddHours(hours)), false, new Random(i))!;
+            var lineup = desk.LineupFor(lib, Defaults, now, card, false, new Random(i));
+            if (lineup == null)
+            {
+                continue;
+            }
+            keys.Add(lineup.Title);
+            var films = lineup.Slots.Select(s => s.Film).ToList();
+            Assert.InRange(films.Count, 2, MediaLibrary.LineupMax);
+            Assert.Equal(films.Count, films.Distinct().Count());
+            Assert.All(films, f => Assert.True(lib.Untouched(f)));
+            Assert.True(lineup.EndsAt <= card.By, lineup.Title);
+            Assert.All(lineup.Slots.Zip(lineup.Slots.Skip(1)), p => Assert.Equal(p.First.EndsAt.AddMinutes(UsherDesk.BreakMinutes), p.Second.StartsAt));
+            Assert.True(films.Skip(1).All(f => f.Directors[0] == films[0].Directors[0]) || films.Skip(1).All(f => f.Genres[0] == films[0].Genres[0])
+                || films.All(f => f.Collections.Count > 0) || lineup.Title is "Glass Orbit" or "Paper Tigers", lineup.Title);
+            // A sequel never comes before, or without, the unwatched film it follows.
+            foreach (var (first, second) in new[] { ("Glass Orbit", "Glass Orbit II"), ("Paper Tigers", "Paper Tigers: Fold Harder") })
+            {
+                var one = lib.All.First(f => f.Title == first);
+                var at = films.FindIndex(f => f.Title == second);
+                Assert.True(at < 0 || lib.IsWatched(one) || films.IndexOf(one) is >= 0 and var j && j < at, $"{lineup.Title}: {second}");
+            }
+        }
+        Assert.True(keys.Count >= 2, string.Join(", ", keys));
+        var shortDesk = new UsherDesk();
+        var tight = shortDesk.Card(lib, Defaults, now, new UsherChoice(now.AddHours(3)), false, new Random(1))!;
+        Assert.Null(shortDesk.LineupFor(lib, Defaults, now, tight, false, new Random(1)));
+    }
+
+    [Fact]
+    public void ALineupKeepsItsRestAfterTheFirstFilm()
+    {
+        var lib = Make();
+        var desk = new UsherDesk();
+        var now = new DateTime(2026, 11, 28, 12, 0, 0);
+        var choice = new UsherChoice(now.AddHours(7));
+        UsherLineup? Get(DateTime t, bool another = false) => desk.LineupFor(lib, Defaults, t, desk.Card(lib, Defaults, t, choice, false, new Random(5))!, another, new Random(5));
+        var lineup = Get(now)!;
+        Assert.Equal(lineup.Slots.Select(s => s.Film.Id), Get(now.AddMinutes(5))!.Slots.Select(s => s.Film.Id));
+        Assert.Equal(lineup.Slots.Select(s => s.Film.Id), lib.LineupItems(MediaLibrary.LineupId(lineup.Slots.Select(s => s.Film))).Select(f => f.Id));
+        Assert.NotEqual(lineup.Title + lineup.Slots[0].Film.Id, Get(now, another: true) is { } o ? o.Title + o.Slots[0].Film.Id : "");
+    }
+
+    [Fact]
+    public void LineupsInABigLibraryAreCoherentAndQuick()
+    {
+        string[][] kinds = [["Thriller", "Crime"], ["Comedy", "Romance"], ["Horror"], ["Drama"], ["Animation", "Family"], ["Action", "Sci-Fi"]];
+        var rng = new Random(9);
+        var films = Enumerable.Range(0, 5000).Select(i => new MediaItem
+        {
+            Id = $"t:{i}", Title = $"{(char)('A' + i % 26)}{i} film", Kind = MediaKind.Movie, Year = 1970 + rng.Next(56), Genres = kinds[i % kinds.Length],
+            Directors = [$"Director {i % 1500}"], Rating = 4 + rng.NextDouble() * 5, Duration = 60 * rng.Next(80, 170), SourceId = "t", SourceName = "t", PlayUrl = "file:///x",
+        }).ToList();
+        var lib = new MediaLibrary(new ProgressStore(Path.Combine(_dir, "big.json")));
+        lib.Add(new CollectionsWatchlistTests.ListSource(films));
+        lib.SuggestLineup(rng, 8 * 3600, 600);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var genre = 0;
         for (var i = 0; i < 20; i++)
         {
-            var pick = CinemaLogic.Usher(lib, now, new TimeOnly(23, 0), new Random(i))!;
-            Assert.Equal(MediaKind.Movie, pick.Film.Kind);
-            Assert.True(pick.EndsAt <= now.AddMinutes(120), $"{pick.Film.Title} ends {pick.EndsAt}");
-            Assert.False(pick.LateShow);
+            var l = lib.SuggestLineup(rng, 8 * 3600, 600)!;
+            Assert.All(l.Films, f => Assert.True(f.Rating >= 5.5));
+            Assert.InRange(l.Films.Sum(f => f.Duration!.Value) + 600 * (l.Films.Count - 1), 4 * 3600, 8 * 3600);
+            if (l.Key.StartsWith("genre:", StringComparison.Ordinal))
+            {
+                genre++;
+                Assert.All(l.Films, f => Assert.Equal(l.Films[0].Genres, f.Genres));
+                Assert.Same(l.Films.MaxBy(f => f.Rating), l.Films.Count == 2 ? l.Films[1] : l.Films[^2]);
+            }
         }
-        var late = CinemaLogic.Usher(lib, new DateTime(2026, 11, 28, 23, 40, 0), new TimeOnly(23, 0), new Random(1))!;
-        Assert.True(late.LateShow);
-        Assert.True(late.Film.Duration <= 100 * 60);
+        Assert.True(genre > 0);
+        Assert.True(clock.ElapsedMilliseconds < 20 * 500, $"{clock.ElapsedMilliseconds / 20} ms each");
     }
 
     // ---- festivals ----

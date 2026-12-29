@@ -368,7 +368,7 @@
           </div>
           <h3 class="label dim">Programming</h3>
           <div class="group panel">
-            <Toggle label="Usher’s pick" hint="One film on Home that ends before your evening should." checked={s.usherPick !== false} onchange={(v) => app.save({ usherPick: v })} />
+            <Toggle label="Usher’s pick" hint="One film on Home that ends before the time you choose there." checked={s.usherPick !== false} onchange={(v) => app.save({ usherPick: v })} />
             <Toggle label="Festival nights" hint="Themed programmes from your library, three films each, new every week." checked={s.festivals !== false} onchange={(v) => { app.save({ festivals: v }); app.dirty++; }} />
           </div>
           <h3 class="label dim">Atmosphere</h3>

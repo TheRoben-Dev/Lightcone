@@ -223,10 +223,10 @@ internal static class LibraryApi
         return pool[Random.Shared.Next(pool.Count)];
     }
 
-    /// <summary>The title after <paramref name="after"/> in a collection or festival night (the first when null).</summary>
+    /// <summary>The title after <paramref name="after"/> in a collection, festival night or Usher's line-up (the first when null).</summary>
     private static MediaItem? InList(string list, string? after)
     {
-        var films = Lib.CollectionItems(list).Where(i => i.Playable).ToList();
+        var films = (list.StartsWith(MediaLibrary.LineupPrefix, StringComparison.Ordinal) ? Lib.LineupItems(list) : Lib.CollectionItems(list)).Where(i => i.Playable).ToList();
         var i = after == null ? -1 : films.FindIndex(f => f.Id == after);
         return after != null && i < 0 ? null : films.ElementAtOrDefault(i + 1);
     }

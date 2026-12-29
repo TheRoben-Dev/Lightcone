@@ -213,7 +213,7 @@ public sealed record AppSettings
     /// <summary>Usher's pick on Home: one film that ends before <see cref="UsherEndBy"/>.</summary>
     public bool UsherPick { get; init; } = true;
 
-    /// <summary>When the evening should be over, "HH:mm" (local time).</summary>
+    /// <summary>When an evening is usually over, "HH:mm" on the viewer's clock: Usher's default from 17:00.</summary>
     public string UsherEndBy { get; init; } = "23:00";
 
     /// <summary>Festival nights: themed programmes on Home.</summary>

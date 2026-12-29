@@ -230,7 +230,9 @@ export const api = {
   saveMemory: (b: { id: string; number: number; stars?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
-  usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
+  /** `by`: when the film has to be over (ISO), "any" for no limit, null for the usual. */
+  usher: (by: string | null = null, another: '' | 'pick' | 'lineup' = '') =>
+    get<UsherPick | null>(`/api/usher?offset=${-new Date().getTimezoneOffset()}${by ? `&by=${encodeURIComponent(by)}` : ''}${another === 'pick' ? '&another=true' : another ? '&anotherLineup=true' : ''}`),
   lights: () => get<LightsState>('/api/lights'),
   lightsDiscover: (provider: string) => post<{ provider: string; address: string; name: string; id?: string | null }[]>('/api/lights/discover', { provider }),
   lightsPair: (b: { provider: string; address: string; name?: string; deviceId?: string | null; token?: string }) =>
@@ -272,7 +274,8 @@ export interface Memories {
 /** Marking a movie watched asks for its rating, like finishing it in the player. */
 export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean }
 export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
-export interface UsherPick { item: Item; endsAt: string; minutesFree: number; lateShow: boolean; endBy: string }
+export interface UsherPick { item: Item | null; endsAt: string | null; by: string | null; lateShow: boolean; evening: boolean; times: string[]; shortestEndsAt: string | null; lineup: UsherLineup | null }
+export interface UsherLineup { id: string; title: string; why: string; endsAt: string; films: { item: Item; startsAt: string; endsAt: string }[] }
 export interface LightTarget { id: string; name: string; kind: string }
 export interface LightsState {
   any: boolean;

@@ -523,14 +523,38 @@ app.MapPost("/api/rate", async (RateBody b) =>
     return Results.Ok(Cur.Host.Tickets.Of(b.Id) is { } t ? TicketDto(t) : null);
 });
 
-app.MapGet("/api/usher", (bool? another) =>
+// "by" is the instant the film has to be over, "any" for no limit, or missing for the usual.
+// "offset" is the viewer's UTC offset in minutes: their clock counts, not the container's.
+app.MapGet("/api/usher", (bool? another, bool? anotherLineup, string? by, int? offset) =>
 {
     if (!Cur.Host.Settings.UsherPick)
     {
         return Results.NoContent();
     }
-    var pick = Cur.Cinema.Usher(another == true);
-    return pick == null ? Results.NoContent() : Results.Ok(new { item = Cur.Map.Item(pick.Film), endsAt = pick.EndsAt, minutesFree = pick.MinutesFree, lateShow = pick.LateShow, endBy = Cur.Host.Settings.UsherEndBy });
+    var zone = offset is { } o && Math.Abs(o) <= 14 * 60 ? TimeSpan.FromMinutes(o) : DateTimeOffset.Now.Offset;
+    var choice = by == "any" ? UsherChoice.AnyLength
+        : DateTimeOffset.TryParse(by, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? new UsherChoice(t.ToOffset(zone).DateTime)
+        : UsherChoice.Usual;
+    var found = Cur.Cinema.Usher(DateTimeOffset.UtcNow.ToOffset(zone).DateTime, choice, another == true, anotherLineup == true);
+    DateTimeOffset? At(DateTime? d) => d is { } v ? new DateTimeOffset(DateTime.SpecifyKind(v, DateTimeKind.Unspecified), zone) : null;
+    return found is not var (card, lineup) ? Results.NoContent() : Results.Ok(new
+    {
+        item = card.Film is { } f ? Cur.Map.Item(f) : null,
+        endsAt = At(card.EndsAt),
+        by = At(card.By),
+        lateShow = card.LateShow,
+        evening = card.Evening,
+        times = card.Times.Select(x => At(x)),
+        shortestEndsAt = At(card.ShortestEndsAt),
+        lineup = lineup == null ? null : new
+        {
+            id = MediaLibrary.LineupId(lineup.Slots.Select(x => x.Film)),
+            lineup.Title,
+            lineup.Why,
+            endsAt = At(lineup.EndsAt),
+            films = lineup.Slots.Select(x => new { item = Cur.Map.Item(x.Film), startsAt = At(x.StartsAt), endsAt = At(x.EndsAt) }),
+        },
+    });
 });
 
 // Room lights: link systems once here; the server dims them for every device.

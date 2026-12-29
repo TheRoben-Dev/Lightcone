@@ -40,7 +40,7 @@ public class CollectionsWatchlistTests : IDisposable
         PlayUrl = "file:///dev/null",
     };
 
-    private sealed class ListSource(IReadOnlyList<MediaItem> items, IReadOnlyList<ServerCollection>? collections = null) : IMediaSource
+    internal sealed class ListSource(IReadOnlyList<MediaItem> items, IReadOnlyList<ServerCollection>? collections = null) : IMediaSource
     {
         public string Id => "t";
         public string Name => "Test server";

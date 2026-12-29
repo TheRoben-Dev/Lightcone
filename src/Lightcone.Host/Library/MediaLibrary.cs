@@ -265,12 +265,12 @@ public sealed partial class MediaLibrary
     /// episode is what plays). Watchlist titles and shows already started come up more often.
     /// <paramref name="maxMinutes"/> limits a movie's length, or a show's episode length.
     /// </summary>
-    public MediaItem? Surprise(Random random, bool movies = true, bool shows = true, int? maxMinutes = null, ICollection<string>? skip = null)
+    public MediaItem? Surprise(Random random, bool movies = true, bool shows = true, int? maxMinutes = null, ICollection<string>? skip = null, Func<MediaItem, bool>? fits = null)
     {
         var pool = new List<(MediaItem Item, int Weight)>();
         foreach (var item in All.Where(i => (movies && i.Kind == MediaKind.Movie || shows && i.Kind == MediaKind.Show) && Visible(i)).DistinctBy(i => i.Id))
         {
-            if (skip?.Contains(item.Id) == true)
+            if (skip?.Contains(item.Id) == true || fits?.Invoke(item) == false)
             {
                 continue;
             }

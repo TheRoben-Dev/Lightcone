@@ -75,7 +75,7 @@ public partial class SettingsScreen
         col.AddChild(Section("On Home"));
         Add(Toggle.Create("Usher's pick", s.UsherPick, on => Save(x => x with { UsherPick = on }),
             "A \"What's on tonight\" card: one film that ends before the time you set (change it on the card).",
-            $"Picks a film that ends before {s.UsherEndBy}.", "No card."));
+            $"Any length by day; in the evening, ends before {s.UsherEndBy}.", "No card."));
         Add(Toggle.Create("Festival nights", s.Festivals, on => Save(x => x with { Festivals = on }),
             "Themed programmes from your library (80s night, a director's retrospective, Swedish cinema...), three films each, new every week.",
             "A Festival nights row on Home.", "No festivals."));
