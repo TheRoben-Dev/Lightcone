@@ -2,8 +2,9 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { menu } from '../lib/menu.svelte';
-  import { play, toggleWatched, toggleWatchlist, openItem } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
+  import { tv } from '../lib/tv';
 
   const item = $derived(menu.item);
   const resumable = $derived(!!item?.position && !item.watched);
@@ -24,6 +25,9 @@
         {/if}
       {/if}
       <button class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>
+      {#if item.source === 'tmdb' && item.request !== 'open'}
+        <button class="row" onclick={() => run(() => requestTitle(item.id, item.title))}><Icon name="bell" /><span>Request</span></button>
+      {/if}
       {#if item.kind === 'episode' && item.parentId}
         <button class="row" onclick={() => run(() => app.navigate(itemPath(item.parentId!)))}><Icon name="tv" /><span>Go to show</span></button>
       {/if}
@@ -34,6 +38,13 @@
         <button class="row" onclick={() => run(() => toggleWatchlist(item))}>
           <Icon name={item.onWatchlist ? 'bookmark-fill' : 'bookmark'} /><span>{item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}</span>
         </button>
+      {/if}
+      {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
+        {#if item.kind === 'show'}<button class="row" onclick={() => run(() => shuffleShow(item))}><Icon name="shuffle" /><span>Shuffle episodes</span></button>{/if}
+        <button class="row" onclick={() => run(() => (app.collecting = item))}><Icon name="collection" /><span>Collections…</span></button>
+      {/if}
+      {#if item.playable && item.source !== 'demo' && (item.kind === 'movie' || item.kind === 'episode') && !tv.on}
+        <button class="row" onclick={() => run(() => (app.downloading = item))}><Icon name="download" /><span>Download…</span></button>
       {/if}
     </div>
   {/if}

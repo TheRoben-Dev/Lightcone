@@ -44,6 +44,10 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   // Service workers need a secure origin (https or localhost). Over plain LAN http the app still works,
   // it just doesn't open offline.
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
+  // A tapped notification opens its page in the window that is already there.
+  navigator.serviceWorker?.addEventListener('message', (e) => {
+    if (e.data?.type === 'open' && typeof e.data.path === 'string' && e.data.path.startsWith('/')) app.navigate(e.data.path);
+  });
 }
 
 if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = { app, sound, music };

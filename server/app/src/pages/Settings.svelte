@@ -9,12 +9,15 @@
   import Choice from '../components/Choice.svelte';
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import HomeLayout from '../components/HomeLayout.svelte';
   import LightsSetup from '../components/LightsSetup.svelte';
   import AccountPane from '../components/panes/AccountPane.svelte';
   import PeoplePane from '../components/panes/PeoplePane.svelte';
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
+  import TmdbCredit from '../components/TmdbCredit.svelte';
+  import ClipsPane from '../components/panes/ClipsPane.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
   import { tv } from '../lib/tv';
 
@@ -28,6 +31,7 @@
     { id: 'library', label: 'Library', icon: 'film' },
     { id: 'sources', label: 'Other servers', icon: 'collection' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
+    ...(app.isAdmin || (app.clips && app.account?.mayUpload) ? [{ id: 'clips', label: 'Game clips', icon: 'gamepad' }] : []),
     ...(app.isAdmin
       ? [
           { id: 'server', label: 'Server', icon: 'server', admin: true },
@@ -262,6 +266,8 @@
 
         {#if active === 'account'}
           <AccountPane />
+        {:else if active === 'clips'}
+          <ClipsPane />
         {:else if active === 'server' && app.isAdmin}
           <ServerPane />
         {:else if active === 'libraries' && app.isAdmin}
@@ -271,6 +277,9 @@
         {:else if active === 'people' && app.isAdmin}
           <PeoplePane />
         {:else if active === 'appearance'}
+          <div class="group panel">
+            <Choice label="Language" value={s.language ?? 'auto'} options={[{ value: 'auto', label: 'Same as the device' }, { value: 'en', label: 'English' }, { value: 'sv', label: 'Svenska' }]} onchange={(v) => app.save({ language: v })} />
+          </div>
           <h3 class="label dim">Theme</h3>
           <div class="themes">
             {#each themes as t}
@@ -300,6 +309,8 @@
           <div class="group panel">
             <Toggle label="Animated background" hint="The theme’s slow backdrop behind the menus." checked={s.animatedBackground} onchange={(v) => app.save({ animatedBackground: v })} />
             <Choice label="Ambient mode" value={s.ambientMinutes ?? 5} options={[0, 2, 5, 10, 20].map((v) => ({ value: v, label: v ? `After ${v} minutes` : 'Off' }))} onchange={(v) => app.save({ ambientMinutes: v })} hint="Idle on the menus: a slow slideshow of your library with a clock. Any touch brings the menus back." />
+            <Choice label="Poster size" value={s.posterSize ?? 100} options={[{ value: 80, label: 'Small' }, { value: 100, label: 'Normal' }, { value: 125, label: 'Large' }, { value: 150, label: 'Extra large' }]} onchange={(v) => app.save({ posterSize: v })} />
+            <Choice label="CRT screen" value={s.crt ? (s.crtLevel ?? 2) : 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: 'Subtle' }, { value: 2, label: 'Medium' }, { value: 3, label: 'Strong' }]} onchange={(v) => app.save(v ? { crt: true, crtLevel: v } : { crt: false })} hint="Scanlines and a curved-glass shade over the menus. Films stay clean." />
             <Toggle label="Reduce motion" hint="Turns off transitions and animations." checked={s.reduceMotion} onchange={(v) => app.save({ reduceMotion: v })} />
             <Choice label="Menu sounds" value={s.soundVolume} options={[{ value: 0, label: 'Off' }, { value: 25, label: 'Quiet' }, { value: 50, label: 'Medium' }, { value: 75, label: 'Loud' }, { value: 100, label: 'Full' }]} onchange={(v) => app.save({ soundVolume: v })} />
           </div>
@@ -310,6 +321,8 @@
             <Toggle label="Projector intro" hint="The lamp strikes and the film goes up on the screen while it loads." checked={s.projectorIntro !== false} onchange={(v) => app.save({ projectorIntro: v })} />
             <Toggle label="Skip intros automatically" checked={s.autoSkipIntro} onchange={(v) => app.save({ autoSkipIntro: v })} />
             <Choice label="Up next countdown" value={s.upNextSeconds} options={[0, 5, 10, 15, 20, 30].map((v) => ({ value: v, label: v ? `${v} seconds` : 'Off' }))} onchange={(v) => app.save({ upNextSeconds: v })} />
+            <Choice label="Still watching?" value={s.stillWatchingAfter ?? 3} options={[{ value: 0, label: 'Never ask' }, { value: 2, label: 'After 2 episodes' }, { value: 3, label: 'After 3 episodes' }, { value: 5, label: 'After 5 episodes' }]} onchange={(v) => app.save({ stillWatchingAfter: v })} hint="Asks when episodes have run on by themselves for a while." />
+            <Choice label="Recap after a break" value={s.recapAfterDays ?? 7} options={[{ value: -1, label: 'Off' }, { value: 3, label: 'After 3 days' }, { value: 7, label: 'After a week' }, { value: 14, label: 'After 2 weeks' }, { value: 30, label: 'After a month' }]} onchange={(v) => app.save({ recapAfterDays: v })} hint="“Previously”: what happened last, before the next episode of a show you left for a while." />
             <Toggle label="Smart resume" hint="Starts a few seconds early to catch the last line again." checked={s.smartResume} onchange={(v) => app.save({ smartResume: v })} />
             <Toggle label="Hide spoilers" hint="No thumbnails or summaries for unwatched episodes." checked={s.hideSpoilers} onchange={(v) => app.save({ hideSpoilers: v })} />
           </div>
@@ -320,6 +333,10 @@
             <Toggle label="Clear voices" hint="Lifts the dialogue: the centre channel on surround tracks, speech frequencies on stereo." checked={!!s.clearVoices} onchange={(v) => app.save({ clearVoices: v })} />
             <Choice label="Media volume" value={s.mediaGainDb ?? 0} options={[-12, -9, -6, -3, 0, 3, 6, 9, 12].map((v) => ({ value: v, label: v === 0 ? '0 dB, as mixed' : v > 0 ? `+${v} dB` : `−${-v} dB` }))} onchange={(v) => app.save({ mediaGainDb: v })} hint="For quiet or loud mixes, on top of the device volume." />
             <Choice label="Subtitle size" value={s.subtitleScale} options={[75, 90, 100, 115, 130, 150].map((v) => ({ value: v, label: `${v}%` }))} onchange={(v) => app.save({ subtitleScale: v })} />
+            <Choice label="Subtitle colour" value={s.subtitleColor ?? 'white'} options={[{ value: 'white', label: 'White' }, { value: 'yellow', label: 'Yellow' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }]} onchange={(v) => app.save({ subtitleColor: v })} />
+            <Choice label="Subtitle style" value={s.subtitleStyle ?? 'outline'} options={[{ value: 'outline', label: 'Outline' }, { value: 'shadow', label: 'Drop shadow' }, { value: 'box', label: 'Dark box' }]} onchange={(v) => app.save({ subtitleStyle: v })} />
+            <Choice label="Subtitle height" value={s.subtitlePosition ?? 100} options={[{ value: 100, label: 'Bottom' }, { value: 95, label: 'A little higher' }, { value: 90, label: 'Higher' }, { value: 80, label: 'Much higher' }]} onchange={(v) => app.save({ subtitlePosition: v })} />
+            <Toggle label="Bold subtitles" checked={!!s.subtitleBold} onchange={(v) => app.save({ subtitleBold: v })} />
           </div>
           <div class="group panel">
             <Choice label="Quality at home" value={s.quality} options={qualityOptions} onchange={(v) => app.save({ quality: v })} hint="Original plays the file as it is, or repackages it without re-encoding." />
@@ -360,6 +377,9 @@
             <Toggle label="Projector hum" hint="A soft hum in the menus and while paused, at the menu-sound volume." checked={!!s.projectorHum} onchange={(v) => app.save({ projectorHum: v })} />
           </div>
         {:else if active === 'library'}
+          <h3 class="label dim">Home rows</h3>
+          <HomeLayout />
+          <h3 class="label dim">Library</h3>
           <div class="group panel">
             <Toggle label="Music tab" hint="Movies and TV come first; music can go." checked={s.musicTab} onchange={(v) => app.save({ musicTab: v })} />
             <Toggle label="Automatic collections" hint="By franchise, director, genre and decade." checked={s.autoCollections} onchange={(v) => app.save({ autoCollections: v })} />
@@ -474,6 +494,7 @@
             <div class="btns">
               <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
             </div>
+            <TmdbCredit />
             {#if log}<pre class="log">{log}</pre>{/if}
           </div>
         {/if}

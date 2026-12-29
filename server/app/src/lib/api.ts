@@ -33,6 +33,8 @@ export interface Item {
   collections: string[];
   directors: string[];
   added?: string | null;
+  /** A title the library doesn't have that someone asked for: "open", "declined" or "available". */
+  request?: string | null;
 }
 
 export interface Row { id: string; title: string; wide: boolean; items: Item[] }
@@ -59,6 +61,39 @@ export interface ItemPage {
   /** "Previously": the episode before this one, when the show rested for a while. */
   recap?: { episode: Item; last?: string | null } | null;
   trivia?: Record<string, unknown> | null;
+  /** The library has it after all: go to this item instead. */
+  redirect?: string;
+  database?: About | null;
+}
+
+/** What the movie database (TMDB) knows about a title. */
+export interface About {
+  id: string;
+  tagline?: string | null;
+  backdrop?: string | null;
+  trailer?: string | null;
+  released: boolean;
+  releaseDate?: string | null;
+  seasons: { number: number; title: string; year?: number | null; episodes: number; poster?: string | null; owned: boolean }[];
+  missing: number[];
+  request?: { status: string; seasons: number[]; mine: boolean } | null;
+}
+export interface Discover { ready: boolean; genres: { id: string; name: string }[]; openRequests: number }
+export interface DiscoverPage { title: string; kind: string; both: boolean; items: Item[]; page: number; pages: number }
+export interface DiscoverSearch { items: Item[]; people: Person[]; page: number; pages: number }
+export interface MediaRequest {
+  id: string;
+  itemId: string;
+  title: string;
+  year?: number | null;
+  kind: Kind;
+  poster?: string | null;
+  seasons: number[];
+  asked: string;
+  status: 'open' | 'declined' | 'available';
+  closed?: string | null;
+  people: string[];
+  mine: boolean;
 }
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
@@ -100,7 +135,7 @@ export interface Account {
   mayUpload: boolean;
   created?: string | null;
 }
-export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean }
+export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean; clips?: boolean }
 
 /** Avatar colours by Account.color: amber, teal, rose, violet, lime, sky, orange, slate (as on the server and in the app). */
 export const avatarColors = ['#e8a33d', '#2fb7a4', '#e5546b', '#a46cf0', '#9bcf3a', '#4f9cff', '#f07a3c', '#8494a8'];
@@ -167,7 +202,19 @@ export const api = {
     get<{ items: Item[]; shelves: Row[]; sorts: string[]; filters: string[] }>(`/api/library/${kind}?sort=${sort}&desc=${desc}&filter=${filter}`),
   item: (id: string) => get<ItemPage>(`/api/item?id=${encodeURIComponent(id)}`),
   search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
-  watchlist: () => get<{ items: Item[]; offServer: Item[] }>('/api/watchlist'),
+  watchlist: () => get<{ items: Item[]; offServer: Item[]; saved: Item[] }>('/api/watchlist'),
+  discover: () => get<Discover>('/api/discover'),
+  discoverHome: () => get<Row[]>('/api/discover/home'),
+  discoverList: (id: string, kind = '', page = 1) => get<DiscoverPage>(`/api/discover/list/${encodeURIComponent(id)}?kind=${kind}&page=${page}`),
+  discoverSearch: (q: string, page = 1) => get<DiscoverSearch>(`/api/discover/search?q=${encodeURIComponent(q)}&page=${page}`),
+  person: (id: string) => get<{ name: string; photo?: string | null; bio?: string | null; known?: string | null; items: Item[] }>(`/api/discover/person/${encodeURIComponent(id)}`),
+  about: (id: string) => get<About | null>(`/api/discover/about?id=${encodeURIComponent(id)}`),
+  setTmdbKey: (key: string) => post<{ ready: boolean }>('/api/admin/tmdb', { key }),
+  clearTmdbKey: () => del<{ ready: boolean }>('/api/admin/tmdb'),
+  requests: () => get<MediaRequest[]>('/api/requests'),
+  request: (id: string, seasons: number[] = []) => post<MediaRequest>('/api/requests', { id, seasons }),
+  withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),
+  closeRequest: (id: string, status: 'declined' | 'available' | 'removed') => post('/api/admin/requests', { id, status }),
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
   setWatched: (id: string, on: boolean) => post<WatchedResult>('/api/watched', { id, on }),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
@@ -196,7 +243,7 @@ export const api = {
   next: (b: { after?: string | null; shuffle?: string | null; list?: string | null; played?: string[] }) => post<Item | null>('/api/next', b),
   choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number }) => post<void>('/api/choice', b),
   preview: (id: string, t: number) => get<PreviewFrame | null>(`/api/preview?id=${encodeURIComponent(id)}&t=${t.toFixed(1)}`),
-  person: (source: string, key: string, name: string) => get<Item[]>(`/api/person?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`),
+  titlesWith: (source: string, key: string, name: string) => get<Item[]>(`/api/titleswith?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`),
   homeSections: () => get<{ id: string; name: string; hidden: boolean }[]>('/api/home/sections'),
   myCollections: (item?: string) => get<MyCollection[]>(`/api/mycollections${item ? `?item=${encodeURIComponent(item)}` : ''}`),
   createCollection: (name: string, item?: string) => post<{ id: string; name: string }>('/api/mycollections', { name, item }),

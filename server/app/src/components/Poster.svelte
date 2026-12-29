@@ -67,6 +67,9 @@
     {:else if item.unwatched}
       <span class="badge">{item.unwatched}</span>
     {/if}
+    {#if item.request === 'open'}
+      <span class="asked">Requested</span>
+    {/if}
     {#if progress > 0.01 && !item.watched}
       <span class="progress"><span style="width: {progress * 100}%"></span></span>
     {/if}
@@ -185,6 +188,18 @@
     font-weight: 700;
     display: grid;
     place-items: center;
+  }
+  .asked {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 14px 8px 7px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.82), transparent);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
   }
   .badge.tick {
     background: var(--accent);

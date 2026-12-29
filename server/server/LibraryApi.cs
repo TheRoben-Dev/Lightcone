@@ -17,7 +17,7 @@ internal static class LibraryApi
     public static void Map(WebApplication app, HttpClient http)
     {
         // ---- people ----
-        app.MapGet("/api/person", async (string source, string key, string? name, CancellationToken ct) =>
+        app.MapGet("/api/titleswith", async (string source, string key, string? name, CancellationToken ct) =>
         {
             try
             {

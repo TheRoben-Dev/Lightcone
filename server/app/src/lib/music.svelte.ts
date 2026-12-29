@@ -132,7 +132,7 @@ class Music {
     this.mediaSession();  // the film player may have taken the lock-screen controls
     this.syncSession();
     try {
-      const r = await api.play(track.id, at, deviceCaps(), null);
+      const r = await api.play(track.id, at, deviceCaps());
       if (ask !== this.ask) return;
       this.res = r;
       this.duration = r.duration || this.duration;

@@ -94,7 +94,7 @@
   .remote { display: flex; justify-content: center; align-items: center; gap: 22px; margin-bottom: 22px; }
   .rb { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-hi); transition: transform 0.15s; }
   .rb:active { transform: scale(0.92); }
-  .rb.main { width: 80px; height: 80px; display: flex; gap: 0; justify-content: center; background: var(--accent); color: var(--bright, #fff); }
+  .rb.main { width: 80px; height: 80px; display: flex; gap: 0; justify-content: center; background: var(--accent); color: var(--on-accent); }
   .rb.main :global(svg) { width: 22px; }
   .flip { display: inline-flex; transform: scaleX(-1); }
   .stop { width: 100%; justify-content: center; }

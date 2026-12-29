@@ -685,7 +685,7 @@
   }
   .seg button.on {
     background: var(--accent);
-    color: var(--bright);
+    color: var(--on-accent);
   }
   .fields {
     display: flex;

@@ -13,7 +13,9 @@ function parse(): Route {
   if (seg[0] === 'item' && seg[1]) return { name: 'item', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'play' && seg[1]) return { name: 'play', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'cast' && seg[2]) return { name: 'cast', params: { source: decodeURIComponent(seg[1]), key: decodeURIComponent(seg[2]) }, query };
+  if (seg[0] === 'clips' && seg[1]) return { name: 'clip', params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
+  if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
   return { name: seg[0], params: {}, query };
 }
 
@@ -32,10 +34,14 @@ class AppState {
   switching = $state(false);
   /** Bumped when library state changes (watched, watchlist), so open pages refetch. */
   dirty = $state(0);
+  /** Game clips are on for this server: their tab shows. */
+  clips = $state(false);
   playing = $state(false);
   controller = $state(false);
   /** Picking collections for this item (the sheet is open while set). */
   collecting = $state<import('./api').Item | null>(null);
+  /** Picking what to download of this item. */
+  downloading = $state<import('./api').Item | null>(null);
   /** After a finished movie: its ticket stub and the Review card (shown once the player has closed). */
   review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean } | null>(null);
 
@@ -78,6 +84,7 @@ class AppState {
     const base = findTheme(s?.theme);
     this.theme = withSwatch(base, s?.accents?.[base.id]);
     applyTheme(this.theme);
+    document.documentElement.style.setProperty('--poster', String((s?.posterSize ?? 100) / 100));
     document.documentElement.classList.toggle('reduce-motion', !!s?.reduceMotion);
     sound.configure(this.theme.id, s?.soundVolume ?? 50, !!s?.projectorHum);
   }

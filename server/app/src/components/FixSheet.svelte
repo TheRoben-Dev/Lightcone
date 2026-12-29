@@ -310,7 +310,7 @@
   }
   .tabs button.on {
     background: var(--accent);
-    color: var(--bright);
+    color: var(--on-accent);
   }
   .tabs.small button {
     min-height: 32px;

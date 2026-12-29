@@ -11,13 +11,14 @@
     { id: 'movies', path: '/movies', label: 'Movies', icon: 'film' },
     { id: 'shows', path: '/shows', label: 'Shows', icon: 'tv' },
     ...(app.settings?.musicTab ? [{ id: 'music', path: '/music', label: 'Music', icon: 'music' }] : []),
+    ...(app.clips ? [{ id: 'clips', path: '/clips', label: 'Clips', icon: 'gamepad' }] : []),
     { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
     { id: 'search', path: '/search', label: 'Search', icon: 'search' },
   ]);
-  const current = $derived(app.route.name === 'item' ? '' : app.route.name);
+  const current = $derived(app.route.name === 'item' ? '' : app.route.name === 'clip' ? 'clips' : app.route.name);
 
   function go(path: string, id: string) {
-    if (current === id) {
+    if (current === id && app.route.name !== 'clip') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }

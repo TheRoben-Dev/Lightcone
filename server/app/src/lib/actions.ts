@@ -69,6 +69,38 @@ export async function toggleWatchlist(item: Item): Promise<Item | null> {
   }
 }
 
+/** Asks the server's owner to add a title (or some seasons of a show). */
+export async function requestTitle(id: string, title: string, seasons: number[] = []): Promise<boolean> {
+  try {
+    await api.request(id, seasons);
+    sound.play('success');
+    app.notify(`Asked for “${title}”`, 'good');
+    app.dirty++;
+    return true;
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+    return false;
+  }
+}
+
+export async function withdrawRequest(id: string): Promise<boolean> {
+  try {
+    await api.withdrawRequest(id.replace(/^tmdb:/, ''));
+    sound.play('toggle');
+    app.notify('Request taken back');
+    app.dirty++;
+    return true;
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+    return false;
+  }
+}
+
+/** "season 4", "seasons 4, 5 and 6". */
+export function seasonList(n: number[]): string {
+  return n.length === 1 ? `season ${n[0]}` : `seasons ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+}
+
 export function openItem(item: Item) {
   app.navigate(itemPath(item.id));
 }
