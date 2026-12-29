@@ -499,6 +499,13 @@ public sealed class JellyfinAdmin
         return doc.RootElement.Clone();
     }
 
+    /// <summary>Any read-only admin GET (path with its query), for the stats API.</summary>
+    public async Task<JsonElement> QueryAsync(string pathAndQuery, CancellationToken ct)
+    {
+        using var doc = await GetAsync(pathAndQuery, ct);
+        return doc.RootElement.Clone();
+    }
+
     public async Task<JsonElement> EncodingAsync(CancellationToken ct)
     {
         using var doc = await GetAsync("/System/Configuration/encoding", ct);

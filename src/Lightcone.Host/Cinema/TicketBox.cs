@@ -6,10 +6,11 @@ namespace Lightcone.Host.Cinema;
 /// <summary>
 /// The stub a finished movie leaves: title, year, poster, the date it was watched, runtime, a
 /// playful seat, a running admission number and (once rated) stars. Titles and posters are kept
-/// so a stub still reads right after its source is gone.
+/// so a stub still reads right after its source is gone. <c>Marked</c>: printed because the movie
+/// was marked watched, not played to the end here.
 /// </summary>
 public sealed record Ticket(string ItemId, string Title, int? Year, string? PosterUrl, DateTime When, double? Runtime, string Seat, int Number,
-    int Stars = 0, string? Genre = null, string? Director = null);
+    int Stars = 0, string? Genre = null, string? Director = null, bool Marked = false);
 
 /// <summary>Ticket stubs in tickets.json, newest first, plus a one-time backfill from what was already watched.</summary>
 public sealed class TicketBox
@@ -84,7 +85,7 @@ public sealed class TicketBox
     /// A stub for <paramref name="item"/> watched at <paramref name="when"/>. Finishing the same
     /// film twice on one day keeps one stub (stopping in the credits, then letting them run).
     /// </summary>
-    public Ticket Add(MediaItem item, DateTime when)
+    public Ticket Add(MediaItem item, DateTime when, bool marked = false)
     {
         Ticket t;
         lock (_gate)
@@ -94,13 +95,33 @@ public sealed class TicketBox
             {
                 return same;
             }
-            t = Make(item, when, _state.Tickets.Count + 1);
+            t = Make(item, when, _state.Tickets.Select(x => x.Number).DefaultIfEmpty(0).Max() + 1) with { Marked = marked };
             _state.Tickets.Add(t);
             Save();
         }
         AppLog.Info($"ticket: {item.Id} '{item.Title}' {t.Seat}");
         Changed?.Invoke();
         return t;
+    }
+
+    /// <summary>
+    /// Takes back the stub a "mark watched" printed in the last day, when the mark is undone (a
+    /// mis-tap). Stubs of films played here, and older ones, stay in the collection.
+    /// </summary>
+    public bool UndoMarked(string itemId, DateTime now)
+    {
+        lock (_gate)
+        {
+            var i = _state.Tickets.FindIndex(t => t.ItemId == itemId && t.Marked && now - t.When < TimeSpan.FromDays(1));
+            if (i < 0)
+            {
+                return false;
+            }
+            _state.Tickets.RemoveAt(i);
+            Save();
+        }
+        Changed?.Invoke();
+        return true;
     }
 
     private static Ticket Make(MediaItem item, DateTime when, int number) =>

@@ -16,7 +16,8 @@ public sealed record ServerContext(
     Ingest Ingest,
     Images Images,
     WebSettings WebSettings,
-    HttpClient Http)
+    HttpClient Http,
+    MonitorTokens MonitorTokens)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login";
@@ -25,7 +26,7 @@ public sealed record ServerContext(
     public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile";
 
     public static bool IsAdminPath(string path, string method) =>
-        path.StartsWith("/api/admin/", StringComparison.Ordinal) || path == "/api/pair/code" || path == "/api/update" && method == "POST";
+        path.StartsWith("/api/admin/", StringComparison.Ordinal) || path == "/api/pair/code" || path == "/api/update" && method == "POST" || Stats.IsStatsPath(path);
 }
 
 public sealed record SetupBody(string? Code, string? Username, string? Password, string? DisplayName, string? DeviceName);
@@ -44,8 +45,8 @@ public sealed record ImageBody(string? Type, string? Url);
 public sealed record IdsBody(List<string>? Ids);
 public sealed record HwBody(string? Value);
 public sealed record ServerSettingsBody(string? Language, string? Country);
-public sealed record UploadStartBody(string? Name, long Size);
-public sealed record ResolveBody(string? Kind, string? Title, int? Year, int? Season, int? Episode, MatchCandidate? Pick, string? Mode);
+public sealed record UploadStartBody(string? Name, long Size, string? Kind, string? Movies, string? Shows, string? Music);
+public sealed record ResolveBody(string? Kind, string? Title, int? Year, int? Season, int? Episode, MatchCandidate? Pick, string? Mode, string? Library);
 public sealed record WatchedBody(List<string>? Folders, bool? AutoFile);
 public sealed record MountBody(string? Name, string? Kind, string? Server, string? Share, string? Username, string? Password, bool ReadOnly = false);
 public sealed record SambaBody(bool? Enabled, string? Username, string? Password);
@@ -914,22 +915,7 @@ public static class ServerApi
                     jfError = e.Message;
                 }
             }
-            var disks = new List<object>();
-            var seen = new HashSet<string>();
-            foreach (var root in c.Server.BrowseRoots.Append(c.Server.InboxDir).Where(Directory.Exists))
-            {
-                try
-                {
-                    var d = new DriveInfo(root);
-                    if (seen.Add($"{d.TotalSize}:{d.AvailableFreeSpace / (64 * 1024 * 1024)}"))
-                    {
-                        disks.Add(new { path = root, total = d.TotalSize, free = d.AvailableFreeSpace, network = IsNetwork(root) });
-                    }
-                }
-                catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
-                {
-                }
-            }
+            var disks = Stats.Disks(c);
             object? helper = null;
             if (c.Helper.Available)
             {
@@ -1056,7 +1042,7 @@ public static class ServerApi
         _ => "Primary",
     };
 
-    private static bool IsNetwork(string path)
+    internal static bool IsNetwork(string path)
     {
         try
         {
@@ -1082,7 +1068,21 @@ public static class ServerApi
 
     private static void MapMedia(WebApplication app, ServerContext c)
     {
-        app.MapPost("/api/media/uploads", (HttpContext ctx, UploadStartBody b) =>
+        app.MapGet("/api/media/destinations", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            if (!MayUpload(ctx))
+            {
+                return Error("Your account can't add media. Ask the server's owner.", 403);
+            }
+            var dests = await c.Ingest.DestinationsAsync(ct);
+            return Results.Ok(new
+            {
+                destinations = dests.Select(d => new { d.Type, d.Library, d.Path, d.Free, d.Total, d.Network, d.Writable }),
+                best = new[] { "movies", "tvshows", "music" }.ToDictionary(t => t, t => Ingest.Choose(dests, t, null, null)?.Path),
+            });
+        });
+
+        app.MapPost("/api/media/uploads", async (HttpContext ctx, UploadStartBody b, CancellationToken ct) =>
         {
             if (!MayUpload(ctx))
             {
@@ -1090,8 +1090,9 @@ public static class ServerApi
             }
             try
             {
-                var u = c.Ingest.StartUpload(b.Name ?? "", b.Size, Me(ctx).Id);
-                return Results.Ok(new { id = u.Id, name = u.Name, offset = 0L, chunk = 16 * 1024 * 1024 });
+                var picks = new Dictionary<string, string?> { ["movies"] = b.Movies, ["tvshows"] = b.Shows, ["music"] = b.Music };
+                var u = await c.Ingest.StartUploadAsync(b.Name ?? "", b.Size, Me(ctx).Id, b.Kind, picks, ct);
+                return Results.Ok(new { id = u.Id, name = u.Name, offset = 0L, chunk = 16 * 1024 * 1024, type = u.Type, library = u.Library });
             }
             catch (InvalidOperationException e)
             {
@@ -1101,7 +1102,7 @@ public static class ServerApi
 
         app.MapGet("/api/media/uploads/{id}", (HttpContext ctx, string id) =>
             c.Ingest.Upload(id) is { } u && (u.AccountId == Me(ctx).Id || Me(ctx).IsAdmin)
-                ? Results.Ok(new { id = u.Id, name = u.Name, size = u.Size, offset = c.Ingest.Offset(id) })
+                ? Results.Ok(new { id = u.Id, name = u.Name, size = u.Size, offset = c.Ingest.Offset(id), type = u.Type, library = u.Library })
                 : Results.NotFound());
 
         app.MapPatch("/api/media/uploads/{id}", async (HttpContext ctx, string id, long offset) =>
@@ -1149,6 +1150,8 @@ public static class ServerApi
                 e.Message,
                 target = e.Target == null ? null : Path.GetFileName(Path.GetDirectoryName(e.Target)) + "/" + Path.GetFileName(e.Target),
                 e.Duplicate,
+                wantKind = e.WantKind,
+                library = e.WantLibrary,
             });
             return Results.Ok(new
             {
@@ -1182,7 +1185,7 @@ public static class ServerApi
             {
                 return Error("Enter a title.");
             }
-            var done = await c.Ingest.ResolveAsync(id, b.Kind ?? "movie", b.Title!, b.Year, b.Season, b.Episode, b.Pick, b.Mode ?? "", ctx.RequestAborted);
+            var done = await c.Ingest.ResolveAsync(id, b.Kind ?? "movie", b.Title!, b.Year, b.Season, b.Episode, b.Pick, b.Mode ?? "", b.Library, ctx.RequestAborted);
             return done == null ? Results.NotFound() : Results.Ok(new { status = done.Status.ToString().ToLowerInvariant(), done.Message });
         });
 

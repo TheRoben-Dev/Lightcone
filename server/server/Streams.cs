@@ -22,7 +22,8 @@ public sealed record AudioTrack(int Index, string Codec, int Channels, string? L
 
 public sealed record SubtitleTrack(int Index, string Codec, string? Language, string? Title, bool Default, bool Forced, bool Image);
 
-public sealed record ProbeInfo(string Container, double Duration, string VideoCodec, int Width, int Height, bool Hdr, bool DolbyVision, IReadOnlyList<AudioTrack> Audio, IReadOnlyList<SubtitleTrack> Subtitles);
+/// <param name="Bitrate">Overall bit rate in bits per second (0 when ffprobe didn't say).</param>
+public sealed record ProbeInfo(string Container, double Duration, string VideoCodec, int Width, int Height, bool Hdr, bool DolbyVision, IReadOnlyList<AudioTrack> Audio, IReadOnlyList<SubtitleTrack> Subtitles, long Bitrate = 0);
 
 public sealed record PlayRequest(string Id, double Start = 0, int? Audio = null, DeviceCaps? Caps = null, string? Quality = null);
 
@@ -87,6 +88,38 @@ public sealed class Streams : IDisposable
         public IReadOnlyList<SubtitleTrack> Subtitles { get; init; } = [];
         /// <summary>Content type for direct play (the original container).</summary>
         public string ContentType { get; init; } = "video/mp4";
+
+        // For the stats API (who is watching what, and how).
+        public DateTime Started { get; } = DateTime.UtcNow;
+        public string Reason { get; set; } = "";
+        public int? AudioIndex { get; set; }
+        /// <summary>Video / audio reach the device untouched (false: converted by ffmpeg or the media server).</summary>
+        public bool VideoDirect { get; set; } = true;
+        public bool AudioDirect { get; set; } = true;
+        /// <summary>Last position the player reported (/api/progress), in seconds of the film.</summary>
+        public double? Position { get; set; }
+        public bool Paused { get; set; }
+        public DateTime? Reported { get; set; }
+    }
+
+    /// <summary>Every stream running now (the stats API merges these with Jellyfin's sessions).</summary>
+    public IReadOnlyList<Session> Active => _sessions.Values.ToList();
+
+    public ProbeInfo? ProbeOf(string itemId) => _probes.GetValueOrDefault(itemId);
+
+    /// <summary>Notes a device's playback position on its stream (from /api/progress).</summary>
+    public void Report(string device, string itemId, double position, string? state)
+    {
+        foreach (var s in _sessions.Values.Where(s => s.Device == device && s.ItemId == itemId))
+        {
+            s.Position = position;
+            s.Paused = state == "paused";
+            s.Reported = DateTime.UtcNow;
+            if (state != "stopped")
+            {
+                s.LastUsed = DateTime.UtcNow;
+            }
+        }
     }
 
     /// <summary>True while someone streamed in the last few minutes (updates wait).</summary>
@@ -166,6 +199,8 @@ public sealed class Streams : IDisposable
         var container = format.ValueKind == JsonValueKind.Object && format.TryGetProperty("format_name", out var fn) ? fn.GetString() ?? "" : "";
         var duration = format.ValueKind == JsonValueKind.Object && format.TryGetProperty("duration", out var d) &&
                        double.TryParse(d.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var dd) ? dd : fallbackDuration ?? 0;
+        var bitrate = format.ValueKind == JsonValueKind.Object && format.TryGetProperty("bit_rate", out var br) &&
+                      long.TryParse(br.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bb) ? bb : 0;
         string vcodec = "";
         int w = 0, h = 0;
         bool hdr = false, dv = false;
@@ -202,7 +237,7 @@ public sealed class Streams : IDisposable
                     break;
             }
         }
-        return new ProbeInfo(container, duration, vcodec, w, h, hdr, dv, audio, subs);
+        return new ProbeInfo(container, duration, vcodec, w, h, hdr, dv, audio, subs, bitrate);
     }
 
     private static string? Str(JsonElement e, string name) =>
@@ -333,6 +368,11 @@ public sealed class Streams : IDisposable
         var reason = videoOk
             ? $"Repackaged for Safari, video untouched ({probe.VideoCodec.ToUpperInvariant()}{(probe.Hdr ? " HDR" : "")})" + (audio != null && !AudioOk(audio, caps) ? $", {audio.Codec.ToUpperInvariant()} audio converted." : ".")
             : $"Converted to H.264 by Lightcone ({probe.VideoCodec.ToUpperInvariant()} isn't playable here).";
+        session.Reason = reason;
+        session.AudioIndex = audio?.Index;
+        session.VideoDirect = videoOk && lavfi == null;
+        var ca = args.IndexOf("-c:a");
+        session.AudioDirect = ca >= 0 ? args[ca + 1] == "copy" : audio == null;
         if (!StartFfmpeg(session, args))
         {
             return null;
@@ -349,6 +389,9 @@ public sealed class Streams : IDisposable
 
     private PlayResponse Register(Session s, string url, double offset, double duration, int? audio, IReadOnlyList<AudioTrack> tracks, IReadOnlyList<SubtitleTrack> subs, IReadOnlyList<Marker> markers, string reason)
     {
+        s.Reason = reason;
+        s.AudioIndex = audio;
+        s.VideoDirect = s.AudioDirect = s.Mode == "direct";
         _sessions[s.Id] = s;
         AppLog.Info($"web: {s.Mode} {s.ItemId} for {s.Device}");
         return new PlayResponse(s.Id, s.Mode, url, offset, duration, audio, tracks, subs, markers, reason);

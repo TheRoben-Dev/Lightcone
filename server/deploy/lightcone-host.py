@@ -14,6 +14,7 @@ add-folder` runs).
 import grp
 import json
 import os
+import time
 import re
 import shutil
 import socket
@@ -507,15 +508,27 @@ def update(req):
             f.write(data)
         os.chmod(path + ".tmp", 0o755 if name in ("lightcone-host.py", "lightcone-server") else 0o644)
         os.replace(path + ".tmp", path)
+    env_path = os.path.join(INSTALL, ".env")
+    if os.path.exists(env_path):
+        shutil.copy2(env_path, env_path + ".previous")   # apply-update puts it back if the new version won't start
     env = read_env()
     env["LIGHTCONE_TAG"] = version
     env["LIGHTCONE_CHANNEL"] = channel
     write_env(env)
     # Pull and recreate outside this request: the companion asking is one of the containers replaced
     # (and the new lightcone-server installs itself and restarts this helper).
-    run("systemd-run", "--unit", "lightcone-update", "--collect", "--quiet",
-        os.path.join(INSTALL, "lightcone-server"), "apply-update", check=False)
-    return {"version": version}
+    # A unique unit name: a leftover or stuck "lightcone-update" unit made this fail silently before (test.6).
+    # HOME is set because docker compose wants a config dir and systemd-run starts with an empty environment.
+    unit = f"lightcone-update-{int(time.time())}"
+    p = run("systemd-run", "--unit", unit, "--collect", "--quiet", "--setenv=HOME=/root",
+            "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            os.path.join(INSTALL, "lightcone-server"), "apply-update", check=False)
+    if p.returncode != 0:
+        if os.path.exists(env_path + ".previous"):
+            shutil.copy2(env_path + ".previous", env_path)
+        msg = (p.stderr or p.stdout or "").strip().splitlines()
+        raise Refused("Couldn't start the update: " + (msg[-1] if msg else f"systemd-run failed ({p.returncode})"))
+    return {"version": version, "unit": unit}
 
 
 def status(_req):

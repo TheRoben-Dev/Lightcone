@@ -39,10 +39,12 @@ api GET /api/admin/mounts | tee /dev/stderr | grep -q '"mounts"' || fail "mounts
 api GET /api/admin/samba | grep -q '"installed"' || fail "samba.status"
 
 step "Upload a movie"
+api GET /api/media/destinations | tee /dev/stderr | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(x["type"]=="movies" for x in d["destinations"]), d; assert d["best"]["movies"], d' \
+  || fail "no Movies destination"
 docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc=duration=4:size=640x360:rate=24 \
   -f lavfi -i sine=duration=4 -c:v libx264 -preset ultrafast -c:a aac -shortest "/out/Big Buck Bunny 2008 1080p.mkv"
 f="$WORK/Big Buck Bunny 2008 1080p.mkv"; size="$(stat -c %s "$f")"
-id="$(api POST /api/media/uploads -d "{\"name\":\"$(basename "$f")\",\"size\":$size}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+id="$(api POST /api/media/uploads -d "{\"name\":\"$(basename "$f")\",\"size\":$size,\"kind\":\"movie\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 half=$((size / 2))
 head -c "$half" "$f" | api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @- >/dev/null
 api GET "/api/media/uploads/$id" | grep -q "\"offset\":$half" || fail "resume offset"
@@ -59,7 +61,9 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 echo "$s"
-find /srv/lightcone/media/Movies -name '*.mkv' | grep -q . || fail "nothing filed under Movies"
+find /srv/lightcone/media/Movies -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . || fail "nothing filed under Movies"
+find /srv/lightcone/inbox -name '*.part' | grep -q . && fail "upload bytes went to the Inbox instead of the library drive"
+test -f /srv/lightcone/media/Movies/.lightcone-incoming/.ignore || fail "staging folder has no .ignore"
 
 step "Jellyfin sees it (through the /jellyfin proxy, as the app would)"
 login="$(curl -fsS -X POST "$URL/api/native/login" -H 'content-type: application/json' -d '{"username":"ci","password":"ci-password-1","deviceName":"CI probe"}')"
@@ -73,6 +77,23 @@ done
 [ "$n" -gt 0 ] || fail "Jellyfin never listed the movie"
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
+
+step "Stats API and monitor tokens"
+st="$(api GET /api/stats)"
+echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \
+  || fail "stats snapshot incomplete"
+mk="$(api POST /api/admin/monitor-tokens -d '{"name":"CI dashboard"}')"
+mtok="$(echo "$mk" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+mid="$(echo "$mk" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"]["id"])')"
+mcode() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $mtok" "$@"; }
+[ "$(mcode "$URL/api/stats")" = 200 ] || fail "monitor token can't read /api/stats"
+[ "$(mcode "$URL/api/stats/sessions")" = 200 ] || fail "monitor token can't read /api/stats/sessions"
+[ "$(mcode "$URL/api/admin/accounts")" = 403 ] || fail "monitor token reached the admin API"
+[ "$(mcode "$URL/api/me")" = 403 ] || fail "monitor token reached /api/me"
+[ "$(mcode -X POST "$URL/api/stats")" = 403 ] || fail "monitor token could POST"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/stats")" = 401 ] || fail "stats open without a key"
+api DELETE "/api/admin/monitor-tokens/$mid" >/dev/null
+[ "$(mcode "$URL/api/stats")" = 401 ] || fail "revoked monitor token still works"
 
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies

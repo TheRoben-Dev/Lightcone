@@ -142,7 +142,16 @@ public sealed record InboxEntry
     public string? Target { get; init; }
     public string? AddedBy { get; init; }
     public bool Duplicate { get; init; }
+
+    /// <summary>What the uploader said it is ("movie" or "episode"); null lets the sorter decide.</summary>
+    public string? WantKind { get; init; }
+
+    /// <summary>The library folder the uploader picked; null means the best one for the kind.</summary>
+    public string? WantLibrary { get; init; }
 }
+
+/// <summary>A library folder media can go to, with room left on its drive.</summary>
+public sealed record Destination(string Type, string Library, string Path, long? Free, long? Total, bool Network, bool Writable);
 
 public sealed record MatchCandidate(string Name, int? Year, string? Overview, string? Image, string? TmdbId, string? TvdbId, string? ImdbId);
 
@@ -155,10 +164,19 @@ public sealed record IngestSettings
     public bool AutoFile { get; init; } = true;
 
     public List<InboxEntry> Entries { get; init; } = [];
+
+    /// <summary>Hidden staging folders inside library folders that uploads have used (watched like the Inbox).</summary>
+    public List<string> Staging { get; init; } = [];
 }
 
 /// <summary>An upload in progress (resumable: the client asks for the offset and continues).</summary>
-public sealed record UploadInfo(string Id, string Name, long Size, string AccountId, DateTime Started);
+/// <remarks>
+/// Name may keep up to two parent folders ("Show/Season 1/01.mkv"). Dir is where the bytes go: a hidden
+/// staging folder on the drive of the chosen library folder, so a big upload never fills the system disk
+/// and filing it is a rename. Old uploads without Dir used the Inbox.
+/// </remarks>
+public sealed record UploadInfo(string Id, string Name, long Size, string AccountId, DateTime Started,
+    string? Dir = null, string? Kind = null, string? Library = null, string? Type = null);
 
 /// <summary>
 /// Getting media onto the server: resumable uploads into the Inbox, and the sorter that names each
@@ -173,6 +191,9 @@ public sealed class Ingest
         { ".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup" };
     public static readonly HashSet<string> AudioExt = new(StringComparer.OrdinalIgnoreCase)
         { ".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aac", ".alac" };
+
+    /// <summary>The hidden folder inside a library folder that uploads are written to (Jellyfin skips it).</summary>
+    public const string StagingName = ".lightcone-incoming";
 
     private readonly ServerOptions _opts;
     private readonly JellyfinAdmin _jellyfin;
@@ -264,7 +285,7 @@ public sealed class Ingest
         }
     }
 
-    private IEnumerable<string> Roots() => new[] { InboxDir }.Concat(Settings.Watched);
+    private IEnumerable<string> Roots() => new[] { InboxDir }.Concat(Settings.Watched).Concat(Settings.Staging);
 
     // ------------------------------------------------------------------ uploads
 
@@ -274,10 +295,16 @@ public sealed class Ingest
         return VideoExt.Contains(ext) || SubExt.Contains(ext) || AudioExt.Contains(ext);
     }
 
-    public UploadInfo StartUpload(string name, long size, string accountId)
+    /// <summary>
+    /// Starts an upload. kind is "auto", "movie", "episode" or "music"; picks maps a library type
+    /// ("movies", "tvshows", "music") to the library folder the person chose for it. The bytes are
+    /// written on that folder's drive, never on the system disk unless a library lives there.
+    /// </summary>
+    public async Task<UploadInfo> StartUploadAsync(string name, long size, string accountId, string? kind, IReadOnlyDictionary<string, string?> picks, CancellationToken ct)
     {
-        var safe = NameParser.Safe(Path.GetFileName(name.Replace('\\', '/')));
-        if (safe.Length == 0 || !Allowed(safe))
+        var rel = SafeRelative(name);
+        var file = Path.GetFileName(rel);
+        if (file.Length == 0 || !Allowed(file))
         {
             throw new InvalidOperationException("Only video, subtitle and music files can be added.");
         }
@@ -285,16 +312,166 @@ public sealed class Ingest
         {
             throw new InvalidOperationException("That file size doesn't look right.");
         }
-        var free = FreeBytes(InboxDir);
+        var want = kind is "movie" or "episode" or "music" ? kind : null;
+        var parent = Path.GetDirectoryName(rel) is { Length: > 0 } d ? d : null;
+        var guess = NameParser.Parse(file, parent);
+        var type = AudioExt.Contains(Path.GetExtension(file)) || want == "music" ? "music"
+            : (want ?? guess.Kind) == "episode" ? "tvshows" : "movies";
+        var dests = await DestinationsAsync(ct);
+        picks.TryGetValue(type, out var picked);
+        var dest = Choose(dests, type, picked, type == "tvshows" ? guess.Title : null);
+        if (dest == null)
+        {
+            throw new InvalidOperationException(NoLibrary(type));
+        }
+        if (picked is { Length: > 0 } && !SamePath(dest.Path, picked))
+        {
+            throw new InvalidOperationException($"{picked} isn't a {TypeName(type)} library folder any more. Pick another one.");
+        }
+        if (!dest.Writable)
+        {
+            throw new InvalidOperationException($"The server can't write to {dest.Path}. Use Fix access in Settings › Libraries, or pick another folder.");
+        }
+        var staging = Path.Combine(dest.Path, StagingName);
+        var parts = Path.Combine(staging, ".parts");
+        try
+        {
+            Directory.CreateDirectory(parts);
+            OwnDir(staging);
+            // Jellyfin skips dot-folders already; .ignore makes sure (10.9+), so half-sorted files never show up.
+            var ignore = Path.Combine(staging, ".ignore");
+            if (!File.Exists(ignore))
+            {
+                File.WriteAllText(ignore, "");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"Couldn't prepare {dest.Path} for uploads: {e.Message}");
+        }
+        var free = FreeBytes(staging);
         if (free != null && free < size + 512L * 1024 * 1024)
         {
-            throw new InvalidOperationException($"Not enough space on the server for this file ({Gb(size)} needed, {Gb(free.Value)} free).");
+            throw new InvalidOperationException($"Not enough space on {dest.Path} for this file ({Gb(size)} needed, {Gb(free.Value)} free). Pick another drive.");
         }
-        var info = new UploadInfo(Guid.NewGuid().ToString("N"), safe, size, accountId, DateTime.UtcNow);
+        if (!Settings.Staging.Contains(staging))
+        {
+            Mutate(s => s with { Staging = s.Staging.Append(staging).Distinct().ToList() });
+            Rewatch();
+        }
+        var info = new UploadInfo(Guid.NewGuid().ToString("N"), rel, size, accountId, DateTime.UtcNow, parts, want, dest.Path, type);
         _uploads[info.Id] = info;
         File.WriteAllText(MetaPath(info.Id), JsonSerializer.Serialize(info, Json.Options));
-        File.Create(PartPath(info.Id)).Dispose();
+        File.Create(PartPath(info)).Dispose();
+        AppLog.Info($"server: upload started: {rel} ({Gb(size)}) to {dest.Path}");
         return info;
+    }
+
+    /// <summary>Every library folder, with free space, for the upload picker.</summary>
+    public async Task<List<Destination>> DestinationsAsync(CancellationToken ct)
+    {
+        var libs = await _jellyfin.LibrariesAsync(ct);
+        var list = new List<Destination>();
+        foreach (var l in libs.EnumerateArray())
+        {
+            var type = l.TryGetProperty("CollectionType", out var t) ? t.GetString() : null;
+            if (type is not ("movies" or "tvshows" or "music") || !l.TryGetProperty("Locations", out var locs))
+            {
+                continue;
+            }
+            var lib = l.TryGetProperty("Name", out var n) ? n.GetString() ?? type : type;
+            foreach (var p in locs.EnumerateArray())
+            {
+                if (p.GetString() is not { Length: > 0 } path || !Directory.Exists(path))
+                {
+                    continue;
+                }
+                long? total = null;
+                try
+                {
+                    total = new DriveInfo(Path.GetFullPath(path)).TotalSize;
+                }
+                catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+                {
+                }
+                list.Add(new Destination(type, lib, path, FreeBytes(path), total, ServerApi.IsNetwork(path), Writable(path)));
+            }
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// The folder a file of this type goes to: the one picked (if it still is one), else the folder that
+    /// already has this show, else the writable folder with the most room.
+    /// </summary>
+    public static Destination? Choose(IReadOnlyList<Destination> dests, string type, string? picked, string? show)
+    {
+        var ofType = dests.Where(d => d.Type == type).ToList();
+        if (picked is { Length: > 0 } && ofType.FirstOrDefault(d => SamePath(d.Path, picked)) is { } p)
+        {
+            return p;
+        }
+        if (show is { Length: > 0 })
+        {
+            var want = NameParser.Normalize(show);
+            foreach (var d in ofType.Where(d => d.Writable))
+            {
+                try
+                {
+                    if (Directory.EnumerateDirectories(d.Path).Any(x => NameParser.Normalize(ShowFolderTitle(Path.GetFileName(x))) == want))
+                    {
+                        return d;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        return ofType.OrderByDescending(d => d.Writable).ThenByDescending(d => d.Free ?? -1).FirstOrDefault();
+    }
+
+    /// <summary>"The Bear (2022) [tvdbid-1]" → "The Bear".</summary>
+    public static string ShowFolderTitle(string folder) =>
+        Regex.Replace(folder, @"\s*(\[[^\]]*\]|\((?:19|20)\d{2}\))\s*", " ").Trim();
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.Ordinal);
+
+    private static string TypeName(string type) => type switch { "tvshows" => "TV shows", "music" => "Music", _ => "Movies" };
+
+    private static string NoLibrary(string type) =>
+        $"Add a {TypeName(type)} library first (Settings › Server › Libraries).";
+
+    /// <summary>"Show/Season 1/01.mkv" with each part made safe; at most the last two folders are kept.</summary>
+    public static string SafeRelative(string name)
+    {
+        var parts = name.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Select(NameParser.Safe).Where(x => x.Length > 0 && x != "." && x != ".." && !x.StartsWith('.')).ToList();
+        if (parts.Count == 0)
+        {
+            return "";
+        }
+        return string.Join('/', parts.Skip(Math.Max(0, parts.Count - 3)));
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true, EntryPoint = "access")]
+    private static extern int AccessNative(string path, int mode);
+
+    private static bool Writable(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+        try
+        {
+            return AccessNative(path, 2 /* W_OK */) == 0;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return true;
+        }
     }
 
     public UploadInfo? Upload(string id)
@@ -320,12 +497,12 @@ public sealed class Ingest
         return null;
     }
 
-    public long Offset(string id) => File.Exists(PartPath(id)) ? new FileInfo(PartPath(id)).Length : 0;
+    public long Offset(string id) => Upload(id) is { } u && File.Exists(PartPath(u)) ? new FileInfo(PartPath(u)).Length : 0;
 
     /// <summary>Appends a chunk at the given offset; returns the new offset and, when complete, the Inbox path.</summary>
     public async Task<(long Offset, string? Done)> AppendAsync(UploadInfo u, long offset, Stream body, CancellationToken ct)
     {
-        var part = PartPath(u.Id);
+        var part = PartPath(u);
         var have = Offset(u.Id);
         if (offset != have)
         {
@@ -349,17 +526,42 @@ public sealed class Ingest
         {
             return (have, null);
         }
-        var dest = Unique(Path.Combine(InboxDir, u.Name));
+        var root = u.Dir != null ? Path.GetDirectoryName(u.Dir)! : InboxDir;
+        if (u.Type == "music" && u.Library != null)
+        {
+            // Music has no matching step: it keeps its Artist/Album folders and goes straight in.
+            var target = Unique(Path.Combine(u.Library, u.Name));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            OwnDir(Path.GetDirectoryName(target)!);
+            MoveFile(part, target);
+            Own(target);
+            FinishUpload(u);
+            Put(new InboxEntry { Id = NewId(), Path = target, Target = target, Size = u.Size, AddedBy = u.AccountId, Status = InboxStatus.Filed });
+            AppLog.Info($"server: music upload filed as {target}");
+            try
+            {
+                await _jellyfin.MediaUpdatedAsync([Path.GetDirectoryName(target)!], ct);
+            }
+            catch (HttpRequestException ex)
+            {
+                AppLog.Warn($"server: couldn't tell Jellyfin about {target}: {ex.Message}");
+            }
+            return (have, target);
+        }
+        var dest = Unique(Path.Combine(root, u.Dir != null ? u.Name : Path.GetFileName(u.Name)));
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         File.Move(part, dest);
-        File.Delete(MetaPath(u.Id));
-        _uploads.TryRemove(u.Id, out _);
+        FinishUpload(u);
         Own(dest);
-        AppLog.Info($"server: upload finished: {Path.GetFileName(dest)} ({Gb(u.Size)})");
+        AppLog.Info($"server: upload finished: {u.Name} ({Gb(u.Size)}) in {root}");
         lock (_gate)
         {
             if (Settings.Entries.All(e => e.Path != dest))
             {
-                Mutate(s => s with { Entries = s.Entries.Append(new InboxEntry { Id = NewId(), Path = dest, Size = u.Size, AddedBy = u.AccountId }).ToList() });
+                Mutate(s => s with
+                {
+                    Entries = s.Entries.Append(new InboxEntry { Id = NewId(), Path = dest, Size = u.Size, AddedBy = u.AccountId, WantKind = u.Kind, WantLibrary = u.Library }).ToList(),
+                });
             }
         }
         Kick();
@@ -372,12 +574,21 @@ public sealed class Ingest
         {
             return;
         }
+        if (Upload(id) is { } u)
+        {
+            TryDelete(PartPath(u));
+        }
         _uploads.TryRemove(id, out _);
-        TryDelete(PartPath(id));
         TryDelete(MetaPath(id));
     }
 
-    private string PartPath(string id) => Path.Combine(UploadsDir, id + ".part");
+    private void FinishUpload(UploadInfo u)
+    {
+        TryDelete(MetaPath(u.Id));
+        _uploads.TryRemove(u.Id, out _);
+    }
+
+    private string PartPath(UploadInfo u) => Path.Combine(u.Dir ?? UploadsDir, u.Id + ".part");
     private string MetaPath(string id) => Path.Combine(UploadsDir, id + ".json");
     private static bool IsId(string id) => id.Length == 32 && id.All(Uri.IsHexDigit);
 
@@ -464,7 +675,18 @@ public sealed class Ingest
             return e with { Status = InboxStatus.Review, Message = "Music: pick a folder in your Music library to file it in." };
         }
         var guess = NameParser.Parse(e.Path, isRoot ? null : parent);
+        if (e.WantKind is "movie" or "episode" && guess.Kind != e.WantKind)
+        {
+            // The person said what it is; trust that over the file name.
+            guess = e.WantKind == "movie"
+                ? guess with { Kind = "movie", Season = null, Episode = null, EpisodeEnd = null }
+                : AsEpisode(guess, e.Path, isRoot ? null : parent);
+        }
         e = e with { Guess = guess };
+        if (guess.Kind == "episode" && guess.Episode == null)
+        {
+            return e with { Status = InboxStatus.Review, Message = "Which season and episode is this?" };
+        }
         if (guess.Title.Length == 0)
         {
             return e with { Status = InboxStatus.Review, Message = "Couldn't read a title from the file name." };
@@ -498,6 +720,29 @@ public sealed class Ingest
             return e with { Status = InboxStatus.Review, Message = "Ready to file." };
         }
         return await FileAsync(e, guess, pick, replace: false, keepBoth: false, ct);
+    }
+
+    /// <summary>A file the uploader called an episode that has no S01E02 in its name: "Season 1/03.mkv" still works.</summary>
+    public static NameGuess AsEpisode(NameGuess g, string path, string? parent)
+    {
+        var stem = Path.GetFileNameWithoutExtension(path);
+        int? season = null, episode = null;
+        if (parent != null && Regex.Match(Path.GetFileName(parent), @"^(?:Season|Series|Staffel|Saison|S)\s*(\d{1,2})$", RegexOptions.IgnoreCase) is { Success: true } sm)
+        {
+            season = int.Parse(sm.Groups[1].Value, CultureInfo.InvariantCulture);
+            parent = Path.GetDirectoryName(parent);
+        }
+        if (Regex.Match(stem, @"^(?:E|Ep|Episode)?\s*(\d{1,3})\b", RegexOptions.IgnoreCase) is { Success: true } em)
+        {
+            episode = int.Parse(em.Groups[1].Value, CultureInfo.InvariantCulture);
+        }
+        var title = g.Title;
+        if ((episode != null || title.Length == 0) && parent is { Length: > 0 })
+        {
+            var p = NameParser.Parse(Path.GetFileName(parent) + ".mkv");
+            title = p.Title.Length > 0 ? p.Title : title;
+        }
+        return g with { Kind = "episode", Title = title, Season = episode != null ? season ?? 1 : null, Episode = episode, EpisodeEnd = null };
     }
 
     private static MatchCandidate? Confident(NameGuess g, List<MatchCandidate> c)
@@ -546,10 +791,10 @@ public sealed class Ingest
     public async Task<InboxEntry> FileAsync(InboxEntry e, NameGuess g, MatchCandidate pick, bool replace, bool keepBoth, CancellationToken ct)
     {
         var type = g.Kind == "episode" ? "tvshows" : "movies";
-        var library = await LibraryPathAsync(type, ct);
+        var library = Choose(await DestinationsAsync(ct), type, e.WantLibrary, g.Kind == "episode" ? pick.Name.Length > 0 ? pick.Name : g.Title : null)?.Path;
         if (library == null)
         {
-            return e with { Status = InboxStatus.Review, Message = type == "movies" ? "Add a Movies library first (Settings > Server > Libraries)." : "Add a Shows library first (Settings > Server > Libraries)." };
+            return e with { Status = InboxStatus.Review, Message = NoLibrary(type) };
         }
         var ext = Path.GetExtension(e.Path).ToLowerInvariant();
         var title = NameParser.Safe(pick.Name.Length > 0 ? pick.Name : g.Title);
@@ -591,7 +836,8 @@ public sealed class Ingest
         }
         // Jellyfin skips (and doesn't watch) a library folder that was empty when it last scanned, so the
         // first file in a library needs a full scan; after that a targeted "this folder changed" is enough.
-        var firstInLibrary = !Directory.Exists(library) || !Directory.EnumerateFileSystemEntries(library).Any();
+        // (Our hidden upload staging folder doesn't count: Jellyfin ignores it, so the library still looks empty to it.)
+        var firstInLibrary = !Directory.Exists(library) || !Directory.EnumerateFileSystemEntries(library).Any(x => !Path.GetFileName(x).StartsWith('.'));
         try
         {
             Directory.CreateDirectory(dir);
@@ -646,36 +892,23 @@ public sealed class Ingest
         return e with { Status = InboxStatus.Filed, Path = target, Target = target, Duplicate = false, Message = null };
     }
 
-    private async Task<string?> LibraryPathAsync(string type, CancellationToken ct)
-    {
-        var libs = await _jellyfin.LibrariesAsync(ct);
-        foreach (var l in libs.EnumerateArray())
-        {
-            if (l.TryGetProperty("CollectionType", out var t) && t.GetString() == type && l.TryGetProperty("Locations", out var locs))
-            {
-                foreach (var p in locs.EnumerateArray())
-                {
-                    if (p.GetString() is { } path && Directory.Exists(path))
-                    {
-                        return path;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
     // ------------------------------------------------------------------ actions from the web UI
 
     public InboxEntry? Entry(string id) => Settings.Entries.FirstOrDefault(e => e.Id == id);
 
     /// <summary>A person chose what a file is (or confirmed a duplicate): file it.</summary>
-    public async Task<InboxEntry?> ResolveAsync(string id, string kind, string title, int? year, int? season, int? episode, MatchCandidate? pick, string mode, CancellationToken ct)
+    public async Task<InboxEntry?> ResolveAsync(string id, string kind, string title, int? year, int? season, int? episode, MatchCandidate? pick, string mode, string? library, CancellationToken ct)
     {
         if (Entry(id) is not { } e || !File.Exists(e.Path))
         {
             return null;
         }
+        // A folder of the other type (the kind changed here) is ignored by Choose, which then picks the best one.
+        if (library is { Length: > 0 })
+        {
+            e = e with { WantLibrary = library };
+        }
+
         var g = (e.Guess ?? NameParser.Parse(e.Path)) with
         {
             Kind = kind == "episode" ? "episode" : "movie",
@@ -751,7 +984,8 @@ public sealed class Ingest
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 4, AttributesToSkip = FileAttributes.Hidden };
         try
         {
-            return Directory.EnumerateFiles(root, "*", opts).Where(f => !f.Contains("/.", StringComparison.Ordinal)).ToList();
+            // Hidden files and folders are skipped below the root (a staging root is itself a dot-folder).
+            return Directory.EnumerateFiles(root, "*", opts).Where(f => !f[root.Length..].Contains("/.", StringComparison.Ordinal)).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

@@ -30,12 +30,15 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Lightcone app:** Sources › Lightcone Server › sign in, or use a pairing code (web app ›
   Settings › Devices). Then pick who's watching. Switch profiles from the same source.
 - **Browser:** open the address; pair once, then Who's watching.
-- **Add media:** the Add media button (uploads resume after a dropped connection), the Inbox
+- **Add media:** the Add media button (pick Movie / TV show and which library folder or drive it goes to;
+  the upload is written straight onto that drive and resumes after a dropped connection), the Inbox
   network share (Settings › Storage), or a watched folder. Files are sorted into
   `Movies/Name (Year)/` and `Shows/Name/Season NN/`; unsure matches wait for a confirm.
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.
+- **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
+  read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
 
 ## Managing
 

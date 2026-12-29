@@ -167,6 +167,33 @@ public sealed class Cinema
         return new(null, ticket, S.ReviewCard);
     }
 
+    /// <summary>
+    /// The watched mark set by hand. Marking a movie watched counts like finishing it here: its stub
+    /// is printed and the player's Review card is asked for. Unmarking takes that stub back.
+    /// </summary>
+    public ReportResult Mark(MediaItem item, bool on)
+    {
+        lock (_gate)
+        {
+            var asks = on && item.Kind == MediaKind.Movie && !_host.Library.IsWatched(item);
+            // Older films first, so this one isn't taken for one of them.
+            if (asks && S.TicketStubs && !_host.Tickets.Backfilled)
+            {
+                _host.Tickets.Backfill(_host.Library);
+            }
+            _host.Library.SetWatched(item, on);
+            if (!on)
+            {
+                _host.Tickets.UndoMarked(item.Id, DateTime.Now);
+            }
+            if (!asks)
+            {
+                return new(null, null, false);
+            }
+            return new(null, S.TicketStubs ? _host.Tickets.Add(item, DateTime.Now, marked: true) : null, S.ReviewCard);
+        }
+    }
+
     /// <summary>Puts the lights back (the player closed without a final report, or a test).</summary>
     public void Up()
     {
