@@ -10,7 +10,22 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/Caveat.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/Caveat-ext.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
+  --hand: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
   --bg: #070608;
   --panel: #141013;
   --panel-hi: #1f181d;
@@ -176,6 +191,17 @@ html[data-chamfer='1'] .btn {
   border-color: var(--accent);
 }
 
+/* Handwriting (Memories). Themes with a typeface of their own write in that instead. */
+.hand {
+  font-family: var(--hand);
+}
+html[data-theme='nightgrid'],
+html[data-theme='terminal'],
+html[data-theme='brick'],
+html[data-theme='pocket'],
+html[data-theme='polygon'] {
+  --hand: var(--font);
+}
 .dim {
   color: var(--dim);
 }
