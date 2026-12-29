@@ -29,7 +29,7 @@
 </script>
 
 {#if app.size === 'compact'}
-  <nav class="tabbar" class:tight={tabs.length > 6} aria-label="Main">
+  <nav class="tabbar" class:tight={tabs.length > 6} class:packed={tabs.length > 7} aria-label="Main">
     {#each tabs as t (t.id)}
       <button class="tab" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label}>
         <Icon name={t.icon} size={23} />
@@ -106,6 +106,13 @@
   }
   .tight .tab {
     font-size: 9.5px;
+  }
+  /* Eight tabs don't fit with names on a phone: only the open one shows its name. */
+  .packed .tab:not(.on) .label {
+    display: none;
+  }
+  .packed .tab {
+    justify-content: center;
   }
   .tab:active {
     transform: scale(0.9);
