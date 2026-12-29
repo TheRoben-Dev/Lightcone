@@ -37,6 +37,8 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.
 - **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
   read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
+- **Game clips**: a Clips page shared with everyone on the server, apart from movies and shows. Off until an admin turns it
+  on and picks a folder in Settings › Game clips. Savefile sends clips straight there. See [docs/clips-api.md](docs/clips-api.md).
 
 ## Managing
 

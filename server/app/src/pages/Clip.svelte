@@ -166,7 +166,7 @@
 {:else}
   <div class="page">
     <div class="stage chamfer" class:fs class:idle bind:this={stage} onpointermove={wake} role="group" aria-label="Clip player">
-      <div class="screen">
+      <div class="screen" class:tall={!!clip && clip.height > clip.width}>
         {#if src && clip}
           {#key src}
             <!-- svelte-ignore a11y_media_has_caption -->
@@ -213,7 +213,7 @@
             <button class="c" class:on={loop} aria-pressed={loop} onclick={setLoop} aria-label="Loop" title="Loop (L)"><Icon name="repeat" size={19} /></button>
             <button class="c" onclick={() => { if (muted && volume === 0) setVolume(1); else muted = !muted; }} aria-label={muted ? 'Sound on' : 'Mute'} title="Mute (M)"><Icon name={muted ? 'mute' : 'audio'} size={19} /></button>
             <input class="vol" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} style="--p: {(muted ? 0 : volume) * 100}%" oninput={(e) => setVolume(Number(e.currentTarget.value))} aria-label="Volume" />
-            <button class="c" onclick={full} aria-label="Full screen" title="Full screen (F)"><Icon name="expand" size={19} /></button>
+            <button class="c full" onclick={full} aria-label="Full screen" title="Full screen (F)"><Icon name="expand" size={19} /></button>
           </div>
         </div>
       {/if}
@@ -300,7 +300,9 @@
   @media (max-width: 480px) {
     .ctl { padding: 4px 6px 8px; }
     .btns { flex-wrap: wrap; justify-content: space-between; }
-    .time { order: -1; width: 100%; margin: 0 6px 2px; }
+    .time { order: -2; width: calc(100% - 60px); margin: 0 6px; }
+    .full { order: -1; }
+    .screen.tall { aspect-ratio: 4/5; }
     .gap { display: none; }
     .c { width: 38px; }
     .c.txt { width: 42px; }
