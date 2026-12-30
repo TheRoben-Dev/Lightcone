@@ -15,6 +15,8 @@ export interface Item {
   duration?: number | null;
   durationText?: string | null;
   poster?: string | null;
+  /** Collections without artwork of their own: posters of a few titles in it, front one first. */
+  covers?: string[] | null;
   parentId?: string | null;
   parentTitle?: string | null;
   index?: number | null;
@@ -33,6 +35,8 @@ export interface Item {
   collections: string[];
   directors: string[];
   added?: string | null;
+  /** A title the library doesn't have that someone asked for: "open", "declined" or "available". */
+  request?: string | null;
 }
 
 export interface Row { id: string; title: string; wide: boolean; items: Item[] }
@@ -54,16 +58,80 @@ export interface ItemPage {
   similar: Item[];
   series?: Item[] | null;
   markers?: Marker[] | null;
+  canCast?: boolean;
+  canDownload?: boolean;
+  /** "Previously": the episode before this one, when the show rested for a while. */
+  recap?: { episode: Item; last?: string | null } | null;
   trivia?: Record<string, unknown> | null;
+  /** The library has it after all: go to this item instead. */
+  redirect?: string;
+  database?: About | null;
+}
+
+/** What the movie database (TMDB) knows about a title. */
+export interface About {
+  id: string;
+  tagline?: string | null;
+  backdrop?: string | null;
+  trailer?: string | null;
+  released: boolean;
+  releaseDate?: string | null;
+  seasons: { number: number; title: string; year?: number | null; episodes: number; poster?: string | null; owned: boolean }[];
+  missing: number[];
+  request?: { status: string; seasons: number[]; mine: boolean } | null;
+}
+export interface Discover { ready: boolean; genres: { id: string; name: string }[]; openRequests: number }
+export interface DiscoverPage { title: string; kind: string; both: boolean; items: Item[]; page: number; pages: number }
+export interface DiscoverSearch { items: Item[]; people: Person[]; page: number; pages: number }
+export interface MediaRequest {
+  id: string;
+  itemId: string;
+  title: string;
+  year?: number | null;
+  kind: Kind;
+  poster?: string | null;
+  seasons: number[];
+  asked: string;
+  status: 'open' | 'declined' | 'available';
+  closed?: string | null;
+  people: string[];
+  mine: boolean;
 }
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
+export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
 export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
+
+/** What a Google Cast screen is doing; the server is in charge of it, this page is a remote. */
+export interface CastState {
+  key: string;
+  name: string;
+  item?: Item | null;
+  next?: Item | null;
+  state: 'loading' | 'playing' | 'paused' | 'ended';
+  position: number;
+  duration: number;
+  volume: number;
+  muted: boolean;
+  audio?: number | null;
+  audioTracks: AudioTrack[];
+  subtitle?: number | null;
+  subtitles: SubtitleTrack[];
+  markers: Marker[];
+  reason?: string | null;
+  stillWatching: boolean;
+  error?: string | null;
+  ending?: { item: Item; ticket?: Ticket | null; review: boolean } | null;
+}
+export interface CastTarget { key: string; name: string; product: string; address?: string; manual?: boolean }
+export interface CastPlayBody { id: string; target: string; position: number; audio?: number | null; subtitle?: number | null; subtitlesOff?: boolean; subDelay?: number; audioDelay?: number; quality?: string | null; shuffle?: string | null; list?: string | null }
 
 export interface PlayResponse {
   session: string;
   mode: 'direct' | 'remux' | 'transcode' | 'server';
   url: string;
+  /** The same stream for a TV, which has no sign-in: the address holds a key for this stream alone. */
+  tvUrl: string;
   offset: number;
   duration: number;
   audio?: number | null;
@@ -71,7 +139,16 @@ export interface PlayResponse {
   subtitles: SubtitleTrack[];
   markers: Marker[];
   reason: string;
+  chapters: { start: number; title?: string | null }[];
+  choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null } | null;
+  audioDelay: number;
+  quality: string;
+  canConvert: boolean;
 }
+
+/** One seek preview: an image, and the part of it to show (all of it when width is 0). */
+export interface PreviewFrame { url: string; x: number; y: number; width: number; height: number; at: number }
+export interface MyCollection { id: string; name: string; count: number; has: boolean }
 
 export type Role = 'owner' | 'admin' | 'member' | 'kids';
 export interface Account {
@@ -86,7 +163,7 @@ export interface Account {
   mayUpload: boolean;
   created?: string | null;
 }
-export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean }
+export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean; clips?: boolean }
 
 /** Avatar colours by Account.color: amber, teal, rose, violet, lime, sky, orange, slate (as on the server and in the app). */
 export const avatarColors = ['#e8a33d', '#2fb7a4', '#e5546b', '#a46cf0', '#9bcf3a', '#4f9cff', '#f07a3c', '#8494a8'];
@@ -103,7 +180,19 @@ export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
   onUnpaired = fn;
 }
 
+/** The answer as text, for the page cache (cache.ts), which compares it with what it already has. */
+export const getText = (path: string) => send('GET', path);
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const text = await send(method, path, body);
+  try {
+    return (text ? JSON.parse(text) : null) as T;
+  } catch {
+    return null as T;
+  }
+}
+
+async function send(method: string, path: string, body?: unknown): Promise<string> {
   const res = await fetch(path, {
     method,
     credentials: 'same-origin',
@@ -111,6 +200,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
+  if (res.ok) return text;
   let data: any = null;
   try {
     data = text ? JSON.parse(text) : null;
@@ -122,10 +212,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     onUnpaired?.(why);
     throw new ApiError(401, why === 'no-account' ? 'Pick who’s watching first.' : 'This device isn’t paired.');
   }
-  if (!res.ok) {
-    throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
-  }
-  return data as T;
+  throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
 }
 
 export const get = <T>(path: string) => call<T>('GET', path);
@@ -133,6 +220,7 @@ export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', pat
 export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body);
 export const del = <T>(path: string) => call<T>('DELETE', path);
 export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, body);
+
 
 export const api = {
   hello: () => get<Hello>('/api/hello'),
@@ -147,20 +235,43 @@ export const api = {
   setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),
   setPin: (pin: string) => post('/api/me/pin', { pin }),
   state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; music: boolean; libraryVersion: number }>('/api/state'),
-  home: () => get<Row[]>('/api/home'),
-  library: (kind: string, sort = 'Title', desc = false, filter = 'All') =>
-    get<{ items: Item[]; shelves: Row[]; sorts: string[]; filters: string[] }>(`/api/library/${kind}?sort=${sort}&desc=${desc}&filter=${filter}`),
   item: (id: string) => get<ItemPage>(`/api/item?id=${encodeURIComponent(id)}`),
+  discover: () => get<Discover>('/api/discover'),
   search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
-  watchlist: () => get<{ items: Item[]; offServer: Item[] }>('/api/watchlist'),
+  discoverList: (id: string, kind = '', page = 1) => get<DiscoverPage>(`/api/discover/list/${encodeURIComponent(id)}?kind=${kind}&page=${page}`),
+  discoverSearch: (q: string, page = 1) => get<DiscoverSearch>(`/api/discover/search?q=${encodeURIComponent(q)}&page=${page}`),
+  person: (id: string) => get<{ name: string; photo?: string | null; bio?: string | null; known?: string | null; items: Item[] }>(`/api/discover/person/${encodeURIComponent(id)}`),
+  about: (id: string) => get<About | null>(`/api/discover/about?id=${encodeURIComponent(id)}`),
+  setTmdbKey: (key: string) => post<{ ready: boolean }>('/api/admin/tmdb', { key }),
+  clearTmdbKey: () => del<{ ready: boolean }>('/api/admin/tmdb'),
+  requests: () => get<MediaRequest[]>('/api/requests'),
+  request: (id: string, seasons: number[] = []) => post<MediaRequest>('/api/requests', { id, seasons }),
+  withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),
+  closeRequest: (id: string, status: 'declined' | 'available' | 'removed') => post('/api/admin/requests', { id, status }),
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
-  setWatched: (id: string, on: boolean) => post<Item>('/api/watched', { id, on }),
+  setWatched: (id: string, on: boolean, when?: string) => post<WatchedResult>('/api/watched', { id, on, when }),
+  removeMemory: (t: Ticket) => del(`/api/memories?id=${encodeURIComponent(t.itemId)}&number=${t.number}`),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
-  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped') =>
-    post<ProgressResult>('/api/progress', { id, position, duration, state }),
+  progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
+    post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
+  subSearch: (id: string, lang: string) => get<SubResult[]>(`/api/subsearch?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`),
+  subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
+  castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
+  cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),
+  gcastDevices: () => get<CastTarget[]>('/api/gcast/devices'),
+  gcast: () => get<CastState[]>('/api/gcast'),
+  gcastPlay: (b: CastPlayBody) => post<CastState>('/api/gcast/play', b),
+  gcastControl: (target: string, command: string, value?: number) => post<CastState>('/api/gcast/control', { target, command, value }),
+  gcastAdd: (address: string) => post<CastTarget>('/api/admin/gcast/devices', { address }),
+  gcastForget: (key: string) => del<void>(`/api/admin/gcast/devices/${encodeURIComponent(key)}`),
+  castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
+  preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
+  saveMemory: (b: { id: string; number: number; stars?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
-  usher: (another = false) => get<UsherPick | null>(`/api/usher${another ? '?another=true' : ''}`),
+  /** `by`: when the film has to be over (ISO), "any" for no limit, null for the usual. */
+  usher: (by: string | null = null, another: '' | 'pick' | 'lineup' = '') =>
+    get<UsherPick | null>(`/api/usher?offset=${-new Date().getTimezoneOffset()}${by ? `&by=${encodeURIComponent(by)}` : ''}${another === 'pick' ? '&another=true' : another ? '&anotherLineup=true' : ''}`),
   lights: () => get<LightsState>('/api/lights'),
   lightsDiscover: (provider: string) => post<{ provider: string; address: string; name: string; id?: string | null }[]>('/api/lights/discover', { provider }),
   lightsPair: (b: { provider: string; address: string; name?: string; deviceId?: string | null; token?: string }) =>
@@ -170,7 +281,18 @@ export const api = {
   unlinkLights: (key: string) => del(`/api/lights?key=${encodeURIComponent(key)}`),
   testLights: (key: string) => post('/api/lights/test', { key }),
   surprise: (maxMinutes?: number) => post<Item>('/api/surprise', { movies: true, shows: true, maxMinutes }),
-  play: (id: string, start: number, caps: DeviceCaps, audio?: number | null) => post<PlayResponse>('/api/play', { id, start, caps, audio }),
+  play: (id: string, start: number, caps: DeviceCaps, opts: { audio?: number | null; quality?: string | null; audioDelay?: number | null; hls?: boolean } = {}) =>
+    post<PlayResponse>('/api/play', { id, start, caps, ...opts }),
+  next: (b: { after?: string | null; shuffle?: string | null; list?: string | null; played?: string[] }) => post<Item | null>('/api/next', b),
+  choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number }) => post<void>('/api/choice', b),
+  preview: (id: string, t: number) => get<PreviewFrame | null>(`/api/preview?id=${encodeURIComponent(id)}&t=${t.toFixed(1)}`),
+  titlesWith: (source: string, key: string, name: string) => get<Item[]>(`/api/titleswith?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`),
+  homeSections: () => get<{ id: string; name: string; hidden: boolean }[]>('/api/home/sections'),
+  myCollections: (item?: string) => get<MyCollection[]>(`/api/mycollections${item ? `?item=${encodeURIComponent(item)}` : ''}`),
+  createCollection: (name: string, item?: string) => post<{ id: string; name: string }>('/api/mycollections', { name, item }),
+  renameCollection: (id: string, name: string) => put<void>(`/api/mycollections/${id}`, { name }),
+  setInCollection: (id: string, item: string, on: boolean) => put<void>(`/api/mycollections/${id}`, { item, on }),
+  deleteCollection: (id: string) => del<void>(`/api/mycollections/${id}`),
   stop: (session: string) => del(`/api/play/${session}`),
   settings: () => get<{ app: AppSettings; web: WebSettings }>('/api/settings'),
   saveSettings: (app?: AppSettings, web?: WebSettings) => put<{ app: AppSettings; web: WebSettings }>('/api/settings', { app, web }),
@@ -180,9 +302,21 @@ export const api = {
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
 };
 
-export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null }
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean }
+/** A film Lightcone doesn't have, seen somewhere else. */
+export const elsewhere = (t: Ticket) => t.itemId.startsWith('tmdb:');
+/** Every movie watched, for the Memories page. */
+export interface Memories {
+  tickets: Ticket[];
+  undated: Item[];
+  shows: { episodes: number; finished: number; top: { title: string; hours: number; count: number; itemId?: string | null }[] };
+  week: { hours: number; streak: number; longestStreak: number };
+}
+/** Marking a movie watched asks for its rating, like finishing it in the player. */
+export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean }
 export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
-export interface UsherPick { item: Item; endsAt: string; minutesFree: number; lateShow: boolean; endBy: string }
+export interface UsherPick { item: Item | null; endsAt: string | null; by: string | null; lateShow: boolean; evening: boolean; times: string[]; shortestEndsAt: string | null; lineup: UsherLineup | null }
+export interface UsherLineup { id: string; title: string; why: string; endsAt: string; films: { item: Item; startsAt: string; endsAt: string }[] }
 export interface LightTarget { id: string; name: string; kind: string }
 export interface LightsState {
   any: boolean;

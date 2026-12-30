@@ -32,7 +32,9 @@ public sealed record ItemDto(
     bool NotInLibrary,
     IReadOnlyList<string> Collections,
     IReadOnlyList<string> Directors,
-    string? Added);
+    string? Added,
+    string? Request = null,
+    IReadOnlyList<string>? Covers = null);
 
 public sealed record RowDto(string Id, string Title, bool Wide, IReadOnlyList<ItemDto> Items);
 
@@ -48,18 +50,22 @@ public sealed class Mapper(AppHost host, Images images)
 
     public ItemDto Item(MediaItem i)
     {
+        var covers = i.Kind == MediaKind.Collection
+            ? Lib.CollectionCovers(i.Id).Select(c => images.Link(c.Poster ?? c.PosterUrl)).OfType<string>().ToList()
+            : null;
         var pos = i.Playable ? Lib.PositionOf(i) : null;
         return new ItemDto(
             i.Id, i.Title, i.Kind.ToString().ToLowerInvariant(), i.Subtitle, i.Year, i.Overview, i.Genres,
             i.Duration, i.DurationText,
-            images.Link(i.Poster ?? i.PosterUrl),
+            covers is { Count: > 0 } ? covers[0] : images.Link(i.Poster ?? i.PosterUrl),
             i.ParentId, i.ParentTitle, i.Index, i.Season, i.SeasonTitle,
             i.SourceId, i.SourceName, i.Playable,
             Lib.IsWatched(i), pos,
             i.Kind is MediaKind.Show ? Lib.UnwatchedCount(i) : null,
             i.Kind is MediaKind.Movie or MediaKind.Show && Lib.OnWatchlist(i),
             i.ContentRating, i.Rating, i.NotInLibrary, i.Collections, i.Directors,
-            i.Added == default ? null : i.Added.ToString("O"));
+            i.Added == default ? null : i.Added.ToString("O"),
+            Covers: covers);
     }
 
     public IReadOnlyList<ItemDto> Items(IEnumerable<MediaItem> items) => items.Select(Item).ToList();

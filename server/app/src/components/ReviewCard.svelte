@@ -1,11 +1,10 @@
 <script lang="ts">
-  // After a movie (desktop ReviewPage): its ticket stub prints, and with the Review card on, five
+  // After a movie, played or marked watched (desktop ReviewPage): its ticket stub prints, and with the Review card on, five
   // stars to rate it. The rating goes onto the stub and to the server (Plex rating, Jellyfin like);
   // then the usher tears the ticket and the card closes.
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import TicketStub from './TicketStub.svelte';
 
   const r = app.review!;
@@ -16,7 +15,6 @@
   const words = ['', 'Not for me', 'It was OK', 'Good', 'Really good', 'Loved it'];
 
   onMount(() => {
-    sound.play('launch');
     queueMicrotask(() => stub?.print());
   });
 
@@ -29,7 +27,6 @@
     if (rated) return;
     rated = true;
     shown = n;
-    sound.play('success');
     void api.rate(r.ticket?.itemId ?? r.item.id, n).catch(() => {});
     app.notify(n === 1 ? 'Rated 1 star' : `Rated ${n} stars`, 'good');
     if (stub) await stub.tear();
@@ -43,7 +40,7 @@
     {#if r.ticket}
       <TicketStub bind:this={stub} ticket={r.ticket} stars={shown} small={app.size !== 'regular'} />
     {:else}
-      <p class="dim film">{r.item.title}</p>
+      <p class="dim film" translate="no">{r.item.title}</p>
     {/if}
     {#if r.rate}
       <div class="stars" role="radiogroup" aria-label="Rating">

@@ -3,7 +3,6 @@
   // details, pick artwork, refresh, split or delete. Edited fields are locked so a refresh keeps them.
   import { get, post, put, del, type Item } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
 
@@ -62,7 +61,6 @@
         Genres: list(f.Genres),
         Tags: list(f.Tags),
       });
-      sound.play('success');
       app.notify('Saved. Everyone sees it in a moment.', 'good');
       app.dirty++;
     } catch (e) {
@@ -92,7 +90,6 @@
     busy = true;
     try {
       await post(`/api/admin/item/${jfId}/match`, r);
-      sound.play('success');
       app.notify(`Matched to ${r.Name}. Details and artwork update in a moment.`, 'good');
       setTimeout(() => app.dirty++, 6000);
       onclose();
@@ -128,7 +125,6 @@
     busy = true;
     try {
       await post(`/api/admin/item/${jfId}/image`, { type: artType, url });
-      sound.play('success');
       app.notify('Artwork changed.', 'good');
       setTimeout(() => app.dirty++, 2000);
     } catch (e) {
@@ -143,7 +139,6 @@
     try {
       const res = await fetch(`/api/admin/item/${jfId}/image/upload?type=${artType}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': file.type }, body: file });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `The server said ${res.status}.`);
-      sound.play('success');
       app.notify('Artwork uploaded.', 'good');
       setTimeout(() => app.dirty++, 2000);
     } catch (e) {
@@ -168,7 +163,6 @@
     if (!confirm(`Delete “${item.title}” and its files from the server's disk? This can't be undone.`)) return;
     try {
       await del(`/api/admin/item/${jfId}?password=${encodeURIComponent(delPw)}`);
-      sound.play('confirm');
       app.notify('Deleted.', 'good');
       onclose();
       app.back();
@@ -310,7 +304,7 @@
   }
   .tabs button.on {
     background: var(--accent);
-    color: var(--bright);
+    color: var(--on-accent);
   }
   .tabs.small button {
     min-height: 32px;

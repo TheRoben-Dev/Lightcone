@@ -265,12 +265,12 @@ public sealed partial class MediaLibrary
     /// episode is what plays). Watchlist titles and shows already started come up more often.
     /// <paramref name="maxMinutes"/> limits a movie's length, or a show's episode length.
     /// </summary>
-    public MediaItem? Surprise(Random random, bool movies = true, bool shows = true, int? maxMinutes = null, ICollection<string>? skip = null)
+    public MediaItem? Surprise(Random random, bool movies = true, bool shows = true, int? maxMinutes = null, ICollection<string>? skip = null, Func<MediaItem, bool>? fits = null)
     {
         var pool = new List<(MediaItem Item, int Weight)>();
         foreach (var item in All.Where(i => (movies && i.Kind == MediaKind.Movie || shows && i.Kind == MediaKind.Show) && Visible(i)).DistinctBy(i => i.Id))
         {
-            if (skip?.Contains(item.Id) == true)
+            if (skip?.Contains(item.Id) == true || fits?.Invoke(item) == false)
             {
                 continue;
             }
@@ -598,7 +598,7 @@ public sealed partial class MediaLibrary
         {
             rows.Add(new HomeRow("festivals", "Festival nights", festivals));
         }
-        var kinds = _music ? new[] { MediaKind.Movie, MediaKind.Show, MediaKind.Album } : [MediaKind.Movie, MediaKind.Show];
+        var kinds = _music ? new[] { MediaKind.Movie, MediaKind.Show, MediaKind.Album, MediaKind.Clip } : [MediaKind.Movie, MediaKind.Show, MediaKind.Clip];
         foreach (var s in _sources)
         {
             foreach (var kind in kinds)
@@ -606,8 +606,9 @@ public sealed partial class MediaLibrary
                 var items = s.Items.Where(i => i.Kind == kind).OrderByDescending(LastAdded).Take(perRow).ToList();
                 if (items.Count > 0)
                 {
-                    var what = kind switch { MediaKind.Movie => "Movies", MediaKind.Show => "Shows", _ => "Music" };
-                    rows.Add(new HomeRow($"{s.Id}:{kind}", $"{what} · {s.Name}", items));
+                    // A clips folder's row is just its name ("Clips"), with wide tiles like episodes.
+                    var what = kind switch { MediaKind.Movie => "Movies", MediaKind.Show => "Shows", MediaKind.Clip => null, _ => "Music" };
+                    rows.Add(new HomeRow($"{s.Id}:{kind}", what == null ? s.Name : $"{what} · {s.Name}", items, Wide: kind == MediaKind.Clip));
                 }
             }
         }
@@ -719,7 +720,8 @@ public sealed partial class MediaLibrary
     private const string Prefix = "collection:", UserPrefix = "collection:user:", ServerPrefix = "collection:server:";
     private const string AutoPrefix = "collection:auto:";
 
-    private volatile IReadOnlyList<(MediaItem Item, IReadOnlyList<MediaItem> Members)>? _collections;
+    private volatile IReadOnlyList<(MediaItem Item, IReadOnlyList<MediaItem> Members, bool OwnArt)>? _collections;
+    private volatile Tuple<object, IReadOnlyDictionary<string, IReadOnlyList<MediaItem>>>? _covers;
 
     public static bool IsCollection(string id) => id.StartsWith(Prefix, StringComparison.Ordinal);
 
@@ -744,15 +746,66 @@ public sealed partial class MediaLibrary
     public IReadOnlyList<MediaItem> CollectionItems(string id) =>
         (_collections ??= BuildCollections()).FirstOrDefault(c => c.Item.Id == id).Members ?? [];
 
+    /// <summary>
+    /// The titles that stand for a collection on its cover, front one first: up to
+    /// <see cref="CoverCount"/> with artwork, picked so neighbours on a shelf show different ones
+    /// where they can. Empty when the server gave the collection its own artwork.
+    /// </summary>
+    public IReadOnlyList<MediaItem> CollectionCovers(string id)
+    {
+        var all = _collections ??= BuildCollections();
+        var covers = _covers;
+        if (covers == null || !ReferenceEquals(covers.Item1, all))
+        {
+            _covers = covers = new(all, PickCovers(all.Where(c => !c.OwnArt).Select(c => (c.Item.Id, c.Members))));
+        }
+        return covers.Item2.GetValueOrDefault(id) ?? [];
+    }
+
+    public const int CoverCount = 3;
+
+    internal static IReadOnlyDictionary<string, IReadOnlyList<MediaItem>> PickCovers(IEnumerable<(string Id, IReadOnlyList<MediaItem> Members)> collections)
+    {
+        var picked = new Dictionary<string, IReadOnlyList<MediaItem>>();
+        // One shelf is everything up to the last ':' ("collection:auto:movies:genre").
+        foreach (var shelf in collections.GroupBy(c => c.Id[..c.Id.LastIndexOf(':')]))
+        {
+            var fronts = new Dictionary<string, int>();
+            var uses = new Dictionary<string, int>();
+            // The smallest choose first: they have the fewest titles to pick from.
+            foreach (var (id, members) in shelf.OrderBy(c => c.Members.Count))
+            {
+                var left = members.Where(m => m.Poster != null || m.PosterUrl != null).DistinctBy(m => m.Poster ?? m.PosterUrl).ToList();
+                var covers = new List<MediaItem>();
+                while (covers.Count < CoverCount && left.Count > 0)
+                {
+                    var next = left.OrderBy(m => covers.Count == 0 ? fronts.GetValueOrDefault(m.Id) : 0).ThenBy(m => uses.GetValueOrDefault(m.Id)).First();
+                    left.Remove(next);
+                    covers.Add(next);
+                }
+                if (covers.Count > 0)
+                {
+                    fronts[covers[0].Id] = fronts.GetValueOrDefault(covers[0].Id) + 1;
+                }
+                foreach (var c in covers)
+                {
+                    uses[c.Id] = uses.GetValueOrDefault(c.Id) + 1;
+                }
+                picked[id] = covers;
+            }
+        }
+        return picked;
+    }
+
     /// <summary>The collections made here that hold the item.</summary>
     public IReadOnlyList<UserCollection> UserCollectionsWith(MediaItem item) =>
         Lists.Collections.Where(c => c.Items.Contains(item.Id)).ToList();
 
-    private IReadOnlyList<(MediaItem, IReadOnlyList<MediaItem>)> BuildCollections()
+    private IReadOnlyList<(MediaItem Item, IReadOnlyList<MediaItem> Members, bool OwnArt)> BuildCollections()
     {
         var titles = All.Where(i => i.Kind is MediaKind.Movie or MediaKind.Show).ToList();
         var byId = titles.GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
-        var result = new List<(MediaItem, IReadOnlyList<MediaItem>)>();
+        var result = new List<(MediaItem Item, IReadOnlyList<MediaItem> Members, bool OwnArt)>();
         void Add(string id, string name, IEnumerable<MediaItem> members, string from, string? overview = null, bool keepEmpty = false,
             bool keepOrder = false, string? posterUrl = null)
         {
@@ -780,7 +833,7 @@ public sealed partial class MediaLibrary
                 Poster = posterUrl != null ? null : art?.Poster,
                 PosterUrl = posterUrl ?? art?.PosterUrl,
                 Genres = ordered.SelectMany(m => m.Genres).GroupBy(g => g).OrderByDescending(g => g.Count()).Take(3).Select(g => g.Key).ToList(),
-            }, ordered));
+            }, ordered, posterUrl != null));
         }
         foreach (var c in Lists.Collections)
         {

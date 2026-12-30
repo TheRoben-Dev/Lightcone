@@ -12,6 +12,8 @@ namespace Lightcone.App.Screens;
 /// </summary>
 public partial class LibraryScreen : Screen
 {
+    public override string Crumb => _title;
+
     private readonly MediaKind _kind;
     private readonly string _title;
     private SortKey _sort = SortKey.Title;
@@ -103,7 +105,18 @@ public partial class LibraryScreen : Screen
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         if (Desktop)
         {
-            BuildToolbar(head);
+            // A narrow window puts the toolbar on its own line instead of past the window's edge.
+            if (GetViewportRect().Size.X - App.ContentLeft < 1000)
+            {
+                var bar = new HBoxContainer();
+                bar.AddThemeConstantOverride("separation", 14);
+                col.AddChild(bar);
+                BuildToolbar(bar);
+            }
+            else
+            {
+                BuildToolbar(head);
+            }
         }
         else if (!_collections)
         {

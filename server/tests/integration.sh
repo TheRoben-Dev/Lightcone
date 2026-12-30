@@ -39,10 +39,12 @@ api GET /api/admin/mounts | tee /dev/stderr | grep -q '"mounts"' || fail "mounts
 api GET /api/admin/samba | grep -q '"installed"' || fail "samba.status"
 
 step "Upload a movie"
+api GET /api/media/destinations | tee /dev/stderr | python3 -c 'import json,sys; d=json.load(sys.stdin); assert any(x["type"]=="movies" for x in d["destinations"]), d; assert d["best"]["movies"], d' \
+  || fail "no Movies destination"
 docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc=duration=4:size=640x360:rate=24 \
   -f lavfi -i sine=duration=4 -c:v libx264 -preset ultrafast -c:a aac -shortest "/out/Big Buck Bunny 2008 1080p.mkv"
 f="$WORK/Big Buck Bunny 2008 1080p.mkv"; size="$(stat -c %s "$f")"
-id="$(api POST /api/media/uploads -d "{\"name\":\"$(basename "$f")\",\"size\":$size}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+id="$(api POST /api/media/uploads -d "{\"name\":\"$(basename "$f")\",\"size\":$size,\"kind\":\"movie\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 half=$((size / 2))
 head -c "$half" "$f" | api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @- >/dev/null
 api GET "/api/media/uploads/$id" | grep -q "\"offset\":$half" || fail "resume offset"
@@ -59,7 +61,9 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 echo "$s"
-find /srv/lightcone/media/Movies -name '*.mkv' | grep -q . || fail "nothing filed under Movies"
+find /srv/lightcone/media/Movies -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . || fail "nothing filed under Movies"
+find /srv/lightcone/inbox -name '*.part' | grep -q . && fail "upload bytes went to the Inbox instead of the library drive"
+test -f /srv/lightcone/media/Movies/.lightcone-incoming/.ignore || fail "staging folder has no .ignore"
 
 step "Jellyfin sees it (through the /jellyfin proxy, as the app would)"
 login="$(curl -fsS -X POST "$URL/api/native/login" -H 'content-type: application/json' -d '{"username":"ci","password":"ci-password-1","deviceName":"CI probe"}')"
@@ -73,6 +77,63 @@ done
 [ "$n" -gt 0 ] || fail "Jellyfin never listed the movie"
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
+
+step "Download the movie from the site"
+mid=""
+for _ in $(seq 1 40); do
+  mid="$(api GET /api/library/movie | python3 -c 'import json,sys; i=json.load(sys.stdin)["items"]; print(i[0]["id"] if i else "")')"
+  [ -n "$mid" ] && break; sleep 3
+done
+[ -n "$mid" ] || fail "the site never listed the movie"
+q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$mid")"
+api GET "/api/download?id=$q" -D "$WORK/head" -o "$WORK/film" || fail "download failed"
+grep -i '^content-disposition: attachment' "$WORK/head" || fail "download has no file name"
+cmp "$f" "$WORK/film" || fail "the downloaded file differs from the uploaded one"
+part="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$URL/api/download?id=$q")"
+[ "$part" = 206 ] || fail "a partial download answered $part, not 206"
+
+step "Google Cast: a pretend Chromecast on the host is found through the helper and plays the movie"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/cast.key" -out "$WORK/cast.pem" -days 2 -subj /CN=cast 2>/dev/null
+castip="$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+python3 -I "$ROOT/server/tests/fake_chromecast.py" --cert "$WORK/cast.pem" --key "$WORK/cast.key" --log "$WORK/cast.log" --address "$castip" --name "CI TV" >"$WORK/cast.out" 2>&1 &
+castpid=$!
+sleep 2
+api GET /api/gcast/devices | tee /dev/stderr | grep -q '"name":"CI TV"' || { cat "$WORK/cast.out"; fail "the pretend Chromecast wasn't found"; }
+api POST /api/gcast/play -d "{\"id\":\"$mid\",\"target\":\"0123456789abcdef\"}" >"$WORK/cast.json" || { cat "$WORK/cast.log" "$WORK/cast.out"; fail "casting didn't start"; }
+grep '"fetched"' "$WORK/cast.log" || fail "the screen never got the picture"
+api POST /api/gcast/control -d '{"target":"0123456789abcdef","command":"stop"}' >/dev/null || true
+kill "$castpid" 2>/dev/null || true
+
+step "Stats API and monitor tokens"
+st="$(api GET /api/stats)"
+echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \
+  || fail "stats snapshot incomplete"
+mk="$(api POST /api/admin/monitor-tokens -d '{"name":"CI dashboard"}')"
+mtok="$(echo "$mk" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+mid="$(echo "$mk" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"]["id"])')"
+mcode() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $mtok" "$@"; }
+[ "$(mcode "$URL/api/stats")" = 200 ] || fail "monitor token can't read /api/stats"
+[ "$(mcode "$URL/api/stats/sessions")" = 200 ] || fail "monitor token can't read /api/stats/sessions"
+[ "$(mcode "$URL/api/admin/accounts")" = 403 ] || fail "monitor token reached the admin API"
+[ "$(mcode "$URL/api/me")" = 403 ] || fail "monitor token reached /api/me"
+[ "$(mcode -X POST "$URL/api/stats")" = 403 ] || fail "monitor token could POST"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/stats")" = 401 ] || fail "stats open without a key"
+api DELETE "/api/admin/monitor-tokens/$mid" >/dev/null
+[ "$(mcode "$URL/api/stats")" = 401 ] || fail "revoked monitor token still works"
+
+step "Game clips, sent the way Savefile does it"
+api PUT /api/admin/clips -d '{"enabled":true,"folder":"/srv/lightcone/media/Clips"}' | tee /dev/stderr | grep -q '"online":true' || fail "clips folder isn't usable"
+ccode="$(api POST /api/clips/code -d '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])')"
+ckey="$(curl -fsS -X POST "$URL/api/clips/connect" -H 'content-type: application/json' -d "{\"code\":\"$ccode\",\"app\":\"Savefile\",\"deviceName\":\"CI\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')"
+clip() { local m="$1" p="$2"; shift 2; curl -fsS -X "$m" "$URL$p" -H "authorization: Bearer $ckey" "$@"; }
+cid="$(clip POST /api/clips/uploads -H 'content-type: application/json' -d "{\"clientId\":\"ci-1\",\"fileName\":\"clip.mkv\",\"size\":$size,\"title\":\"CI clip\",\"game\":{\"name\":\"warframe\"}}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+head -c "$half" "$f" | clip PATCH "/api/clips/uploads/$cid?offset=0" -H 'content-type: application/octet-stream' --data-binary @- >/dev/null
+clip GET "/api/clips/uploads/$cid" | grep -q "\"offset\":$half" || fail "clip resume offset"
+tail -c +$((half + 1)) "$f" | clip PATCH "/api/clips/uploads/$cid?offset=$half" -H 'content-type: application/octet-stream' --data-binary @- | grep -q '"url":"/clips/' || fail "clip didn't finish"
+for _ in $(seq 1 30); do api GET /api/clips | grep -q '"state":"ready"' && break; sleep 1; done
+api GET /api/clips | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin)["clips"]; assert len(c)==1 and c[0]["state"]=="ready" and c[0]["copy"] and c[0]["thumb"] and c[0]["game"]=="Warframe", c' || fail "clip wasn't prepared"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/clips" -H "authorization: Bearer $ckey")" = 403 ] || fail "clip key could browse"
+curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&searchTerm=CI%20clip" -H "X-Emby-Authorization: $auth" | grep -q '"TotalRecordCount":0' || fail "a clip reached Jellyfin"
 
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies

@@ -144,9 +144,9 @@ public class PlexTests : IDisposable
         {
             f.Routes[$"GET {origin}/identity"] = """{"MediaContainer":{"machineIdentifier":"srv1"}}""";
             f.Routes[$"GET {origin}/library/sections"] = Sections;
-            f.Routes[$"GET {origin}/library/sections/1/all?type=1&includeGuids=0&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Movies;
-            f.Routes[$"GET {origin}/library/sections/2/all?type=2&includeGuids=0&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Shows;
-            f.Routes[$"GET {origin}/library/sections/2/all?type=4&includeGuids=0&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Episodes;
+            f.Routes[$"GET {origin}/library/sections/1/all?type=1&includeGuids=1&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Movies;
+            f.Routes[$"GET {origin}/library/sections/2/all?type=2&includeGuids=1&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Shows;
+            f.Routes[$"GET {origin}/library/sections/2/all?type=4&includeGuids=1&X-Plex-Container-Start=0&X-Plex-Container-Size=2000"] = Episodes;
             f.Routes[$"GET {origin}/library/metadata/212?includeMarkers=1"] = EpisodeMarkers;
             f.Routes[$"GET {origin}/library/sections/1/collections"] = """
                 {"MediaContainer":{"Metadata":[
@@ -480,5 +480,17 @@ public class PlexTests : IDisposable
         fake.Routes.TryRemove($"PUT {b}/library/metadata/101/subtitles", out _);
         e = await Assert.ThrowsAsync<SubtitleException>(() => ((IMediaSource)source).FetchSubtitleAsync(arrival, result));
         Assert.Contains("404", e.Message);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"movie","guid":"plex://movie/1","Guid":[{"id":"imdb://tt0133093"},{"id":"tmdb://603"}]}""", "603", "tt0133093", null)]
+    [InlineData("""{"type":"show","guid":"com.plexapp.agents.thetvdb://81797?lang=en"}""", null, null, "81797")]
+    [InlineData("""{"type":"episode","Guid":[{"id":"tmdb://9"}]}""", null, null, null)]
+    public void Database_ids_are_read_from_plex(string json, string? tmdb, string? imdb, string? tvdb)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal(tmdb, PlexSource.ExternalId(doc.RootElement, "tmdb"));
+        Assert.Equal(imdb, PlexSource.ExternalId(doc.RootElement, "imdb"));
+        Assert.Equal(tvdb, PlexSource.ExternalId(doc.RootElement, "tvdb"));
     }
 }

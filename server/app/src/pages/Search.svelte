@@ -1,49 +1,177 @@
 <script lang="ts">
-  import { api, type Item } from '../lib/api';
+  // One search for everything: what's in Lightcone first, then every other movie, show and anime
+  // (TMDB). Before typing, rows and genres to browse.
+  import { api, type Discover, type Item, type Person, type Row as RowData } from '../lib/api';
   import Poster from '../components/Poster.svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import PersonRow from '../components/PersonRow.svelte';
+  import Row from '../components/Row.svelte';
   import Icon from '../components/Icon.svelte';
+  import { app } from '../lib/store.svelte';
+  import { fresh, peek } from '../lib/cache';
+  import { tv } from '../lib/tv';
 
-  let q = $state('');
-  let results = $state<Item[]>([]);
-  let searched = $state(false);
+  let q = $state(app.route.query.get('q') ?? '');
+  let mine = $state<Item[]>([]);
+  let more = $state<Item[]>([]);
+  let people = $state<Person[]>([]);
+  let page = $state(1);
+  let pages = $state(1);
+  let searched = $state(''); // the words the library's results are for
+  let looking = $state(false);
+  let trouble = $state('');
+  let info = $state.raw<Discover | null>(peek<Discover>('/api/discover') ?? null);
+  let rows = $state.raw<RowData[] | null>(peek<RowData[]>('/api/discover/home') ?? null);
   let timer = 0;
+  let run = 0;
   let input: HTMLInputElement;
 
   $effect(() => {
+    void app.dirty;
+    fresh<Discover>('/api/discover').then((r) => {
+      if (!r) return;
+      const d = r.data;
+      info = d;
+      // With nothing to browse the keyboard may as well be up; otherwise leave the rows in view.
+      if (!tv.on && (!d.ready || matchMedia('(pointer: fine)').matches)) input?.focus({ preventScroll: true });
+      if (d.ready) fresh<RowData[]>('/api/discover/home').then((r) => { if (r) rows = r.data; trouble = ''; }).catch((e) => { rows ??= []; trouble = e.message; });
+    }).catch(() => {});
+  });
+
+  $effect(() => {
     const query = q.trim();
+    void app.dirty;
+    const ready = !!info?.ready;
     clearTimeout(timer);
+    // Kept in the address, so coming back from a title finds the same results.
+    const url = query ? `/search?q=${encodeURIComponent(query)}` : '/search';
+    if (location.pathname === '/search' && location.pathname + location.search !== url) history.replaceState(history.state, '', url);
+    const n = ++run;
     if (!query) {
-      results = [];
-      searched = false;
+      mine = more = [];
+      people = [];
+      searched = '';
+      looking = false;
       return;
     }
+    looking = ready;
     timer = window.setTimeout(async () => {
-      results = await api.search(query);
-      searched = true;
-    }, 180);
+      api.search(query).then((r) => {
+        if (n !== run) return;
+        mine = r;
+        searched = query;
+      }).catch((e) => { if (n === run) trouble = e.message; });
+      if (!ready) return;
+      try {
+        const r = await api.discoverSearch(query);
+        if (n !== run) return;
+        more = r.items;
+        people = r.people;
+        page = r.page;
+        pages = r.pages;
+        trouble = '';
+      } catch (e) {
+        if (n !== run) return;
+        more = [];
+        people = [];
+        trouble = (e as Error).message;
+      } finally {
+        if (n === run) looking = false;
+      }
+    }, 220);
   });
-  $effect(() => {
-    // Focus without scrolling the page up under the keyboard.
-    setTimeout(() => input?.focus({ preventScroll: true }), 350);
-  });
+
+  // Titles TMDB matched by another name (a Japanese title, say) that the library has join the first group.
+  const owned = $derived([...mine, ...more.filter((i) => i.source !== 'tmdb' && !mine.some((m) => m.id === i.id))]);
+  const others = $derived(more.filter((i) => i.source === 'tmdb'));
+
+  async function next() {
+    const n = run;
+    looking = true;
+    try {
+      const r = await api.discoverSearch(q.trim(), page + 1);
+      if (n !== run) return;
+      more = [...more, ...r.items.filter((i) => !more.some((m) => m.id === i.id))];
+      page = r.page;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      if (n === run) looking = false;
+    }
+  }
+  function browse(id: string) {
+    app.navigate('/browse/' + id);
+  }
 </script>
 
-<PageHeader title="Search" />
+<PageHeader title="Search">
+  {#snippet actions()}
+    {#if info?.ready}
+      <button class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} onclick={() => app.navigate('/requests')} aria-label="Requests">
+        <Icon name="bell" size={20} />{#if app.size !== 'compact'}<span>Requests</span>{/if}{#if info.openRequests}<span class="count">{info.openRequests}</span>{/if}
+      </button>
+    {/if}
+  {/snippet}
+</PageHeader>
 <div class="box">
   <span class="icon"><Icon name="search" size={20} /></span>
-  <input bind:this={input} class="input" type="search" placeholder="Movies, shows, people…" bind:value={q} enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
+  <input bind:this={input} class="input" type="search" placeholder={info?.ready ? (app.size === 'compact' ? 'Any movie, show or anime' : 'Any movie, show, anime or person') : 'Movies, shows, people…'} aria-label="Search" bind:value={q} enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
   {#if q}<button class="clear" onclick={() => (q = '')} aria-label="Clear"><Icon name="x" size={18} /></button>{/if}
 </div>
-{#if results.length}
-  <div class="grid">
-    {#each results as item, i (item.id)}<Poster {item} delay={Math.min(i, 12) * 20} />{/each}
+
+{#if q.trim()}
+  {#if owned.length}
+    {#if info?.ready}<h2 class="label">In Lightcone</h2>{/if}
+    <div class="grid">
+      {#each owned as item, i (item.id)}<Poster {item} />{/each}
+    </div>
+  {/if}
+  {#if others.length}
+    <h2 class="label">Everything else</h2>
+    <div class="grid">
+      {#each others as item, i (item.id)}<Poster {item} />{/each}
+    </div>
+  {/if}
+  {#if people.length}<PersonRow title="People" {people} />{/if}
+  {#if trouble}
+    <p class="dim msg">{trouble}</p>
+  {:else if looking && !others.length}
+    <p class="dim msg">Searching…</p>
+  {:else if !looking && searched === q.trim() && !owned.length && !others.length && !people.length}
+    <p class="dim msg">Nothing matches “{q.trim()}”.</p>
+  {/if}
+  {#if others.length && page < pages}
+    <div class="msg"><button class="btn" disabled={looking} onclick={next}>{looking ? 'Loading…' : 'Show more'}</button></div>
+  {/if}
+{:else if info?.ready}
+  <div class="scroll-x genres">
+    <button class="chip" onclick={() => browse('anime')}>Anime</button>
+    {#each info.genres as g (g.id)}<button class="chip" onclick={() => browse(g.id)}>{g.name}</button>{/each}
   </div>
-{:else if searched}
-  <p class="dim msg">Nothing matches “{q}”.</p>
+  {#if trouble}<p class="dim msg">{trouble}</p>{/if}
+  {#each rows ?? [] as r (r.id)}<Row title={r.title} items={r.items} onmore={() => browse(r.id)} />{/each}
+  {#if !rows}
+    <div class="wait">{#each { length: 8 } as _}<div class="skeleton"></div>{/each}</div>
+  {/if}
+{:else if info && app.isAdmin}
+  <div class="empty panel">
+    <h2 class="label">Search any movie, show or anime</h2>
+    <p class="dim">Search only covers this library for now. Connect the free movie database and it finds everything, with Play on what you have and a Request button for the rest.</p>
+    <button class="btn primary" onclick={() => app.navigate('/settings/server')}>Connect it</button>
+  </div>
 {/if}
 
 <style>
+  .count {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+  }
   .box {
     position: relative;
     margin: 0 var(--gutter) 18px;
@@ -54,6 +182,8 @@
     left: 14px;
     top: 50%;
     translate: 0 -50%;
+    z-index: 11; /* over the field, also while a remote's focus ring lifts it */
+    pointer-events: none;
     color: var(--dim);
     display: flex;
   }
@@ -63,8 +193,10 @@
     border-radius: 999px;
     min-height: 50px;
   }
+  .input::-webkit-search-cancel-button { display: none; }
   .clear {
     position: absolute;
+    z-index: 11;
     right: 8px;
     top: 50%;
     translate: 0 -50%;
@@ -74,6 +206,7 @@
     place-items: center;
     color: var(--dim);
   }
+  h2 { margin: 4px var(--gutter) 12px; font-size: 19px; }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
@@ -83,5 +216,23 @@
   @media (min-width: 600px) {
     .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   }
-  .msg { padding: 0 var(--gutter); }
+  .genres { display: flex; flex: none; gap: 8px; padding: 2px var(--gutter) 20px; }
+  :global(html.pad-on) .genres { padding-block: 12px; margin-bottom: 8px; }
+  .chip {
+    flex: none;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .chip:active { background: var(--panel-hi); }
+  .wait { display: flex; gap: 12px; padding: 0 var(--gutter); overflow: hidden; }
+  .wait .skeleton { flex: 0 0 132px; aspect-ratio: 2/3; border-radius: var(--radius); }
+  .msg { padding: 0 var(--gutter) 24px; }
+  .empty { margin: 10px var(--gutter); padding: 26px; max-width: 640px; }
+  .empty h2 { margin: 0 0 6px; }
+  .empty p { margin: 0 0 16px; line-height: 1.5; }
 </style>

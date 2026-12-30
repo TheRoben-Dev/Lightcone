@@ -1,12 +1,12 @@
 <script lang="ts">
   // A poster, still or cover. With no artwork it draws the desktop's generated card: the item's own
   // colour, a projector-beam sweep and the title. Watched tick, unwatched count, watchlist ribbon
-  // and a progress line along the bottom.
+  // and a progress line along the bottom. A category (genre, decade...) shows a few of its titles.
+  import CaseBundle from './CaseBundle.svelte';
   import type { Item } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
-  import { sound } from '../lib/sound';
   import { menu } from '../lib/menu.svelte';
 
   let {
@@ -14,12 +14,17 @@
     wide = false,
     showTitle = true,
     onpress,
-    delay = 0,
-  }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void; delay?: number } = $props();
+  }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void } = $props();
 
   let loaded = $state(false);
   let failed = $state(false);
+  /** Seen before: it shows at once instead of fading in again. */
+  let ready = $state(false);
+  function already(img: HTMLImageElement) {
+    if (img.complete && img.naturalWidth) ready = loaded = true;
+  }
   const color = $derived(tileColor(item.title, app.theme));
+  const bundle = $derived(!wide && item.covers && item.covers.length > 1 ? item.covers : null);
   const progress = $derived(item.position && item.duration ? Math.min(1, item.position / item.duration) : 0);
   const caption = $derived(
     item.kind === 'episode'
@@ -33,7 +38,6 @@
   );
 
   function open() {
-    sound.play('confirm');
     if (onpress) onpress();
     else app.navigate(itemPath(item.id));
   }
@@ -42,19 +46,23 @@
 <button
   class="tile"
   class:wide
-  style="--tile: {color}; animation-delay: {delay}ms"
+  class:bundle
+  style="--tile: {color}"
   onclick={open}
   use:longpress={() => menu.open(item)}
   aria-label={item.title}
+  data-raw
 >
   <div class="art chamfer">
-    {#if item.poster && !failed}
-      <img src={item.poster} alt="" loading="lazy" decoding="async" class:loaded onload={() => (loaded = true)} onerror={() => (failed = true)} />
+    {#if bundle}
+      <CaseBundle covers={bundle} />
+    {:else if item.poster && !failed}
+      <img src={item.poster} alt="" loading="lazy" decoding="async" class:loaded class:ready use:already onload={() => (loaded = true)} onerror={() => (failed = true)} />
     {/if}
-    {#if !item.poster || failed || !loaded}
+    {#if !bundle && (!item.poster || failed || !loaded)}
       <div class="gen" class:hide={loaded && !failed}>
-        <div class="beam"></div>
         {#if !item.poster || failed}
+          <div class="beam"></div>
           <span class="gen-title label">{item.kind === 'episode' ? item.parentTitle ?? item.title : item.title}</span>
         {/if}
       </div>
@@ -66,6 +74,9 @@
       <span class="badge tick" aria-label="Watched">✓</span>
     {:else if item.unwatched}
       <span class="badge">{item.unwatched}</span>
+    {/if}
+    {#if item.request === 'open'}
+      <span class="asked">Requested</span>
     {/if}
     {#if progress > 0.01 && !item.watched}
       <span class="progress"><span style="width: {progress * 100}%"></span></span>
@@ -84,11 +95,25 @@
     gap: 6px;
     width: 100%;
     text-align: left;
-    animation: rise 0.5s var(--ease) both;
     transition: transform 0.25s var(--ease);
   }
   .tile:active {
-    transform: scale(0.965);
+    transform: scale(0.975);
+  }
+  /* With a mouse: a thin frame around the art, and nothing moves. */
+  @media (hover: hover) {
+    .art::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 80%, transparent);
+      opacity: 0;
+      transition: opacity 0.15s;
+      pointer-events: none;
+    }
+    .tile:hover .art::after { opacity: 1; }
+    .tile:hover .cap { color: var(--bright); }
   }
   :global(.tile.pressed-long) {
     transform: scale(1.03) !important;
@@ -102,8 +127,19 @@
     background: var(--tile);
     border: var(--hairline) solid var(--line);
     box-shadow: 0 var(--bevel) 0 rgba(0, 0, 0, 0.5), 0 10px 24px -14px rgba(0, 0, 0, 0.8);
-    transform: translateZ(0);
   }
+  /* A category: only its cases, no card. Beside ordinary posters it stands on the same line. */
+  .bundle { height: 100%; justify-content: flex-end; }
+  .bundle .art {
+    aspect-ratio: auto;
+    overflow: visible;
+    clip-path: none;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .bundle .art::after { display: none; }
   .wide .art {
     aspect-ratio: 16 / 9;
   }
@@ -114,12 +150,13 @@
     height: 100%;
     object-fit: cover;
     opacity: 0;
-    transform: scale(1.04);
-    transition: opacity 0.45s var(--ease), transform 0.8s var(--ease);
+    transition: opacity 0.25s;
   }
   img.loaded {
     opacity: 1;
-    transform: none;
+  }
+  img.ready {
+    transition: none;
   }
   .gen {
     position: absolute;
@@ -137,11 +174,6 @@
     position: absolute;
     inset: -20%;
     background: linear-gradient(115deg, transparent 35%, rgba(255, 240, 210, 0.16) 48%, transparent 60%);
-    animation: sweep 7s var(--ease-in-out) infinite;
-  }
-  @keyframes sweep {
-    0%, 30% { transform: translateX(-40%); }
-    70%, 100% { transform: translateX(40%); }
   }
   .gen-title {
     position: relative;
@@ -177,14 +209,24 @@
     height: 22px;
     padding: 0 6px;
     border-radius: 11px;
-    background: rgba(0, 0, 0, 0.6);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: rgba(10, 8, 10, 0.78);
     color: #fff;
     font-size: 12px;
     font-weight: 700;
     display: grid;
     place-items: center;
+  }
+  .asked {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 14px 8px 7px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.82), transparent);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
   }
   .badge.tick {
     background: var(--accent);

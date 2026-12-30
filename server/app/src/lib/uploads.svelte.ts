@@ -1,7 +1,18 @@
-// Resumable uploads to the server's Inbox. The queue lives here (not on the page), so files keep
+// Resumable uploads, written straight to the drive of the library folder picked for each file. The queue lives here (not on the page), so files keep
 // going while you browse. Each file goes up in chunks; a dropped connection retries, and choosing
 // the same file again after a reload continues where the server stopped.
 import { del, get, post } from './api';
+
+export type UploadKind = 'auto' | 'movie' | 'episode' | 'music';
+export type LibraryType = 'movies' | 'tvshows' | 'music';
+
+/** What the files are and which library folder each type goes to, as chosen when they were added. */
+export interface UploadTarget {
+  kind: UploadKind;
+  movies?: string | null;
+  tvshows?: string | null;
+  music?: string | null;
+}
 
 export type UploadState = 'queued' | 'uploading' | 'paused' | 'done' | 'failed';
 
@@ -15,6 +26,10 @@ export interface Upload {
   error?: string;
   id?: string;
   rate: number;
+  target: UploadTarget;
+  /** Where the server put it, once it started: library type and folder. */
+  type?: LibraryType;
+  library?: string;
 }
 
 const KEY = 'lc-uploads';
@@ -47,17 +62,19 @@ class Uploads {
     return this.list.filter((u) => u.state === 'queued' || u.state === 'uploading');
   }
 
-  add(files: FileList | File[]) {
+  add(files: FileList | File[], target: UploadTarget = { kind: 'auto' }) {
     for (const file of Array.from(files)) {
       if (file.size === 0) continue;
       const key = `${nameOf(file)}|${file.size}|${file.lastModified}`;
       if (this.list.some((u) => u.key === key && u.state !== 'failed' && u.state !== 'done')) continue;
-      this.list = [...this.list.filter((u) => u.key !== key), { key, file, name: nameOf(file), size: file.size, sent: 0, state: 'queued', rate: 0 }];
+      this.list = [...this.list.filter((u) => u.key !== key), { key, file, name: nameOf(file), size: file.size, sent: 0, state: 'queued', rate: 0, target: { ...target } }];
     }
     this.pump();
   }
 
-  retry(u: Upload) {
+  /** A file that never got started (say, not enough room) can try again with a different destination. */
+  retry(u: Upload, target?: UploadTarget) {
+    if (target && !u.id) u.target = { ...target };
     u.state = 'queued';
     u.error = undefined;
     this.pump();
@@ -98,16 +115,28 @@ class Uploads {
       const known = memo()[u.key];
       if (known) {
         try {
-          const r = await get<{ id: string; offset: number }>(`/api/media/uploads/${known}`);
+          const r = await get<{ id: string; offset: number; type?: LibraryType; library?: string }>(`/api/media/uploads/${known}`);
           u.id = r.id;
           u.sent = r.offset;
+          u.type = r.type;
+          u.library = r.library;
         } catch {
           remember(u.key, null);
         }
       }
       if (!u.id) {
-        const r = await post<{ id: string; offset: number; chunk: number }>('/api/media/uploads', { name: u.name, size: u.size });
+        const t = u.target;
+        const r = await post<{ id: string; offset: number; chunk: number; type?: LibraryType; library?: string }>('/api/media/uploads', {
+          name: u.name,
+          size: u.size,
+          kind: t.kind,
+          movies: t.movies ?? null,
+          shows: t.tvshows ?? null,
+          music: t.music ?? null,
+        });
         u.id = r.id;
+        u.type = r.type;
+        u.library = r.library;
         u.sent = r.offset;
         chunk = r.chunk || chunk;
         remember(u.key, r.id);

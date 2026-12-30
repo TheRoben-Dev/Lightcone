@@ -39,6 +39,11 @@ public partial class ButtonGlyph : Control
 
     public override void _Draw()
     {
+        if (UiTheme.Dossier)
+        {
+            DrawDossier();
+            return;
+        }
         var font = GetThemeDefaultFont();
         var fg = UiTheme.Text;
         var fill = UiTheme.PanelHi;
@@ -68,6 +73,32 @@ public partial class ButtonGlyph : Control
         var ts = font.GetStringSize(_text, HorizontalAlignment.Left, -1, size);
         var baseline = (Size.Y - ts.Y) / 2 + font.GetAscent(size) - (IsKeyboardKey ? 1 : 0);
         DrawString(font, new Vector2((Size.X - ts.X) / 2, baseline), _text, HorizontalAlignment.Left, -1, size, fg);
+    }
+
+    /// <summary>
+    /// Dossier: neutral glyphs, no brand colours. Face buttons are 1 px rings, shoulders and keys
+    /// square hairline frames, the label in mono.
+    /// </summary>
+    private void DrawDossier()
+    {
+        var font = DossierFonts.Numbers;
+        var size = FontSize - 1;
+        if (IsFace)
+        {
+            var d = Mathf.Min(Size.X, Size.Y);
+            var c = Size / 2;
+            DrawCircle(c, d / 2 - 1, Dossier.Ink0);
+            DrawArc(c, d / 2 - 1, 0, Mathf.Tau, 48, Dossier.Paper3, 1, true);
+        }
+        else
+        {
+            var r = new Rect2(Vector2.Zero, Size).Grow(-0.5f);
+            DrawRect(r, Dossier.Ink0);
+            DrawRect(r, Dossier.Paper3, false, 1);
+        }
+        var ts = font.GetStringSize(_text, HorizontalAlignment.Left, -1, size);
+        var baseline = (Size.Y - ts.Y) / 2 + font.GetAscent(size);
+        DrawString(font, new Vector2(Mathf.Round((Size.X - ts.X) / 2), Mathf.Round(baseline)), _text, HorizontalAlignment.Left, -1, size, Dossier.Paper);
     }
 
     /// <summary>Familiar face-button colours (Xbox letters, PlayStation symbols); none for Nintendo/keyboard.</summary>

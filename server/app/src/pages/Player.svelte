@@ -11,7 +11,7 @@
   import jassubFont from 'jassub/dist/default.woff2?url';
   import { PgsRenderer } from 'libpgs';
   import pgsWorker from 'libpgs/dist/libpgs.worker.js?url';
-  import { api, deviceCaps, fmtTime, type Item, type PlayResponse, type Marker } from '../lib/api';
+  import { api, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
@@ -20,8 +20,22 @@
   import FeatureCard from '../components/FeatureCard.svelte';
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
+  import Toggle from '../components/Toggle.svelte';
+  import { music } from '../lib/music.svelte';
+  import CastSheet from '../components/CastSheet.svelte';
+  import Choice from '../components/Choice.svelte';
+  import Stepper from '../components/Stepper.svelte';
+  import { session, canSetVolume, fullscreen } from '../lib/session.svelte';
+  import { shufflePlayed } from '../lib/actions';
+  let canCast = $state(false);
+  let casting = $state(false);
+  let castOn = false;
+  // AirPlay: the TV fetches the stream itself and draws the picture, so what this page draws on top
+  // (styled subtitles) stays behind. Text subtitles then go inside the stream instead.
+  let wireless = $state(false);
+  let awayHinted = false;
 
-  let { id, startAt }: { id: string; startAt: number | null } = $props();
+  let { id, startAt, shuffle = null, list = null }: { id: string; startAt: number | null; shuffle?: string | null; list?: string | null } = $props();
 
   let video: HTMLVideoElement;
   // TV shells with a native player (Android TV: Media3) draw the picture under this page instead.
@@ -40,16 +54,55 @@
   let fill = $state(false);
   let scrubbing = $state<number | null>(null);
   let ripple = $state<{ side: 'left' | 'right'; text: string; id: number } | null>(null);
-  let sheet = $state<'' | 'audio' | 'subs'>('');
+  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help'>('');
+  // Subtitle search (through the media server).
+  const subLangs = [['en', 'English'], ['sv', 'Swedish'], ['no', 'Norwegian'], ['da', 'Danish'], ['fi', 'Finnish'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['nl', 'Dutch'], ['pl', 'Polish'], ['pt', 'Portuguese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
+  let subLang = $state(app.settings?.subtitleLanguages?.[0] || 'en');
+  const subHeights = [{ value: 100, label: 'Bottom' }, { value: 95, label: 'A little higher' }, { value: 90, label: 'Higher' }, { value: 80, label: 'Much higher' }];
+  const qualities = [
+    { value: 'original', label: 'Original' }, { value: '20000', label: '20 Mbps · 1080p' }, { value: '12000', label: '12 Mbps · 1080p' }, { value: '8000', label: '8 Mbps · 1080p' },
+    { value: '4000', label: '4 Mbps · 720p' }, { value: '2000', label: '2 Mbps · 720p' }, { value: '1000', label: '1 Mbps · 480p' },
+  ];
+  let subFound = $state<SubResult[] | null>(null);
+  let subErr = $state('');
+  let subBusy = $state('');
   let subIndex = $state<number | null>(null);
   let upNext = $state<number | null>(null);
   let airplay = $state(false);
   let pipOk = $state(false);
+  let fs = $state(fullscreen.on);
+  let fsLeft = 0;
+  const fsOk = !tv.on && fullscreen.ok;
+  const volumeOk = !tv.on && canSetVolume;
+  let rate = $state(1);
+  let subDelay = $state(0);
+  let audioDelay = $state(0);
+  let quality = $state<string | null>(null);
+  /** A choice of subtitles was made here (off counts), so a restart keeps it. */
+  let subPicked = false;
+  /** A short note over the picture: the volume, the speed. */
+  let osd = $state<{ text: string; id: number } | null>(null);
+  let osdTimer = 0;
+  // Seek bar: where the mouse is, and the picture there.
+  let hover = $state<number | null>(null);
+  let frame = $state<PreviewFrame | null>(null);
+  // "Previously": waiting for a pick before the episode starts.
+  let recap = $state<ItemPage['recap']>(null);
+  let recapDone: ((play: boolean) => void) | null = null;
+  // "Still watching?" after a few episodes in a row.
+  let still = $state(false);
   // The projector intro runs while the stream starts (Settings > Playback; off with reduce motion).
   let intro = $state(app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
   let firstFrame = $state(false);
   // "Our feature presentation" before a film that starts from the top; the stream loads behind it.
   let card = $state(false);
+  // The pre-show (desktop PreShow): trailers before a movie from the top, then the card, then the film.
+  let trailer = $state<Item | null>(null);
+  let trailers = $state<Item[]>([]);
+  let preTotal = $state(0);
+  let featureStart = 0;
+  let cardAfter = false;
+  const playId = $derived(trailer?.id ?? id);
   let vw = $state(0);
   let vh = $state(0);
   let sw = $state(0);
@@ -72,14 +125,14 @@
   const duration = $derived(res?.duration || item?.duration || 0);
   const now = $derived(scrubbing ?? offset + local);
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
-  const title = $derived(item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
-  const subtitle = $derived(item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
+  const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
+  const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
   $effect(() => sound.setFilmPlaying(!paused || !!card));
 
   onMount(() => {
+    music.pause();
     app.playing = true;
-    sound.duck = 1;
     if (native) {
       nv = new NativeVideo();
       video = nv as unknown as HTMLVideoElement;
@@ -98,7 +151,7 @@
     }
     if (tv.on) {
       focus.player = {
-        shown: () => controls && !intro && !card,
+        shown: () => (controls && !intro && !card) || !!recap || still,
         show: poke,
         hide: () => { if (!paused) controls = false; },
         toggle,
@@ -110,26 +163,85 @@
     }
     load();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === ' ' || e.key === 'k') { e.preventDefault(); toggle(); }
-      if (e.key === 'ArrowLeft' || e.key === 'j') skip(-(app.settings?.seekBack ?? 10));
-      if (e.key === 'ArrowRight' || e.key === 'l') skip(app.settings?.seekForward ?? 30);
-      if (e.key === 'Escape') close();
+      session.run = 0;
+      if (e.key === 'Escape') {
+        if (sheet) sheet = '';
+        else if (casting) casting = false;
+        // The browser spends the first Escape on leaving full screen (some still send the key).
+        else if (!fullscreen.on && performance.now() - fsLeft > 400) close();
+        return;
+      }
+      const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea');
+      if (typing || sheet || casting || recap || e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      // Space on a focused button presses that button.
+      const onButton = document.activeElement instanceof HTMLButtonElement && document.activeElement.matches(':focus-visible');
+      const actions: Record<string, () => void> = {
+        k: toggle,
+        ArrowLeft: () => skip(-(app.settings?.seekBack ?? 10)),
+        j: () => skip(-(app.settings?.seekBack ?? 10)),
+        ArrowRight: () => skip(app.settings?.seekForward ?? 30),
+        l: () => skip(app.settings?.seekForward ?? 30),
+        ArrowUp: () => changeVolume(0.05),
+        ArrowDown: () => changeVolume(-0.05),
+        m: toggleMute,
+        f: toggleFs,
+        c: toggleSubs,
+        n: () => { if (nextEp) playNext(); },
+        '<': () => stepRate(-1),
+        '>': () => stepRate(1),
+        PageUp: () => chapter(-1),
+        PageDown: () => chapter(1),
+        '?': () => (sheet = 'help'),
+      };
+      if (!tv.on) for (let i = 0; i <= 9; i++) actions[String(i)] = () => void seek((duration * i) / 10);
+      if (e.key === ' ' && !onButton) actions[' '] = toggle;
+      if (actions[key]) {
+        e.preventDefault();
+        actions[key]();
+      }
       poke();
     };
     window.addEventListener('keydown', onKey);
+    const onFs = () => {
+      fs = fullscreen.on;
+      if (!fs) fsLeft = performance.now();
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    const sleeper = window.setInterval(sleepTick, 1000);
+    const onWireless = () => {
+      const on = !!(video as HTMLVideoElement & { webkitCurrentPlaybackTargetIsWireless?: boolean }).webkitCurrentPlaybackTargetIsWireless;
+      if (on === wireless) return;
+      wireless = on;
+      if (on && !awayHinted && (location.protocol === 'https:' || location.hostname.endsWith('.ts.net'))) {
+        awayHinted = true;
+        app.notify('Nothing on the TV? Open Lightcone with the server’s home address, so the TV can reach it.');
+      }
+      if (subIndex != null) setSubtitle(subIndex);
+      else showTextTrack(false);
+    };
     const avail = (e: Event) => (airplay = (e as Event & { availability: string }).availability === 'available');
     if (!native) {
       video.addEventListener('webkitplaybacktargetavailabilitychanged', avail);
+      video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', onWireless);
       pipOk = !!document.pictureInPictureEnabled || 'webkitSupportsPresentationMode' in video;
     }
     return () => {
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+      clearInterval(sleeper);
+      clearTimeout(laterTimer);
+      clearTimeout(osdTimer);
+      recapDone?.(false);
       teardown(true);
+      // Left by the Back button or the menu: the page isn't a player any more, so the sitting is over.
+      if (app.route.name !== 'play') session.end();
       if (tv.on) focus.player = null;
       nv?.dispose();
       document.documentElement.classList.remove('lc-native-video');
       app.playing = false;
-      sound.duck = 0;
       sound.setFilmPlaying(false);
     };
   });
@@ -137,12 +249,41 @@
   async function load() {
     try {
       const page = await api.item(id);
+      const extra = id.startsWith('extra:');
+      let start = startAt ?? (page.item.watched ? 0 : page.item.position ?? 0);
+      const continued = session.continued;
+      session.continued = false;
+      const fromTop = page.item.kind === 'movie' && !extra && start <= 30 && !continued;
+      // Ask for the pre-show before anything goes on screen, so the projector waits for the film.
+      const pre = fromTop && (app.settings?.preShowTrailers ?? 0) > 0 ? await api.preshow(id).catch(() => [] as Item[]) : [];
       item = page.item;
-      if (item.kind !== 'movie' && item.kind !== 'episode') intro = false;
-      nextEp = page.nextEpisode ?? null;
-      let start = startAt ?? (item.watched ? 0 : item.position ?? 0);
-      card = item.kind === 'movie' && app.settings?.featureCard !== false && start <= 30;
+      if ((item.kind !== 'movie' && item.kind !== 'episode') || extra) intro = false;
+      if (shuffle) {
+        shufflePlayed.add(id);
+        nextEp = await api.next({ shuffle, after: id, played: [...shufflePlayed] }).catch(() => null);
+      } else if (list) nextEp = await api.next({ list, after: id }).catch(() => null);
+      else nextEp = page.nextEpisode ?? null;
+      if (page.recap && start <= 30 && !continued && !shuffle) {
+        loading = false;
+        recap = page.recap;
+        if (tv.on) setTimeout(() => focus.pageChanged(), 60);
+        const go = await new Promise<boolean>((done) => (recapDone = done));
+        recapDone = null;
+        recap = null;
+        if (!go) return;
+      }
+      canCast = !!page.canCast && !extra && !native;
+      card = fromTop && app.settings?.featureCard !== false;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
+      if (pre.length) {
+        featureStart = start;
+        cardAfter = card;
+        card = false;
+        preTotal = pre.length;
+        trailers = pre.slice(1);
+        trailer = pre[0];
+        start = 0;
+      }
       await startStream(start);
       mediaSession();
     } catch (e) {
@@ -154,12 +295,19 @@
 
   async function startStream(start: number, audio?: number | null) {
     loading = true;
+    const first = !res || !!trailer;
     const keepSub = subIndex;
-    const r = await api.play(id, start, caps, audio ?? res?.audio);
+    firstFrame = false;
+    const r = await api.play(playId, start, caps, { audio: audio ?? (first ? null : res?.audio), quality, audioDelay: first ? null : audioDelay, hls: wireless && subPicked && keepSub != null });
     disposeSubs();
     hls?.destroy();
     hls = null;
     res = r;
+    if (first && !trailer) {
+      rate = r.choice?.speed ?? 1;
+      subDelay = r.choice?.subDelay ?? 0;
+      audioDelay = r.choice?.audioDelay ?? 0;
+    }
     local = 0;
     const isHls = r.url.includes('.m3u8') || r.mode === 'server';
     if (nv) {
@@ -172,13 +320,15 @@
       hls.loadSource(r.url);
       hls.attachMedia(video);
     } else {
-      video.src = r.url;
+      // Apple plays it natively, and AirPlay hands this address to the TV: use the one that needs no sign-in.
+      video.src = caps.hls ? new URL(r.tvUrl, location.href).href : r.url;
     }
     if (r.mode === 'direct' || r.mode === 'server') {
       // The whole file is there: seek inside it.
       video.addEventListener('loadedmetadata', () => { if (start > 0) video.currentTime = start; }, { once: true });
       res = { ...r, offset: 0 };
     }
+    applyRate();
     if (!card) {
       try {
         await video.play();
@@ -186,12 +336,33 @@
         paused = true;
       }
     }
-    // Subtitles: keep the one picked before a restart, else the preferred language or a forced track.
-    const want = app.settings?.subtitleLanguages?.[0];
-    const pick = keepSub ?? (want ? r.subtitles.find((s) => (s.language ?? '').startsWith(want.slice(0, 2)) || (want === 'en' && s.language === 'eng') || (want === 'sv' && s.language === 'swe')) : r.subtitles.find((s) => s.forced))?.index ?? null;
+    // Subtitles: keep what was picked before a restart, else what's remembered or preferred.
+    const pick = subPicked ? (r.subtitles.some((s) => s.index === keepSub) ? keepSub : null) : r.choice?.subtitlesOff ? null : wantedSub();
     if (pick != null) setSubtitle(pick);
     clearInterval(reportTimer);
     reportTimer = window.setInterval(() => report(paused ? 'paused' : 'playing'), 10000);
+  }
+
+  const langIs = (track: string | null | undefined, want: string) => {
+    const t = (track ?? '').toLowerCase();
+    // Files say "eng" or "en"; settings say "en".
+    const three: Record<string, string[]> = { en: ['eng'], sv: ['swe'], de: ['ger', 'deu'], fr: ['fre', 'fra'], es: ['spa'], ja: ['jpn'], da: ['dan'], no: ['nor', 'nob'], fi: ['fin'], nl: ['dut', 'nld'], it: ['ita'], pl: ['pol'], pt: ['por'], ko: ['kor'], zh: ['chi', 'zho'] };
+    return t === want || t.startsWith(want + '-') || !!three[want]?.includes(t);
+  };
+  /** The subtitle to show without being asked: the remembered language, the preferred one, or a forced track. */
+  function wantedSub(): number | null {
+    if (!res) return null;
+    const lang = res.choice?.subtitle ?? app.settings?.subtitleLanguages?.[0];
+    const track = lang ? (res.subtitles.find((s) => langIs(s.language, lang) && !s.forced) ?? res.subtitles.find((s) => langIs(s.language, lang))) : res.subtitles.find((s) => s.forced);
+    return track?.index ?? null;
+  }
+  /** Picked by hand: shown, and remembered for this show or film. */
+  function pickSub(index: number | null) {
+    subPicked = true;
+    setSubtitle(index);
+    const track = res?.subtitles.find((s) => s.index === index);
+    if (item) void api.choice({ id: item.id, subtitlesOff: index == null, subtitle: track?.language ?? undefined }).catch(() => {});
+    note(index == null ? 'Subtitles off' : `Subtitles: ${track?.title ?? (track?.language ?? 'on').toUpperCase()}`);
   }
 
   function disposeSubs() {
@@ -208,11 +379,17 @@
       nativeSubtitle(index);
       return;
     }
+    if (wireless && res) {
+      void airSubtitle(index);
+      return;
+    }
+    showTextTrack(false);
     if (index == null || !res) return;
     const track = res.subtitles.find((s) => s.index === index);
     if (!track) return;
-    const url = `/api/subs/${res.session}/${index}`;
-    const timeOffset = -(res.offset);
+    const url = `/api/subs/${res.session}/${index}?look=${lookKey}`;
+    // The stream's clock starts at res.offset of the film; a delay shows lines later.
+    const timeOffset = res.offset - subDelay;
     if (track.image) {
       pgs = new PgsRenderer({ video, subUrl: url, workerUrl: pgsWorker, timeOffset, aspectRatio: fill ? 'cover' : 'contain' });
     } else {
@@ -227,6 +404,44 @@
         timeOffset,
       });
     }
+  }
+
+  /** The subtitle inside an AirPlay stream, shown by the TV. */
+  function showTextTrack(on: boolean) {
+    if (native || !video?.textTracks) return;
+    for (const t of Array.from(video.textTracks)) if (t.kind === 'subtitles' || t.kind === 'captions') t.mode = on ? 'showing' : 'disabled';
+  }
+  async function airSubtitle(index: number | null) {
+    if (!res) return;
+    const track = index == null ? null : res.subtitles.find((s) => s.index === index);
+    if (!track) {
+      showTextTrack(false);
+      return;
+    }
+    if (track.image || res.mode === 'server') {
+      showTextTrack(false);
+      app.notify(track.image ? 'Picture subtitles can’t be shown over AirPlay.' : 'Subtitles can’t be shown over AirPlay at this quality.');
+      return;
+    }
+    if (res.mode === 'direct') {
+      // A plain file has nowhere to put them: carry on from here as a stream that does.
+      subPicked = true;
+      await startStream(video.currentTime, res.audio);
+      return;
+    }
+    const src = new URL(res.tvUrl.replace('index.m3u8', `master.m3u8?sub=${track.index}&shift=${(subDelay - res.offset).toFixed(2)}`), location.href).href;
+    if (video.src !== src) {
+      const at = video.currentTime;
+      const wasPaused = video.paused && !loading;
+      video.src = src;
+      video.addEventListener('loadedmetadata', () => {
+        if (at > 0) video.currentTime = at;
+        showTextTrack(true);
+      }, { once: true });
+      applyRate();
+      if (!wasPaused) await video.play().catch(() => (paused = true));
+    }
+    showTextTrack(true);
   }
 
   /** Native player: embedded tracks of a direct-played file switch in place; otherwise the server's subtitle file is side-loaded. */
@@ -244,10 +459,17 @@
     }
     // Reopen at the same spot with the subtitle file alongside (the remux keeps running).
     const at = video.currentTime;
-    nv.next = { ...nv.next, subtitleUrl: track ? `/api/subs/${res.session}/${track.index}` : null, subtitleMime: 'text/x-ssa' };
+    nv.next = { ...nv.next, subtitleUrl: track ? `/api/subs/${res.session}/${track.index}?shift=${(subDelay - res.offset).toFixed(2)}` : null, subtitleMime: 'text/x-ssa' };
     nv.src = res.url;
     nv.currentTime = at;
     if (!paused) void nv.play();
+  }
+
+  /** Size, colour, style and height are written into the file by the server: a new look is a new URL. */
+  const lookKey = $derived([app.settings?.subtitleScale, app.settings?.subtitleColor, app.settings?.subtitleStyle, app.settings?.subtitlePosition, app.settings?.subtitleBold].join('-'));
+  async function setLook(patch: Record<string, unknown>) {
+    await app.save(patch);
+    if (subIndex != null) setSubtitle(subIndex);
   }
 
   function teardown(stopped: boolean) {
@@ -265,6 +487,10 @@
   }
 
   function report(state: 'playing' | 'paused' | 'stopped') {
+    if (trailer) {
+      if (duration) void api.progress(trailer.id, offset + (video?.currentTime ?? 0), duration, state, true).catch(() => {});
+      return;
+    }
     if (!item || !duration) return;
     const it = item;
     void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
@@ -294,7 +520,6 @@
   function toggle() {
     if (video.paused) video.play();
     else video.pause();
-    sound.play('toggle');
   }
 
   function skip(by: number) {
@@ -334,8 +559,8 @@
   }
 
   function close() {
-    sound.play('back');
-    if (document.fullscreenElement) void document.exitFullscreen();
+    fullscreen.exit();
+    session.end();
     app.back(item ? itemPath(item.id) : '/');
   }
 
@@ -355,15 +580,34 @@
       // Native direct play: switch inside the file, no new stream.
       nv.selectAudio(res.audioTracks.findIndex((a) => a.index === index));
       res = { ...res, audio: index };
+      rememberAudio(index);
       return;
     }
+    rememberAudio(index);
     void startStream(now, index);
   }
+  function rememberAudio(index: number) {
+    const lang = res?.audioTracks.find((a) => a.index === index)?.language;
+    if (item && lang) void api.choice({ id: item.id, audio: lang }).catch(() => {});
+  }
 
-  function playNext() {
+  function playNext(auto = false) {
     if (!nextEp) return;
     clearTimeout(upNextTimer);
-    app.navigate(`/play/${encodeURIComponent(nextEp.id)}?start=0`, true);
+    session.run = auto ? session.run + 1 : 0;
+    session.continued = true;
+    const more = shuffle ? `&shuffle=${encodeURIComponent(shuffle)}` : list ? `&list=${encodeURIComponent(list)}` : '';
+    app.navigate(`/play/${encodeURIComponent(nextEp.id)}?start=0${more}`, true);
+  }
+  /** The next title starts by itself, unless a few already did with nobody around. */
+  function autoNext() {
+    const after = app.settings?.stillWatchingAfter ?? 3;
+    if (after > 0 && session.run >= after) {
+      upNext = null;
+      still = true;
+      video.pause();
+      if (tv.on) setTimeout(() => focus.pageChanged(), 60);
+    } else playNext(true);
   }
 
   // ---------------- gestures ----------------
@@ -389,8 +633,8 @@
     if (pointers.size === 2 && pinchStart) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d / pinchStart > 1.25 && !fill) { fill = true; sound.play('toggle'); pinchStart = 0; }
-      if (d / pinchStart < 0.8 && fill) { fill = false; sound.play('toggle'); pinchStart = 0; }
+      if (d / pinchStart > 1.25 && !fill) { fill = true; pinchStart = 0; }
+      if (d / pinchStart < 0.8 && fill) { fill = false; pinchStart = 0; }
       return;
     }
     if (dragStart && Math.abs(e.clientX - dragStart.x) > 14) {
@@ -418,9 +662,16 @@
     if (t - lastTap < 280) {
       clearTimeout(tapTimer);
       lastTap = 0;
-      if (x < 0.4) skip(-(app.settings?.seekBack ?? 10));
+      if (e.pointerType === 'mouse') toggleFs();
+      else if (x < 0.4) skip(-(app.settings?.seekBack ?? 10));
       else if (x > 0.6) skip(app.settings?.seekForward ?? 30);
       else toggle();
+      return;
+    }
+    if (e.pointerType === 'mouse') {
+      // A mouse clicks to pause and double-clicks for full screen, as everywhere else.
+      lastTap = t;
+      tapTimer = window.setTimeout(toggle, 230);
       return;
     }
     lastTap = t;
@@ -438,6 +689,10 @@
     barMove(e);
   }
   function barMove(e: PointerEvent) {
+    if (e.pointerType === 'mouse') {
+      const b = bar.getBoundingClientRect();
+      hover = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * duration;
+    }
     if (!(e.buttons & 1) && e.pointerType === 'mouse' && scrubbing == null && e.type !== 'pointerdown') return;
     const r = bar.getBoundingClientRect();
     scrubbing = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * duration;
@@ -461,11 +716,11 @@
     // Up next card over the end credits.
     const secs = app.settings?.upNextSeconds ?? 10;
     const creditsStart = res?.markers.find((m) => m.kind === 'credits' && m.final)?.start ?? duration - 25;
-    if (nextEp && secs > 0 && upNext == null && now >= creditsStart && duration > 0) {
+    if (nextEp && secs > 0 && upNext == null && !still && !session.sleepAtEnd && now >= creditsStart && duration > 0) {
       upNext = secs;
       const tick = () => {
         if (upNext == null) return;
-        if (upNext <= 1) playNext();
+        if (upNext <= 1) autoNext();
         else {
           upNext -= 1;
           upNextTimer = window.setTimeout(tick, 1000);
@@ -479,13 +734,243 @@
   function onPause() { paused = true; controls = true; report('paused'); }
   function onPlaying() { loading = false; firstFrame = true; }
   function onSize() { vw = video.videoWidth; vh = video.videoHeight; }
+  async function searchSubs() {
+    if (!item) return;
+    sheet = 'subsearch';
+    subFound = null;
+    subErr = '';
+    try {
+      subFound = await api.subSearch(item.id, subLang);
+    } catch (e) {
+      subErr = (e as Error).message;
+      subFound = [];
+    }
+  }
+
+  async function takeSub(r: SubResult) {
+    if (!res || subBusy) return;
+    subBusy = r.id;
+    try {
+      const track = await api.subFetch(res.session, r.id);
+      res = { ...res, subtitles: [...res.subtitles, track] };
+      pickSub(track.index);
+      sheet = '';
+    } catch (e) {
+      subErr = (e as Error).message;
+    } finally {
+      subBusy = '';
+    }
+  }
+
+  /** Night mode / Clear voices: the server applies them, so the stream restarts where it is. */
+  async function soundFx(patch: { nightMode?: boolean; clearVoices?: boolean }) {
+    await app.save(patch);
+    const at = now;
+    const wasPaused = paused;
+    await startStream(at, res?.audio);
+    if (wasPaused) video.pause();
+  }
+
+  /** A trailer ended or was skipped: the next one, else the card (or the film). */
+  async function nextTrailer(all = false) {
+    if (!trailer) return;
+    if (all) trailers = [];
+    const next = trailers[0];
+    if (next) {
+      trailers = trailers.slice(1);
+      trailer = next;
+      await startStream(0);
+      return;
+    }
+    trailer = null;
+    res = null;
+    card = cardAfter;
+    await startStream(featureStart);
+  }
 
   function onEnded() {
+    if (trailer) {
+      void nextTrailer();
+      return;
+    }
     if (res && (res.mode === 'remux' || res.mode === 'transcode') && now < duration - 10) return; // still being made
     report('stopped');
-    if (nextEp && (app.settings?.upNextSeconds ?? 10) > 0) playNext();
+    if (still) return;
+    if (session.sleepAtEnd) {
+      session.setSleep(0);
+      app.notify('Sleep timer: stopped here. Good night.');
+      close();
+    } else if (nextEp && (app.settings?.upNextSeconds ?? 10) > 0) autoNext();
     else close();
   }
+
+  // ---------------- volume, speed, sleep, chapters ----------------
+
+  function note(text: string) {
+    osd = { text, id: Date.now() };
+    clearTimeout(osdTimer);
+    osdTimer = window.setTimeout(() => (osd = null), 1100);
+  }
+  $effect(() => {
+    const level = session.level;
+    const muted = session.muted;
+    if (!native && volumeOk && video) {
+      video.volume = level;
+      video.muted = muted;
+    }
+  });
+  function changeVolume(by: number) {
+    if (!volumeOk) return;
+    session.setVolume(session.volume + by);
+    note(`Volume ${Math.round(session.volume * 100)}%`);
+  }
+  function toggleMute() {
+    if (!volumeOk) return;
+    session.setMuted(!session.muted);
+    note(session.muted ? 'Muted' : `Volume ${Math.round(session.volume * 100)}%`);
+  }
+
+  const speeds = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  function applyRate() {
+    if (native || trailer) return;
+    // defaultPlaybackRate too: a new source resets the rate to it.
+    video.defaultPlaybackRate = rate;
+    video.playbackRate = rate;
+  }
+  function setRate(v: number, say = false) {
+    rate = v;
+    applyRate();
+    if (say) note(v === 1 ? 'Normal speed' : `${v}×`);
+    if (item) void api.choice({ id: item.id, speed: v }).catch(() => {});
+  }
+  function stepRate(by: number) {
+    if (native) return;
+    const i = speeds.reduce((best, v, k) => (Math.abs(v - rate) < Math.abs(speeds[best] - rate) ? k : best), 0);
+    setRate(speeds[Math.max(0, Math.min(speeds.length - 1, i + by))], true);
+  }
+
+  function setSubDelay(v: number) {
+    subDelay = Math.round(v * 10) / 10;
+    const at = offset - subDelay;
+    if (subs) {
+      (subs as JASSUB & { timeOffset: number }).timeOffset = at;
+      subs.setCurrentTime(video.paused, video.currentTime + at);
+    }
+    if (pgs) pgs.timeOffset = at;
+    if (wireless && subIndex != null) later(() => setSubtitle(subIndex));
+    if (nv && subIndex != null && res?.mode !== 'direct') later(() => nativeSubtitle(subIndex));
+    if (item) void api.choice({ id: item.id, subDelay }).catch(() => {});
+  }
+  // The server shifts the sound, so the stream restarts where it is, once the stepping is over.
+  function setAudioDelay(v: number) {
+    audioDelay = Math.round(v * 100) / 100;
+    if (item) void api.choice({ id: item.id, audioDelay }).catch(() => {});
+    later(restart);
+  }
+  let laterTimer = 0;
+  function later(fn: () => unknown) {
+    clearTimeout(laterTimer);
+    laterTimer = window.setTimeout(fn, 700);
+  }
+  async function restart() {
+    const wasPaused = paused;
+    await startStream(offset + video.currentTime, res?.audio);
+    if (wasPaused) video.pause();
+  }
+  function setQuality(q: string) {
+    quality = q;
+    void restart();
+  }
+
+  const chapters = $derived(res?.chapters ?? []);
+  const chapterAt = (t: number) => {
+    let at = -1;
+    for (let i = 0; i < chapters.length && chapters[i].start <= t + 0.5; i++) at = i;
+    return at;
+  };
+  const chapterName = (i: number) => chapters[i]?.title ?? `Chapter ${i + 1}`;
+  function chapter(by: number) {
+    if (!chapters.length) return;
+    const i = chapterAt(now);
+    // Back goes to this chapter's start first, like a track on a record.
+    const to = by > 0 ? i + 1 : now - (chapters[i]?.start ?? 0) > 5 ? i : i - 1;
+    if (to >= chapters.length) return;
+    const n = Math.max(0, to);
+    void seek(chapters[n].start);
+    note(chapterName(n));
+  }
+
+  function toggleFs() {
+    if (!fsOk) return;
+    if (fullscreen.on) fullscreen.exit();
+    else fullscreen.enter();
+  }
+
+  const sleepOptions = $derived([
+    { value: 0, label: 'Off' },
+    ...[15, 30, 45, 60, 90].map((v) => ({ value: v, label: `${v} minutes` })),
+    { value: -1, label: item?.kind === 'episode' ? 'After this episode' : 'After this film' },
+  ]);
+  const sleepText = $derived(session.sleepAtEnd ? 'Sleeps at the end' : session.sleepLeft != null ? `Sleeps in ${Math.max(1, Math.ceil(session.sleepLeft / 60))} min` : '');
+  function sleepTick() {
+    if (paused || trailer) return;
+    if (session.tick()) {
+      video.pause();
+      poke();
+      app.notify('Sleep timer: paused. Good night.');
+    }
+  }
+
+  const shortcuts: [string, string][] = [
+    ['Space or K', 'Play or pause'],
+    ['← → or J L', 'Skip back or forward'],
+    ['Page Up, Page Down', 'Chapter back or forward'],
+    ['0 to 9', 'Jump to 0% to 90%'],
+    ['↑ ↓', 'Volume'],
+    ['M', 'Mute'],
+    ['F or double-click', 'Full screen'],
+    ['C', 'Subtitles on or off'],
+    ['< >', 'Slower or faster'],
+    ['N', 'Next episode'],
+    ['Esc', 'Leave full screen, then the player'],
+  ];
+  function toggleSubs() {
+    if (subIndex != null) pickSub(null);
+    else {
+      const first = wantedSub() ?? res?.subtitles[0]?.index;
+      if (first != null) pickSub(first);
+      else note('No subtitles in this file');
+    }
+  }
+
+  // ---------------- seek previews ----------------
+
+  let previewNone = false;
+  let previewBusy = false;
+  async function loadFrame(t: number) {
+    if (previewNone || previewBusy || trailer || native) return;
+    previewBusy = true;
+    try {
+      const f = await api.preview(id, t);
+      if (f) frame = f;
+      else {
+        // None (yet): the server may still be fetching its index, so ask again in a while.
+        frame = null;
+        previewNone = true;
+        setTimeout(() => (previewNone = false), 8000);
+      }
+    } catch {
+      previewNone = true;
+    } finally {
+      previewBusy = false;
+    }
+    const at = scrubbing ?? hover;
+    if (at != null && Math.abs(at - t) > 5) void loadFrame(at);
+  }
+  const pointAt = $derived(scrubbing ?? hover);
+  $effect(() => {
+    if (pointAt != null) void loadFrame(pointAt);
+  });
 
   const progress = $derived(duration ? now / duration : 0);
   const bufferedFrac = $derived(duration ? Math.min(1, buffered / duration) : 0);
@@ -499,6 +984,8 @@
   bind:clientWidth={sw}
   bind:clientHeight={sh}
   onpointermove={(e) => { if (e.pointerType === 'mouse') poke(); }}
+  onpointerdowncapture={() => (session.run = 0)}
+  onwheel={(e) => { if (!sheet) changeVolume(e.deltaY < 0 ? 0.05 : -0.05); }}
   role="application"
   aria-label="Player"
 >
@@ -531,6 +1018,10 @@
     {/key}
   {/if}
 
+  {#if osd}
+    {#key osd.id}<div class="osd" role="status">{osd.text}</div>{/key}
+  {/if}
+
   {#if matteBar > 0 && matte !== 'black'}
     <div class="matte {matte}" style="--bar: {matteBar * 100}%" aria-hidden="true"><i></i><i></i></div>
   {/if}
@@ -542,7 +1033,17 @@
     <FeatureCard {title} ondone={() => { card = false; video.play().catch(() => (paused = true)); }} />
   {/if}
 
-  {#if intro && item && !card}
+  {#if trailer}
+    <div class="preshow" class:dim-ui={!controls}>
+      <span class="label">Coming soon{preTotal > 1 ? ` · ${preTotal - trailers.length} of ${preTotal}` : ''}</span>
+      <div class="pbtns">
+        {#if trailers.length}<button class="btn glass small" onclick={() => nextTrailer()}>Next trailer</button>{/if}
+        <button class="btn glass small" onclick={() => nextTrailer(true)}>Skip pre-show</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if intro && item && !card && !trailer}
     <ProjectorIntro {video} {title} ready={firstFrame} ondone={() => { intro = false; controls = false; }} />
   {/if}
 
@@ -561,9 +1062,10 @@
     <div class="topbar">
       <button class="btn round glass" onclick={close} aria-label="Close"><Icon name="back" /></button>
       <div class="ttl">
-        <span class="t label">{title}</span>
+        <span class="t label" translate="no">{title}</span>
         {#if subtitle}<span class="s">{subtitle}</span>{/if}
       </div>
+      {#if sleepText}<span class="sleep">{sleepText}</span>{/if}
       {#if airplay}<button class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
       {#if pipOk}<button class="btn round glass" onclick={pip} aria-label="Picture in Picture"><Icon name="pip" /></button>{/if}
     </div>
@@ -586,30 +1088,61 @@
       {/if}
       <div class="seek">
         <span class="time">{fmtTime(now)}</span>
-        <div class="bar" bind:this={bar} onpointerdown={barDown} onpointermove={barMove} onpointerup={barUp} onpointercancel={barUp} role="slider" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={now} aria-label="Position" tabindex="0">
+        <div class="bar" bind:this={bar} onpointerdown={barDown} onpointermove={barMove} onpointerup={barUp} onpointercancel={barUp} onpointerleave={() => { hover = null; }} role="slider" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={now} aria-label="Position" tabindex="0">
           <div class="track">
             <div class="buf" style="width: {bufferedFrac * 100}%"></div>
             <div class="fill" style="width: {progress * 100}%"></div>
             {#each res?.markers ?? [] as m}
               <div class="mk" style="left: {(m.start / duration) * 100}%; width: {((m.end - m.start) / duration) * 100}%"></div>
             {/each}
+            {#each chapters.slice(1) as c}<i class="ch" style="left: {(c.start / duration) * 100}%"></i>{/each}
           </div>
           <div class="knob" class:big={scrubbing != null} style="left: {progress * 100}%"></div>
-          {#if scrubbing != null}
-            <div class="bubble" style="left: {progress * 100}%">{fmtTime(scrubbing)}</div>
+          {#if pointAt != null && duration}
+            {@const c = chapterAt(pointAt)}
+            <div class="bubble" class:pic={!!frame} style="left: clamp({frame ? 112 : 30}px, {(pointAt / duration) * 100}%, calc(100% - {frame ? 112 : 30}px))">
+              {#if frame}
+                {#if frame.width}
+                  <span class="shot" style="height: {(200 * frame.height) / frame.width}px"><i style="width: {frame.width}px; height: {frame.height}px; background: url({frame.url}) -{frame.x}px -{frame.y}px; transform: scale({200 / frame.width})"></i></span>
+                {:else}
+                  <img class="shot" src={frame.url} alt="" />
+                {/if}
+              {/if}
+              {#if c >= 0}<span class="chname">{chapterName(c)}</span>{/if}
+              <span>{fmtTime(pointAt)}</span>
+            </div>
           {/if}
         </div>
         <span class="time">−{fmtTime(Math.max(0, duration - now))}</span>
       </div>
       <div class="tools">
-        {#if (res?.audioTracks.length ?? 0) > 1}
-          <button class="btn ghost" onclick={() => { sheet = 'audio'; sound.play('confirm'); }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
+        {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
+          <button class="btn ghost" onclick={() => { sheet = 'audio'; }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
-        {#if res?.subtitles.length}
-          <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; sound.play('confirm'); }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
+        {#if (canCast || airplay) && !trailer}
+          <button class="btn ghost" onclick={() => { video.pause(); casting = true; }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
         {/if}
-        <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); sound.play('toggle'); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="expand" size={20} />{#if app.size !== 'compact'}{fill ? 'Fit' : 'Fill'}{/if}</button>
-        {#if res}<span class="mode dim" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
+        {#if res && !trailer && item && !id.startsWith('extra:')}
+          <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
+        {/if}
+        {#if chapters.length && !trailer}
+          <button class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
+        {/if}
+        <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
+        {#if !trailer}
+          <button class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
+        {/if}
+        {#if res}<span class="mode" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
+        <span class="space"></span>
+        {#if volumeOk}
+          <div class="vol">
+            <button class="btn ghost" onclick={toggleMute} aria-label={session.muted ? 'Unmute' : 'Mute'}><Icon name={session.muted || session.volume === 0 ? 'mute' : 'audio'} size={20} /></button>
+            <input type="range" min="0" max="100" value={session.muted ? 0 : Math.round(session.volume * 100)} oninput={(e) => session.setVolume(Number(e.currentTarget.value) / 100)} style="--v: {session.muted ? 0 : session.volume * 100}%" aria-label="Volume" tabindex="-1" />
+          </div>
+        {/if}
+        {#if fsOk}
+          <button class="btn ghost" onclick={toggleFs} aria-label={fs ? 'Leave full screen' : 'Full screen'} title={fs ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name={fs ? 'shrink' : 'expand'} size={20} /></button>
+        {/if}
       </div>
     </div>
   </div>
@@ -617,33 +1150,147 @@
   {#if upNext != null && nextEp}
     <div class="upnext panel">
       <span class="label kicker">Up next in {upNext}</span>
-      <span class="ntitle">E{nextEp.index} · {nextEp.title}</span>
+      <span class="ntitle" translate="no">{nextEp.kind === 'episode' ? `${shuffle ? `S${nextEp.season ?? '?'} ` : ''}E${nextEp.index} · ` : ''}{nextEp.title}</span>
       <div class="nbtns">
-        <button class="btn primary" onclick={playNext}><Icon name="play" size={16} />Play now</button>
+        <button class="btn primary" onclick={() => playNext()}><Icon name="play" size={16} />Play now</button>
         <button class="btn ghost" onclick={() => { clearTimeout(upNextTimer); upNext = null; nextEp = null; }}>Cancel</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if still && nextEp}
+    <div class="ask">
+      <div class="upnext panel">
+        <span class="label kicker">Still watching?</span>
+        <span class="ntitle" translate="no">{nextEp.kind === 'episode' ? `E${nextEp.index} · ` : ''}{nextEp.title}</span>
+        <div class="nbtns">
+          <button class="btn primary" onclick={() => playNext()}><Icon name="play" size={16} />Keep watching</button>
+          <button class="btn ghost" onclick={close}>That’s enough</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if recap && item}
+    {@const prev = recap.episode}
+    <div class="ask">
+      <div class="upnext recap panel">
+        <span class="label kicker">Previously</span>
+        <span class="rtitle" translate="no">{item.parentTitle}</span>
+        <div class="rrow">
+          {#if prev.poster}<img src={prev.poster} alt="" />{/if}
+          <div>
+            <span class="ntitle" translate="no">S{prev.season ?? '?'} · E{prev.index ?? '?'} · {prev.title}</span>
+            <p class="dim" translate="no">{prev.overview ?? ''}</p>
+          </div>
+        </div>
+        <div class="nbtns">
+          <button class="btn primary" onclick={() => recapDone?.(true)}><Icon name="play" size={16} />Play S{item.season ?? '?'} E{item.index ?? '?'}</button>
+          {#if (prev.duration ?? 0) > 300}
+            <button class="btn" onclick={() => { session.continued = true; app.navigate(`/play/${encodeURIComponent(prev.id)}?start=${Math.round((prev.duration ?? 0) - 210)}`, true); }}>See how it ended first</button>
+          {/if}
+          <button class="btn ghost" onclick={close}>Back</button>
+        </div>
       </div>
     </div>
   {/if}
 </div>
 
+{#if (canCast || airplay) && item}
+  <CastSheet open={casting} {item} position={now} apps={!item.id.startsWith('local-')} air={airplay ? () => { casting = false; showAirplay(); void video.play().catch(() => {}); } : undefined}
+    how={{ audio: res?.audio, subtitle: subIndex, subtitlesOff: subIndex == null, subDelay, audioDelay, quality, shuffle, list }}
+    ongcast={close} onclose={() => { casting = false; if (castOn) close(); }} oncast={() => { report('paused'); castOn = true; }} />
+{/if}
+
 <Sheet open={sheet === 'audio'} onclose={() => (sheet = '')} title="Audio">
+  <div class="group panel afx">
+    <Toggle label="Night mode" hint="Loud scenes down, quiet dialogue up." checked={!!app.settings?.nightMode} onchange={(v) => soundFx({ nightMode: v })} />
+    <Toggle label="Clear voices" hint="Lifts the dialogue." checked={!!app.settings?.clearVoices} onchange={(v) => soundFx({ clearVoices: v })} />
+    {#if res && res.mode !== 'server'}
+      <Stepper label="Audio delay" hint="Up if the sound comes before the picture, down if it lags behind." value={audioDelay} step={0.05} min={-10} max={10} format={(v) => (v === 0 ? 'In sync' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 1000)} ms`)} onchange={setAudioDelay} />
+    {/if}
+  </div>
   <div class="opts">
     {#each res?.audioTracks ?? [] as a}
       <button class="opt" class:on={a.index === res?.audio} onclick={() => { sheet = ''; pickAudio(a.index); }}>
-        <span>{a.title ?? (a.language ?? 'Unknown').toUpperCase()} <span class="dim">· {a.codec.toUpperCase()} {a.channels > 2 ? `${a.channels - 1}.1` : a.channels === 2 ? 'stereo' : 'mono'}</span></span>
+        <span translate="no">{a.title ?? (a.language ?? 'Unknown').toUpperCase()} <span class="dim">· {a.codec.toUpperCase()} {a.channels > 2 ? `${a.channels - 1}.1` : a.channels === 2 ? 'stereo' : 'mono'}</span></span>
         {#if a.index === res?.audio}<Icon name="check" size={18} />{/if}
       </button>
     {/each}
   </div>
 </Sheet>
 
+<Sheet open={sheet === 'chapters'} onclose={() => (sheet = '')} title="Chapters">
+  <div class="opts">
+    {#each chapters as c, i}
+      <button class="opt" class:on={i === chapterAt(now)} onclick={() => { sheet = ''; void seek(c.start); }}><span>{chapterName(i)}</span><span class="dim small">{fmtTime(c.start)}</span></button>
+    {/each}
+  </div>
+</Sheet>
+
+<Sheet open={sheet === 'options'} onclose={() => (sheet = '')} title="Playback">
+  <div class="group panel afx">
+    {#if !native}<Choice label="Speed" value={rate} options={speeds.map((v) => ({ value: v, label: v === 1 ? 'Normal' : `${v}×` }))} onchange={(v) => setRate(v)} />{/if}
+    <Choice label="Sleep timer" value={session.sleepChoice} options={sleepOptions} onchange={(v) => session.setSleep(v)} hint="The sound fades out before it pauses." />
+    {#if res?.canConvert}
+      <Choice label="Quality" value={res.quality} options={qualities} onchange={setQuality} hint="Lower it when the connection can’t keep up. Just for this title." />
+    {/if}
+  </div>
+  {#if res}<p class="dim small pad">{res.reason}</p>{/if}
+  {#if !tv.on}<button class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
+</Sheet>
+
+<Sheet open={sheet === 'help'} onclose={() => (sheet = '')} title="Keyboard shortcuts">
+  <dl class="keys">
+    {#each shortcuts as [k, what]}<dt>{k}</dt><dd>{what}</dd>{/each}
+  </dl>
+</Sheet>
+
 <Sheet open={sheet === 'subs'} onclose={() => (sheet = '')} title="Subtitles">
   <div class="opts">
-    <button class="opt" class:on={subIndex == null} onclick={() => { sheet = ''; setSubtitle(null); }}><span>Off</span>{#if subIndex == null}<Icon name="check" size={18} />{/if}</button>
+    <button class="opt" class:on={subIndex == null} onclick={() => { sheet = ''; pickSub(null); }}><span>Off</span>{#if subIndex == null}<Icon name="check" size={18} />{/if}</button>
     {#each res?.subtitles ?? [] as s}
-      <button class="opt" class:on={s.index === subIndex} onclick={() => { sheet = ''; setSubtitle(s.index); }}>
-        <span>{s.title ?? (s.language ?? 'Unknown').toUpperCase()} <span class="dim">· {s.forced ? 'Forced · ' : ''}{s.image ? 'Image' : s.codec.toUpperCase()}</span></span>
+      <button class="opt" class:on={s.index === subIndex} onclick={() => { sheet = ''; pickSub(s.index); }}>
+        <span translate="no">{s.title ?? (s.language ?? 'Unknown').toUpperCase()} <span class="dim">· {s.forced ? 'Forced · ' : ''}{s.image ? 'Image' : s.codec.toUpperCase()}</span></span>
         {#if s.index === subIndex}<Icon name="check" size={18} />{/if}
+      </button>
+    {/each}
+    <button class="opt find" onclick={searchSubs}><span>Find subtitles online…</span><Icon name="search" size={18} /></button>
+  </div>
+  {#if subIndex != null}
+    <div class="group panel afx look">
+      {#if !(nv && res?.mode === 'direct')}
+        <Stepper label="Subtitle delay" hint="Up if lines come too early, down if they come too late." value={subDelay} step={0.1} min={-30} max={30} format={(v) => (v === 0 ? 'In sync' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} s`)} onchange={setSubDelay} />
+      {/if}
+      {#if !nv && !res?.subtitles.find((s) => s.index === subIndex)?.image}
+        <Choice label="Subtitle size" value={app.settings?.subtitleScale ?? 100} options={[75, 90, 100, 115, 130, 150].map((v) => ({ value: v, label: `${v}%` }))} onchange={(v) => setLook({ subtitleScale: v })} />
+        <Choice label="Subtitle height" value={app.settings?.subtitlePosition ?? 100} options={subHeights} onchange={(v) => setLook({ subtitlePosition: v })} />
+      {/if}
+    </div>
+  {/if}
+</Sheet>
+
+<Sheet open={sheet === 'subsearch'} onclose={() => (sheet = '')} title="Find subtitles">
+  <div class="langs scroll-x">
+    {#each subLangs as [code, name]}
+      <button class="chip" class:on={subLang === code} onclick={() => { subLang = code; void searchSubs(); }}>{name}</button>
+    {/each}
+  </div>
+  <div class="opts">
+    {#if subFound == null}
+      <p class="dim pad">Searching…</p>
+    {:else if subErr}
+      <p class="dim pad">{subErr}</p>
+    {:else if !subFound.length}
+      <p class="dim pad">Nothing found in this language.</p>
+    {/if}
+    {#each subFound ?? [] as r (r.id)}
+      <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
+        <span class="stext">
+          <span class="stitle" translate="no">{r.title}</span>
+          <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
+        </span>
+        {#if subBusy === r.id}<span class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
       </button>
     {/each}
   </div>
@@ -681,6 +1328,21 @@
     transition: object-fit 0.3s, opacity 0.6s;
   }
   /* Under the Feature presentation card: black, so its fade hands over to the projector, not a raw frame. */
+  .preshow {
+    position: absolute;
+    z-index: 6;
+    right: calc(16px + var(--safe-right, 0px));
+    bottom: calc(96px + var(--safe-bottom));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    transition: opacity 0.4s, transform 0.4s;
+  }
+  .preshow .label { color: rgba(255, 255, 255, 0.75); letter-spacing: 0.18em; font-size: 11px; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); }
+  .preshow .pbtns { display: flex; gap: 8px; }
+  .preshow .btn.small { min-height: 38px; padding: 0 14px; font-size: 14px; }
+  .preshow.dim-ui { opacity: 0.55; transform: translateY(70px); }
   video.veiled {
     opacity: 0;
     transition: none;
@@ -886,6 +1548,61 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
+  .osd {
+    position: absolute;
+    top: calc(76px + var(--safe-top));
+    left: 50%;
+    translate: -50% 0;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: rgba(20, 20, 20, 0.8);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    z-index: 7;
+    animation: fade 0.18s var(--ease);
+  }
+  .sleep { font-size: 13px; opacity: 0.8; white-space: nowrap; }
+  .ch { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0, 0, 0, 0.65); }
+  .bubble { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; white-space: nowrap; }
+  .shot { display: block; position: relative; width: 200px; border-radius: 6px; overflow: hidden; background: #000; }
+  .shot i { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .chname { max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
+  .space { flex: 1; }
+  .vol { display: flex; align-items: center; }
+  .vol input {
+    width: 96px;
+    height: 24px;
+    margin: 0 10px 0 -4px;
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  .vol input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--v), rgba(255, 255, 255, 0.25) var(--v)); }
+  .vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; margin-top: -4.5px; border-radius: 50%; background: #fff; }
+  .vol input::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.25); }
+  .vol input::-moz-range-progress { height: 4px; border-radius: 2px; background: #fff; }
+  .vol input::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: #fff; }
+  .ask { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; padding: 18px; background: rgba(0, 0, 0, 0.72); }
+  .ask .upnext { position: static; width: min(440px, 100%); }
+  .ask .recap { width: min(620px, 100%); padding: 22px; }
+  .rtitle { font-size: 24px; font-weight: 700; margin-bottom: 8px; }
+  .rrow { display: flex; gap: 16px; }
+  .rrow img { width: min(200px, 34vw); aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); flex: none; align-self: flex-start; }
+  .rrow p { margin: 6px 0 0; font-size: 14.5px; line-height: 1.45; max-height: 9em; overflow-y: auto; }
+  .recap .nbtns { flex-wrap: wrap; margin-top: 14px; }
+  .look { margin: 14px 0 0; }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 12px 20px; margin: 0; padding: 4px 6px 10px; }
+  .keys dt { font-weight: 700; }
+  .keys dd { margin: 0; color: var(--dim); }
+  @media (max-width: 599px) {
+    .tools .btn { padding: 0 10px; }
+    .mode, .vol input { display: none; }
+    .rrow { flex-direction: column; }
+  }
   .tools {
     display: flex;
     align-items: center;
@@ -898,7 +1615,8 @@
     color: var(--accent-text);
   }
   .mode {
-    margin-left: auto;
+    margin-left: 8px;
+    white-space: nowrap;
     font-size: 12px;
     color: rgba(255, 255, 255, 0.55);
   }
@@ -993,6 +1711,27 @@
     flex-direction: column;
     gap: 2px;
   }
+  .afx { margin-bottom: 14px; overflow: hidden; }
+  .find { color: var(--accent-text); }
+  .langs { display: flex; gap: 8px; margin: 0 -4px 12px; padding: 0 4px 4px; }
+  .langs .chip { flex: none; }
+  .chip {
+    flex: none;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 14px;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+  .sub .stext { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .sub .stitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .small { font-size: 13px; }
+  .pad { padding: 8px 14px; margin: 0; }
   .opt {
     display: flex;
     justify-content: space-between;

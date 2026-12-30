@@ -1,4 +1,6 @@
+import { flushSync } from 'svelte';
 // App-wide state: route, layout size class, settings and theme, toasts.
+import { setLanguage } from './i18n.svelte';
 import { api, type Account, type AppSettings, type WebSettings } from './api';
 import { applyTheme, findTheme, withSwatch, type Theme } from './themes';
 import { sound } from './sound';
@@ -12,7 +14,10 @@ function parse(): Route {
   if (seg.length === 0) return { name: 'home', params: {}, query };
   if (seg[0] === 'item' && seg[1]) return { name: 'item', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'play' && seg[1]) return { name: 'play', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
+  if (seg[0] === 'cast' && seg[2]) return { name: 'cast', params: { source: decodeURIComponent(seg[1]), key: decodeURIComponent(seg[2]) }, query };
+  if (seg[0] === 'clips' && seg[1]) return { name: 'clip', params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
+  if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
   return { name: seg[0], params: {}, query };
 }
 
@@ -31,8 +36,18 @@ class AppState {
   switching = $state(false);
   /** Bumped when library state changes (watched, watchlist), so open pages refetch. */
   dirty = $state(0);
+  /** Game clips are on for this server: their tab shows. */
+  clips = $state(false);
   playing = $state(false);
   controller = $state(false);
+  /** Picking collections for this item (the sheet is open while set). */
+  collecting = $state<import('./api').Item | null>(null);
+  /** Picking what to download of this item. */
+  downloading = $state<import('./api').Item | null>(null);
+  /** Asking which day this film, which Lightcone doesn't have, was seen. */
+  seeing = $state<import('./api').Item | null>(null);
+  /** One remembered film, opened from outside Memories. */
+  memory = $state<import('./api').Ticket | null>(null);
   /** After a finished movie: its ticket stub and the Review card (shown once the player has closed). */
   review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean } | null>(null);
 
@@ -43,15 +58,18 @@ class AppState {
     return 'regular';
   }
 
+  /** Where each page of this visit was scrolled to, by its depth in the history. */
+  private scrolls = new Map<number, number>();
+  private depth = history.state?.depth ?? 0;
+
   navigate(path: string, replace = false) {
     if (path === location.pathname + location.search) return;
-    const go = () => {
-      if (replace) history.replaceState({}, '', path);
-      else history.pushState({ depth: (history.state?.depth ?? 0) + 1 }, '', path);
-      this.route = parse();
-      window.scrollTo({ top: 0 });
-    };
-    transition(go);
+    if (replace) history.replaceState(history.state, '', path);
+    else {
+      this.scrolls.set(this.depth, window.scrollY);
+      history.pushState({ depth: ++this.depth }, '', path);
+    }
+    this.show(0);
   }
 
   back(fallback = '/') {
@@ -60,7 +78,21 @@ class AppState {
   }
 
   onPop() {
-    transition(() => (this.route = parse()));
+    this.scrolls.set(this.depth, window.scrollY);
+    this.depth = history.state?.depth ?? 0;
+    this.show(this.scrolls.get(this.depth) ?? 0);
+  }
+
+  /** The scroll position the page being opened goes back to (0: the top), so lists draw far enough down. */
+  returning = 0;
+
+  /** Swaps the page in one step: no transition, so the menu never moves and taps answer at once. */
+  private show(y: number) {
+    stopReturning();
+    this.returning = y;
+    flushSync(() => (this.route = parse()));
+    window.scrollTo(0, y);
+    if (y > 0 && Math.abs(window.scrollY - y) > 2) returnTo(y);
   }
 
   async loadSettings() {
@@ -72,11 +104,13 @@ class AppState {
 
   applyLook() {
     const s = this.settings;
+    void setLanguage(s?.language);
     const base = findTheme(s?.theme);
     this.theme = withSwatch(base, s?.accents?.[base.id]);
     applyTheme(this.theme);
+    document.documentElement.style.setProperty('--poster', String((s?.posterSize ?? 100) / 100));
     document.documentElement.classList.toggle('reduce-motion', !!s?.reduceMotion);
-    sound.configure(this.theme.id, s?.soundVolume ?? 50, !!s?.projectorHum);
+    sound.configure(s?.soundVolume ?? 50, !!s?.projectorHum);
   }
 
   async save(patch: Partial<AppSettings>) {
@@ -104,17 +138,30 @@ class AppState {
   notify(text: string, kind: 'info' | 'error' | 'good' = 'info') {
     const id = Date.now();
     this.toast = { text, kind, id };
-    if (kind === 'error') sound.play('error');
     setTimeout(() => {
       if (this.toast?.id === id) this.toast = null;
     }, 3200);
   }
 }
 
-function transition(fn: () => void) {
-  const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-  if (d.startViewTransition && !document.documentElement.classList.contains('reduce-motion')) d.startViewTransition(fn);
-  else fn();
+let stopReturning = () => {};
+/** A page still loading is too short to scroll: keep trying as it grows, until it's there or the person scrolls. */
+function returnTo(y: number) {
+  const grow = new ResizeObserver(() => {
+    window.scrollTo(0, y);
+    if (Math.abs(window.scrollY - y) <= 2) stop();
+  });
+  const timer = setTimeout(() => stop(), 4000);
+  const mine = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const stop = () => {
+    grow.disconnect();
+    clearTimeout(timer);
+    for (const e of mine) window.removeEventListener(e, stop, true);
+    stopReturning = () => {};
+  };
+  for (const e of mine) window.addEventListener(e, stop, true);
+  stopReturning = stop;
+  grow.observe(document.body);
 }
 
 export const app = new AppState();

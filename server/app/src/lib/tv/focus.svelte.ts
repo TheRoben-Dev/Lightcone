@@ -5,11 +5,10 @@
 // (TvKeyboard), never the TV's system keyboard. Ported from the web app's controller mode, so the
 // ring, the sounds and the scrolling feel the same.
 import { app } from '../store.svelte';
-import { sound } from '../sound';
 import { tv } from './shell.svelte';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])';
-const ROOTS = ['home', 'movies', 'shows', 'music', 'watchlist', 'search'];
+const ROOTS = ['home', 'movies', 'shows', 'music', 'clips', 'watchlist', 'memories', 'search'];
 const LONG_PRESS = 550;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
@@ -45,7 +44,7 @@ class Focus {
   init() {
     window.addEventListener('keydown', (e) => this.onKey(e), { capture: true });
     window.addEventListener('keyup', (e) => this.onKeyUp(e), { capture: true });
-    window.addEventListener('lc:back', () => this.input(() => this.back()));
+    window.addEventListener('lc:back', () => this.back());
     // A mouse or touch (TVs with pointer remotes) hides the ring until a key is used again.
     window.addEventListener('pointerdown', () => this.mark(null), { capture: true, passive: true });
     // Sheets portal themselves to the end of <body>: give them focus as they open, and hand it back after.
@@ -82,7 +81,7 @@ class Focus {
       e.stopPropagation();
       if (e.repeat && performance.now() - this.lastMove < 90) return;
       this.lastMove = performance.now();
-      this.input(fn);
+      fn();
     };
     // Lightcone's keyboard takes everything while it is open.
     if (this.keyboard && this.keys) {
@@ -109,7 +108,7 @@ class Focus {
           this.enterLong = false;
         } else if (!this.enterLong && performance.now() - this.enterAt > LONG_PRESS) {
           this.enterLong = true;
-          this.input(() => this.longPress());
+          this.longPress();
         }
         return;
       case 'Escape':
@@ -155,17 +154,8 @@ class Focus {
     e.stopPropagation();
     const long = this.enterLong;
     this.enterLong = false;
-    if (!long && this.enterAt) this.input(() => this.press());
+    if (!long && this.enterAt) this.press();
     this.enterAt = 0;
-  }
-
-  /** Wakes ambient / screen-saver overlays first; that press does nothing else. */
-  private input(fn: () => void) {
-    if (document.querySelector('.amb')) {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', cancelable: true }));
-      return;
-    }
-    fn();
   }
 
   // ---------------- actions ----------------
@@ -195,13 +185,11 @@ class Focus {
       cur.value = String(Number(cur.value) + (d === 'left' ? -step : step));
       cur.dispatchEvent(new Event('input', { bubbles: true }));
       cur.dispatchEvent(new Event('change', { bubbles: true }));
-      sound.play('move');
       return;
     }
     const next = cur ? this.nearest(cur, d) : this.first();
     if (next) {
       this.mark(next);
-      sound.play('move');
     }
   }
 
@@ -220,7 +208,6 @@ class Focus {
     if (!el) return this.mark(this.inPlayer() ? this.playerMain() : this.first());
     if ((el instanceof HTMLInputElement && /^(text|search|url|email|password|number|tel)?$/.test(el.type)) || el instanceof HTMLTextAreaElement) {
       this.keyboard = el;
-      sound.play('confirm');
       return;
     }
     if (el instanceof HTMLInputElement && el.type === 'checkbox') {
@@ -239,7 +226,6 @@ class Focus {
   }
 
   back() {
-    sound.play('back');
     const dialogs = document.querySelectorAll('[role=dialog]');
     const top = dialogs[dialogs.length - 1] as HTMLElement | undefined;
     if (top) {
@@ -281,12 +267,11 @@ class Focus {
   }
 
   private tab(step: number) {
-    const names = ['home', 'movies', 'shows', ...(app.settings?.musicTab ? ['music'] : []), 'watchlist', 'search'];
+    const names = ['home', 'movies', 'shows', ...(app.settings?.musicTab ? ['music'] : []), ...(app.clips ? ['clips'] : []), 'watchlist', 'memories', 'search'];
     const paths = names.map((n) => (n === 'home' ? '/' : '/' + n));
     const at = performance.now() - this.lastTab.at < 900 ? this.lastTab.i : names.indexOf(app.route.name);
     const to = (at < 0 ? 0 : at + step + names.length) % names.length;
     this.lastTab = { i: to, at: performance.now() };
-    sound.play('tab');
     app.navigate(paths[to], true);
   }
 

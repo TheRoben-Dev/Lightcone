@@ -4,7 +4,6 @@
   // X deletes and Y adds a space. Never the TV's system keyboard.
   import { focus, type Dir } from '../lib/tv/focus.svelte';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
 
   const LOWER = ['1234567890', 'qwertyuiop', "asdfghjkl'", 'zxcvbnm-_.', ':/@&?=+#!,'];
   type K = { label: string; w: number; act: () => void };
@@ -51,12 +50,10 @@
   }
   function type(s: string) {
     set(value + s);
-    sound.play('move');
     if (shift && s !== ' ') shift = false;
   }
   function del() {
     set(value.slice(0, -1));
-    sound.play('back');
   }
   function clear() {
     set('');
@@ -65,7 +62,6 @@
     const t = target;
     focus.keyboard = null;
     if (!t) return;
-    sound.play('confirm');
     t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     t.dispatchEvent(new Event('change', { bubbles: true }));
     t.form?.requestSubmit();
@@ -88,7 +84,6 @@
   }
 
   function move(d: Dir) {
-    sound.play('move');
     if (d === 'left') col = (col - 1 + rows[row].length) % rows[row].length;
     else if (d === 'right') col = (col + 1) % rows[row].length;
     else {
@@ -98,7 +93,6 @@
     }
   }
   function press() {
-    sound.play('confirm');
     rows[row][col].act();
   }
 </script>
@@ -167,7 +161,7 @@
   }
   .key.wide { font-size: 14px; }
   .key.lit { color: var(--accent-text); }
-  .key.on { background: var(--accent); color: var(--bright); border-color: transparent; transform: scale(1.08); box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.45); }
+  .key.on { background: var(--accent); color: var(--on-accent); border-color: transparent; transform: scale(1.08); box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.45); }
   .hints { margin: 0; font-size: 13px; text-align: center; }
   .hints b { color: var(--text); font-weight: 700; }
 </style>

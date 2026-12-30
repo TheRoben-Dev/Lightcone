@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, whenUnpaired, type Account, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
+  import { forgetPages, warmTabs } from './lib/cache';
   import { edgeSwipe } from './lib/gestures';
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
@@ -14,13 +15,29 @@
   import Library from './pages/Library.svelte';
   import Item from './pages/Item.svelte';
   import Search from './pages/Search.svelte';
+  import Browse from './pages/Browse.svelte';
+  import Person from './pages/Person.svelte';
+  import Requests from './pages/Requests.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
+  import Clips from './pages/Clips.svelte';
+  import ClipPage from './pages/Clip.svelte';
+  import Memories from './pages/Memories.svelte';
   import Tickets from './pages/Tickets.svelte';
+  import CastPage from './pages/CastPage.svelte';
+  import CollectSheet from './components/CollectSheet.svelte';
+  import SeenSheet from './components/SeenSheet.svelte';
+  import MemorySheet from './components/MemorySheet.svelte';
+  import DownloadSheet from './components/DownloadSheet.svelte';
   import ReviewCard from './components/ReviewCard.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
   import ShellUpdate from './components/ShellUpdate.svelte';
   import { tv, focus } from './lib/tv';
+  import MiniPlayer from './components/MiniPlayer.svelte';
+  import CastRemote from './components/CastRemote.svelte';
+  import { gcast } from './lib/gcast.svelte';
+  import NowPlaying from './components/NowPlaying.svelte';
+  import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
@@ -33,7 +50,7 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'requests' || r.name === 'clip' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -50,20 +67,36 @@
 
   async function boot() {
     failed = '';
+    forgetPages();
     try {
       hello = await api.hello();
       app.version = hello.version;
       app.account = hello.account ?? null;
+      app.clips = !!hello.clips;
       app.switching = false;
-      if (hello.paired && hello.account) await app.loadSettings();
+      if (hello.paired && hello.account) {
+        await app.loadSettings();
+        if (!tv.on) warmTabs();
+      }
     } catch (e) {
       failed = (e as Error).message || 'Can’t reach the Lightcone server.';
+    }
+  }
+
+  // "/" or Ctrl+K opens Search from anywhere, as on most sites.
+  function onKey(e: KeyboardEvent) {
+    const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]');
+    if (tv.on || typing || playing || !hello?.account || e.altKey) return;
+    if ((e.key === '/' && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
+      e.preventDefault();
+      app.navigate('/search');
     }
   }
 
   onMount(() => {
     whenUnpaired((why) => {
       if (!hello) return;
+      forgetPages();
       hello = why === 'no-account' ? { ...hello, account: null } : { ...hello, paired: false, account: null };
       app.account = null;
     });
@@ -72,6 +105,17 @@
     return off;
   });
 </script>
+
+<svelte:window onkeydown={onKey} />
+
+{#snippet broken(e: unknown)}
+  <!-- A page that can't be drawn says so, with a way back, instead of loading forever. -->
+  <div class="broken">
+    <p>This page couldn’t be shown.</p>
+    <p class="dim small" translate="no">{e instanceof Error ? e.message : String(e)}</p>
+    <button class="btn" onclick={() => app.back()}>Back</button>
+  </div>
+{/snippet}
 
 {#if hello?.account && app.settings}
   {#key app.theme.id}
@@ -99,11 +143,11 @@
   {#if playing}
     {#key r.params.id}
       {#await loadPlayer() then { default: Player }}
-        <Player id={r.params.id} startAt={r.query.has('start') ? Number(r.query.get('start')) : null} />
+        <Player id={r.params.id} startAt={r.query.has('start') ? Number(r.query.get('start')) : null} shuffle={r.query.get('shuffle')} list={r.query.get('list')} />
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}">
+    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current}>
       <Nav />
       <main bind:this={main}>
         {#if r.name === 'home'}
@@ -114,14 +158,28 @@
           {#key 'show'}<Library kind="show" />{/key}
         {:else if r.name === 'music'}
           {#key 'album'}<Library kind="album" />{/key}
+        {:else if r.name === 'clips'}
+          <Clips />
+        {:else if r.name === 'clip'}
+          {#key r.params.id}<ClipPage id={r.params.id} />{/key}
         {:else if r.name === 'item'}
-          {#key r.params.id}<Item id={r.params.id} />{/key}
+          {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Item id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'search'}
           <Search />
+        {:else if r.name === 'browse'}
+          {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Browse id={r.params.id} /></svelte:boundary>{/key}
+        {:else if r.name === 'person'}
+          {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Person id={r.params.id} /></svelte:boundary>{/key}
+        {:else if r.name === 'requests'}
+          <Requests />
         {:else if r.name === 'watchlist'}
           <Watchlist />
+        {:else if r.name === 'memories'}
+          <Memories />
         {:else if r.name === 'tickets'}
           <Tickets />
+        {:else if r.name === 'cast'}
+          {#key r.params.source + r.params.key}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><CastPage source={r.params.source} person={r.params.key} /></svelte:boundary>{/key}
         {:else if r.name === 'add' && app.account?.mayUpload}
           <AddMedia />
         {:else if r.name === 'settings'}
@@ -133,16 +191,26 @@
           </div>
         {/if}
       </main>
+      <MiniPlayer />
+      <CastRemote />
     </div>
   {/if}
+  {#if !playing}<NowPlaying />{/if}
   <ItemMenu />
+  <CollectSheet />
+  <DownloadSheet />
+  <SeenSheet />
+  {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
   {#if app.review && !playing}<ReviewCard />{/if}
 {/if}
+{#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}
 <Toast />
 {#if tv.on}<TvKeyboard />{/if}
 {#if tv.on && !playing}<ShellUpdate />{/if}
 
 <style>
+  .broken { padding: calc(40px + var(--safe-top)) var(--gutter); display: grid; gap: 12px; justify-items: start; overflow-wrap: anywhere; }
+  .broken p { margin: 0; }
   .shell {
     position: relative;
     z-index: 1;
@@ -150,7 +218,6 @@
   }
   main {
     min-height: 100dvh;
-    view-transition-name: page;
     background: transparent;
   }
   .size-compact {
@@ -158,6 +225,12 @@
   }
   .size-compact main {
     padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 16px);
+  }
+  .has-mini main {
+    padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 92px);
+  }
+  .has-two main {
+    padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 162px);
   }
   .size-medium {
     --rail: calc(76px + var(--safe-left));

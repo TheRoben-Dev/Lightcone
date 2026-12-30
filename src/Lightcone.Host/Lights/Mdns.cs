@@ -6,7 +6,13 @@ using System.Text;
 namespace Lightcone.Host.Lights;
 
 /// <summary>A service found with mDNS: its instance name, IPv4 address and port.</summary>
-public sealed record MdnsService(string Instance, string Address, int Port);
+public sealed record MdnsService(string Instance, string Address, int Port)
+{
+    private static readonly IReadOnlyDictionary<string, string> NoText = new Dictionary<string, string>();
+
+    /// <summary>The service's TXT record (key=value pairs), empty when it sent none.</summary>
+    public IReadOnlyDictionary<string, string> Text { get; init; } = NoText;
+}
 
 /// <summary>
 /// Just enough multicast DNS to find smart-home bridges on the local network (Hue _hue._tcp,
@@ -82,11 +88,12 @@ public static class Mdns
     }
 
     /// <summary>Instances of <paramref name="service"/> in one mDNS packet (address from its A record, else the sender's).</summary>
-    internal static IEnumerable<MdnsService> Parse(byte[] p, string service, IPAddress from)
+    public static IEnumerable<MdnsService> Parse(byte[] p, string service, IPAddress from)
     {
         var instances = new List<string>();
         var srv = new Dictionary<string, (string Host, int Port)>(StringComparer.OrdinalIgnoreCase);
         var a = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var txt = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         try
         {
             if (p.Length < 12)
@@ -122,6 +129,17 @@ public static class Mdns
                         var s = data + 6;
                         srv[name] = (ReadName(p, ref s), BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(data + 4)));
                         break;
+                    case 16:
+                        var pairs = txt[name] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        for (var t = data; t < o && t + 1 + p[t] <= o; t += 1 + p[t])
+                        {
+                            var kv = Encoding.UTF8.GetString(p, t + 1, p[t]).Split('=', 2);
+                            if (kv[0].Length > 0)
+                            {
+                                pairs[kv[0]] = kv.Length > 1 ? kv[1] : "";
+                            }
+                        }
+                        break;
                     case 1 when len == 4:
                         a[name] = new IPAddress(p.AsSpan(data, 4)).ToString();
                         break;
@@ -145,7 +163,8 @@ public static class Mdns
             var port = srv.TryGetValue(inst, out var sv) ? sv.Port : 0;
             var addr = sv.Host != null && a.TryGetValue(sv.Host, out var ip) ? ip : from.ToString();
             var label = inst.EndsWith("." + service.TrimEnd('.'), StringComparison.OrdinalIgnoreCase) ? inst[..^(service.TrimEnd('.').Length + 1)] : inst;
-            yield return new MdnsService(label, addr, port);
+            var service1 = new MdnsService(label, addr, port);
+            yield return txt.TryGetValue(inst, out var text) ? service1 with { Text = text } : service1;
         }
     }
 

@@ -1,3 +1,4 @@
+using Lightcone.App.Desktop;
 using Lightcone.Host;
 using Godot;
 using Lightcone.App.Playback;
@@ -135,6 +136,10 @@ public partial class PlayerScreen : Screen
         var timeRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         bottomBox.AddChild(timeRow);
         _time = UiTheme.Label("", UiTheme.SmallSize + 2, Colors.White);
+        if (UiTheme.Dossier)
+        {
+            _time.AddThemeFontOverride("font", DossierFonts.Numbers);
+        }
         timeRow.AddChild(_time);
         _status = UiTheme.Label("", UiTheme.SmallSize + 1, new Color(1, 1, 1, 0.75f));
         _status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
@@ -186,10 +191,37 @@ public partial class PlayerScreen : Screen
         Svc.Finished += OnFinished;
         TreeExiting += () =>
         {
+            if (Desktop && Input.MouseMode != Input.MouseModeEnum.Visible)
+            {
+                Input.MouseMode = Input.MouseModeEnum.Visible;  // the opt-in full screen hide ends with the player
+            }
             Svc.Changed -= OnChanged;
             Svc.Finished -= OnFinished;
         };
         OnChanged();
+    }
+
+    private Button? _mute;
+    private HSlider? _volume;
+    private Control? _gauge;
+    private bool _volumeSync;
+    private bool _volumeDrag;
+
+    /// <summary>Keeps the volume slider and mute glyph in step with mpv (wheel, phone remote, sleep fade).</summary>
+    private void SyncVolume()
+    {
+        if (_volume == null || _mute == null || _osd.Modulate.A < 0.01f)
+        {
+            return;
+        }
+        _volumeSync = true;
+        if (!_volumeDrag)
+        {
+            _volume.Value = Svc.Volume;
+        }
+        _volumeSync = false;
+        _mute.Text = Svc.Muted ? "🔇" : _volume.Value < 50 ? "🔉" : "🔊";
+        _gauge?.QueueRedraw();
     }
 
     private HBoxContainer DesktopControls()
@@ -213,6 +245,45 @@ public partial class PlayerScreen : Screen
         _prevChapter = B("⏮", "Previous chapter (Page Up)", () => StepChapter(-1));
         _nextChapter = B("⏭", "Next chapter (Page Down)", () => StepChapter(1));
         row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+        _mute = B("🔊", "Mute · the mouse wheel over the picture changes the volume", Svc.ToggleMute);
+        _volume = new HSlider
+        {
+            MinValue = 0,
+            MaxValue = 150,
+            Step = 1,
+            Value = Svc.Volume,
+            CustomMinimumSize = new Vector2(120, 40),
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            FocusMode = FocusModeEnum.None,
+            TooltipText = "Volume",
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+        };
+        _volume.ValueChanged += v =>
+        {
+            if (!_volumeSync)
+            {
+                Svc.SetVolume(v);
+                Poke();
+            }
+        };
+        _volume.DragStarted += () => _volumeDrag = true;
+        _volume.DragEnded += _ => _volumeDrag = false;
+        row.AddChild(_volume);
+        if (UiTheme.Dossier)
+        {
+            // The level as a line-circle gauge (0..150 % round the dial), the number in mono.
+            _gauge = new Control { CustomMinimumSize = new Vector2(44, 40), MouseFilter = MouseFilterEnum.Ignore, TooltipText = "Volume" };
+            _gauge.Draw += () =>
+            {
+                var c = _gauge.Size / 2;
+                Dossier.Gauge(_gauge, c, 10, Svc.Muted ? 0 : (float)(Svc.Volume / 150.0));
+                var t = Svc.Muted ? "—" : ((int)Svc.Volume).ToString();
+                var f = DossierFonts.Numbers;
+                var w = f.GetStringSize(t, HorizontalAlignment.Left, -1, 9).X;
+                _gauge.DrawString(f, new Vector2(c.X - w / 2, c.Y + 3.5f), t, HorizontalAlignment.Left, -1, 9, Dossier.Paper2);
+            };
+            row.AddChild(_gauge);
+        }
         B("Options", "Audio, subtitles, speed, timing, sleep timer, Night mode, Clear voices and chapters (A)", () => App.Push(new TrackPickerPage()));
         B("Mini player", "Keep playing in the mini player while you browse", App.MinimizePlayer);
         B("Full screen", "Full screen (F)", ToggleFullscreen);
@@ -228,6 +299,11 @@ public partial class PlayerScreen : Screen
     private static void ToggleFullscreen()
     {
         var w = Main.Instance.GetWindow();
+        if (UiLayout.Desktop)
+        {
+            DesktopWindow.ToggleFullscreen(w);
+            return;
+        }
         w.Mode = w.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen;
     }
 
@@ -601,9 +677,17 @@ public partial class PlayerScreen : Screen
         Svc.Paced = !show && _osd.Modulate.A <= 0.001f && Svc.HasVideo && Main.Instance.TopOrNull == this
             && Main.Instance.IdleSeconds > 1.5 && !Main.Instance.ToastShowing && !_intro.Visible && !_skip.Visible && !_card.Visible && !_preview.Visible;
         _pausedIcon.Visible = paused && Svc.Current != null;
+        SyncVolume();
         if (Desktop)
         {
-            Input.MouseMode = show ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
+            // Desktop mode keeps the cursor. Only an opt-in setting hides it, and only over a full
+            // screen video once the controls have faded.
+            var hide = !show && Host.Settings.HideCursorFullscreen && Svc.HasVideo && DesktopWindow.IsFullscreen(GetWindow());
+            var mode = hide ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
+            if (Input.MouseMode != mode)
+            {
+                Input.MouseMode = mode;
+            }
         }
         var d = Svc.Duration;
         var pos = Svc.DisplayPosition;
@@ -755,6 +839,15 @@ public partial class PlayerScreen : Screen
                 break;
             case InputEventMouseButton { Pressed: true } when _card.Visible && _askStill:
                 break;  // answer the question with its buttons
+            case InputEventMouseButton { Pressed: true } wheel when Desktop && wheel.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown:
+                // The wheel over the picture: volume, like most desktop players.
+                Svc.NudgeVolume(wheel.ButtonIndex == MouseButton.WheelUp ? 5 : -5);
+                if (Svc.VolumeText is { } vol)
+                {
+                    App.Toast(vol);
+                }
+                Poke();
+                break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true } when Desktop:
                 ToggleFullscreen();
                 break;
@@ -899,6 +992,11 @@ public partial class SeekBar : Control
 
     public override void _Draw()
     {
+        if (UiTheme.Dossier)
+        {
+            DrawTrace();
+            return;
+        }
         var h = 6f;
         var y = (Size.Y - h) / 2;
         DrawRect(new Rect2(0, y, Size.X, h), new Color(1, 1, 1, 0.25f));
@@ -913,5 +1011,32 @@ public partial class SeekBar : Control
             DrawRect(new Rect2(Size.X * c - 1.5f, y - 1, 3, h + 2), new Color(0, 0, 0, 0.7f));
         }
         DrawCircle(new Vector2(Size.X * _shown, Size.Y / 2), 9, UiTheme.Accent);
+    }
+
+    /// <summary>
+    /// Dossier: the timeline as a 1 px trace. Played time is a 2 px paper line, skippable parts
+    /// (intro, credits) are hatched, chapters are 1 px ticks above and below, and "now" is the
+    /// view's red square.
+    /// </summary>
+    private void DrawTrace()
+    {
+        var y = Mathf.Floor(Size.Y / 2) + 0.5f;
+        var x = Mathf.Round(Size.X * _shown);
+        DrawLine(new Vector2(0, y), new Vector2(Size.X, y), Dossier.Rule, 1);
+        foreach (var (s, e) in Markers)
+        {
+            Dossier.Hatch(this, new Rect2(Size.X * s, y - 4, Size.X * (e - s), 8), Dossier.Paper3, 4);
+        }
+        DrawRect(new Rect2(0, y - 1, x, 2), Dossier.Paper);
+        foreach (var c in Chapters)
+        {
+            var cx = Mathf.Round(Size.X * c) + 0.5f;
+            DrawLine(new Vector2(cx, y - 7), new Vector2(cx, y - 3), Dossier.Paper2, 1);
+            DrawLine(new Vector2(cx, y + 3), new Vector2(cx, y + 7), Dossier.Paper2, 1);
+        }
+        // Start and end caps, like a measured span.
+        DrawLine(new Vector2(0.5f, y - 5), new Vector2(0.5f, y + 5), Dossier.Paper3, 1);
+        DrawLine(new Vector2(Size.X - 0.5f, y - 5), new Vector2(Size.X - 0.5f, y + 5), Dossier.Paper3, 1);
+        DrawRect(new Rect2(x - 5, Mathf.Round(y - 5), 10, 10), Dossier.Signal);
     }
 }

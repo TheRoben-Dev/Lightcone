@@ -2,7 +2,6 @@
   // Who's watching? Each account has its own watchlist, progress, ticket box and settings.
   // A PIN (or, for an admin without one, the password) guards switching on shared devices.
   import { api, avatarColors, type Account } from '../lib/api';
-  import { sound } from '../lib/sound';
   import CodeInput from '../components/CodeInput.svelte';
 
   let { profiles: initial, current = null, ondone, onforget }: { profiles?: Account[] | null; current?: string | null; ondone: () => void; onforget?: () => void } = $props();
@@ -22,7 +21,6 @@
   const needsPassword = (a: Account) => !a.hasPin && (a.role === 'owner' || a.role === 'admin') && a.hasPassword;
 
   async function choose(a: Account) {
-    sound.play('confirm');
     error = '';
     pin = '';
     password = '';
@@ -39,11 +37,9 @@
     busy = true;
     try {
       await api.selectProfile(a.id, p, pw);
-      sound.play('success');
       ondone();
     } catch (e) {
       error = (e as Error).message;
-      sound.play('error');
       pin = '';
       password = '';
     } finally {
@@ -64,7 +60,7 @@
             {initials(a)}
             {#if a.hasPin}<span class="lock" aria-label="PIN">•••</span>{/if}
           </span>
-          <span class="name">{a.name}</span>
+          <span class="name" translate="no">{a.name}</span>
           {#if a.role === 'kids'}<span class="kids dim">Kids</span>{/if}
         </button>
       {/each}
@@ -74,7 +70,7 @@
   {:else}
     <div class="ask panel">
       <span class="avatar small" style="--c: {avatarColors[picked.color % avatarColors.length]}">{initials(picked)}</span>
-      <h2>{picked.name}</h2>
+      <h2 translate="no">{picked.name}</h2>
       {#if needsPin(picked)}
         <p class="dim">Enter your PIN</p>
         <CodeInput bind:value={pin} length={4} secret big disabled={busy} oncomplete={(v) => select(picked!, v)} />

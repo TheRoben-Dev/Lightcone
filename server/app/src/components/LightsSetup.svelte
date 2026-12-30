@@ -4,7 +4,6 @@
   // with a token, LIFX, WiZ and Govee are found on the network. The server dims them for every device.
   import { api, type LightsState, type LightTarget } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
 
@@ -36,7 +35,6 @@
   });
 
   async function pick(p: LightsState['providers'][number]) {
-    sound.play('confirm');
     provider = p;
     found = [];
     address = '';
@@ -72,14 +70,12 @@
         }
         return;
       }
-      sound.play('success');
       busy = false;
       await load();
       if (r.key) openRooms(r.key, r.targets ?? []);
     } catch (e) {
       busy = false;
       status = (e as Error).message;
-      sound.play('error');
     }
   }
 
@@ -101,7 +97,6 @@
 
   async function saveRooms() {
     await api.setLightsTargets(roomsFor, chosen);
-    sound.play('toggle');
     sheet = '';
     load();
   }
@@ -139,7 +134,7 @@
       <button class="btn ghost small icon" onclick={() => unlink(l.key)} aria-label="Unlink"><Icon name="x" size={16} /></button>
     </div>
   {/each}
-  <button class="srow add" onclick={() => { sound.play('confirm'); sheet = 'provider'; }}>
+  <button class="srow add" onclick={() => { sheet = 'provider'; }}>
     <span class="ico"><Icon name="plus" size={19} /></span>
     <span class="stext">
       <span>{ls?.links.length ? 'Link another system' : 'Link your lights'}</span>

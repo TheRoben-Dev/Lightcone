@@ -43,3 +43,37 @@ self.addEventListener('fetch', (e) => {
     );
   }
 });
+
+// Notifications (a new request, a requested title that arrived). iOS drops the subscription when a
+// push shows nothing, so something is always shown.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try {
+    m = e.data ? e.data.json() : {};
+  } catch {
+    /* shown with the defaults below */
+  }
+  e.waitUntil(
+    self.registration.showNotification(m.title || 'Lightcone', {
+      body: m.body || '',
+      tag: m.tag || undefined,
+      icon: '/icons/icon-192.png',
+      data: { url: m.url || '/' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || '/', location.origin);
+  if (url.origin !== location.origin) return;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (all) => {
+      // Never pull someone out of a film: a window that is playing is left alone.
+      const open = all.find((c) => !new URL(c.url).pathname.startsWith('/play/'));
+      if (!open) return self.clients.openWindow(url.href);
+      await open.focus();
+      open.postMessage({ type: 'open', path: url.pathname });
+    }),
+  );
+});

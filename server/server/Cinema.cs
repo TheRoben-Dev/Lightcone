@@ -89,7 +89,7 @@ public sealed class Cinema
                     SetLights("up", 3);
                     _for = null;
                 }
-                return Ended(item, position, duration);
+                return trailer || Extras.Is(item.Id) ? new(null, null, false) : Ended(item, position, duration);
             }
             if (item.Id != _for || _device != device)
             {
@@ -99,7 +99,7 @@ public sealed class Cinema
                 {
                     SetLights("preshow", FadeSeconds);
                 }
-                else if (IsFeature(item))
+                else if (IsFeature(item) && !Extras.Is(item.Id))
                 {
                     SetLights("down", FadeSeconds);
                 }
@@ -108,7 +108,7 @@ public sealed class Cinema
                     SetLights("up", 3);
                 }
             }
-            if (trailer || !IsFeature(item) || duration is not { } d || d < 600)
+            if (trailer || Extras.Is(item.Id) || !IsFeature(item) || duration is not { } d || d < 600)
             {
                 return new(null, null, false);
             }
@@ -167,6 +167,49 @@ public sealed class Cinema
         return new(null, ticket, S.ReviewCard);
     }
 
+    /// <summary>
+    /// The watched mark set by hand. Marking a movie watched counts like finishing it here: its stub
+    /// is printed and the player's Review card is asked for. Unmarking takes that stub back.
+    /// </summary>
+    public ReportResult Mark(MediaItem item, bool on)
+    {
+        lock (_gate)
+        {
+            var asks = on && item.Kind == MediaKind.Movie && !_host.Library.IsWatched(item);
+            // Older films first, so this one isn't taken for one of them.
+            if (asks && S.TicketStubs && !_host.Tickets.Backfilled)
+            {
+                _host.Tickets.Backfill(_host.Library);
+            }
+            _host.Library.SetWatched(item, on);
+            if (!on)
+            {
+                _host.Tickets.UndoMarked(item.Id, DateTime.Now);
+            }
+            if (!asks)
+            {
+                return new(null, null, false);
+            }
+            return new(null, S.TicketStubs ? _host.Tickets.Add(item, DateTime.Now, marked: true) : null, S.ReviewCard);
+        }
+    }
+
+    /// <summary>
+    /// A film Lightcone doesn't have, seen somewhere else on <paramref name="when"/>. Its ticket is
+    /// the only record of it, so it's printed whether or not Ticket stubs is on.
+    /// </summary>
+    public ReportResult Seen(MediaItem film, DateTime when)
+    {
+        lock (_gate)
+        {
+            if (!_host.Tickets.Backfilled)
+            {
+                _host.Tickets.Backfill(_host.Library);
+            }
+            return new(null, _host.Tickets.Add(film, when, marked: true), S.ReviewCard);
+        }
+    }
+
     /// <summary>Puts the lights back (the player closed without a final report, or a test).</summary>
     public void Up()
     {
@@ -180,29 +223,15 @@ public sealed class Cinema
     /// <summary>Settings' Test lights for one link, at the chosen dim level.</summary>
     public Task<string?> TestAsync(LightLink link) => _host.Lights.TestAsync(link, DimLevel);
 
-    private UsherPick? _usher;
-    private DateTime _usherAt;
-    private string _usherEnd = "";
-    private readonly List<string> _usherSkips = [];
+    private readonly UsherDesk _usher = new();
 
-    /// <summary>Usher's pick for tonight: held for an hour so Home doesn't reshuffle; "another" rolls again.</summary>
-    public UsherPick? Usher(bool another)
+    /// <summary>Usher's pick for a viewer whose clock says <paramref name="now"/> (the server may run in another time zone).</summary>
+    public (UsherCard Card, UsherLineup? Lineup)? Usher(DateTime now, UsherChoice choice, bool another = false, bool anotherLineup = false)
     {
         lock (_gate)
         {
-            if (another && _usher != null)
-            {
-                _usherSkips.Add(_usher.Film.Id);
-                _usher = null;
-            }
-            if (_usher == null || _usherEnd != S.UsherEndBy || DateTime.Now - _usherAt > TimeSpan.FromHours(1) ||
-                _host.Library.Find(_usher.Film.Id) == null || _host.Library.IsWatched(_usher.Film))
-            {
-                _usher = CinemaLogic.Usher(_host.Library, DateTime.Now, CinemaLogic.ParseEndBy(S.UsherEndBy), Random.Shared, _usherSkips);
-                _usherAt = DateTime.Now;
-                _usherEnd = S.UsherEndBy;
-            }
-            return _usher;
+            return _usher.Card(_host.Library, S, now, choice, another, Random.Shared) is { } card
+                ? (card, _usher.LineupFor(_host.Library, S, now, card, anotherLineup, Random.Shared)) : null;
         }
     }
 }

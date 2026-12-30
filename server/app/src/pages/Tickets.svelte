@@ -3,7 +3,6 @@
   // through by swiping. Tap a stub for the film's page.
   import { api, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import PageHeader from '../components/PageHeader.svelte';
   import TicketStub from '../components/TicketStub.svelte';
   import Icon from '../components/Icon.svelte';
@@ -20,7 +19,6 @@
     const i = Math.round(strip.scrollLeft / strip.clientWidth);
     if (i !== at) {
       at = i;
-      sound.play('move');
     }
   }
   function go(d: number) {
@@ -37,7 +35,7 @@
 {#if tickets && total === 0}
   <div class="empty panel">
     <h2 class="label">No stubs yet</h2>
-    <p class="dim">Finish a movie and its ticket stub lands here, with your rating on it.</p>
+    <p class="dim">Finish a movie, or mark one watched, and its ticket stub lands here, with your rating on it.</p>
   </div>
 {:else if tickets}
   <p class="summary dim">
@@ -47,7 +45,7 @@
     <div class="strip" bind:this={strip} onscroll={onScroll}>
       {#each tickets as t (t.itemId + t.number)}
         <div class="slide">
-          <button class="open" onclick={() => { sound.play('confirm'); app.navigate(itemPath(t.itemId)); }} aria-label="{t.title}: details">
+          <button class="open" onclick={() => { app.navigate(itemPath(t.itemId)); }} aria-label="{t.title}: details">
             <TicketStub ticket={t} small={app.size === 'compact'} />
           </button>
         </div>

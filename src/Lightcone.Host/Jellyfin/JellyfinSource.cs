@@ -834,9 +834,28 @@ public sealed class JellyfinSource : IMediaSource
             Season = season,
             SeasonTitle = seasonTitle is { Length: > 0 } ? seasonTitle : null,
             SeasonPosterUrl = seasonPoster,
+            TmdbId = kind is MediaKind.Movie or MediaKind.Show ? ProviderId(m, "Tmdb") : null,
+            ImdbId = kind is MediaKind.Movie or MediaKind.Show ? ProviderId(m, "Imdb") : null,
+            TvdbId = kind is MediaKind.Movie or MediaKind.Show ? ProviderId(m, "Tvdb") : null,
             ContentRating = JellyfinClient.Str(m, "OfficialRating") is { Length: > 0 } cr ? cr : null,
             Rating = rating is > 0 and <= 10 ? Math.Round(rating.Value, 1) : null,
         };
+    }
+
+    private static string? ProviderId(JsonElement m, string name)
+    {
+        if (!m.TryGetProperty("ProviderIds", out var ids) || ids.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        foreach (var p in ids.EnumerateObject())
+        {
+            if (p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { Length: > 0 } id)
+            {
+                return id;
+            }
+        }
+        return null;
     }
 
     private static string? PrimaryTag(JsonElement m) =>

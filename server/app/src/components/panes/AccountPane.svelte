@@ -2,9 +2,9 @@
   // Your account: name and colour on Who's watching, password, PIN, and signing out.
   import { api, avatarColors } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
-  import { sound } from '../../lib/sound';
   import Avatar from '../Avatar.svelte';
   import Icon from '../Icon.svelte';
+  import Notifications from '../Notifications.svelte';
 
   let name = $state(app.account?.name ?? '');
   let current = $state('');
@@ -18,7 +18,6 @@
   async function saveLook(patch: { displayName?: string; color?: number }) {
     try {
       app.account = await api.saveMe(patch);
-      sound.play('confirm');
     } catch (e) {
       app.notify((e as Error).message, 'error');
     }
@@ -60,7 +59,7 @@
       <div class="who">
         <Avatar account={app.account} size={56} />
         <div>
-          <b>{app.account.name}</b>
+          <b translate="no">{app.account.name}</b>
           <div class="dim small">{app.account.username} · {roleText[app.account.role]}</div>
         </div>
       </div>
@@ -83,6 +82,9 @@
         {#if app.account.hasPin}<button class="btn ghost" onclick={() => savePin('')}>Remove</button>{/if}
       </div>
     </div>
+
+    <h3>Notifications</h3>
+    <Notifications />
 
     <h3>Password</h3>
     <form class="group panel padded" onsubmit={changePassword}>

@@ -21,18 +21,30 @@ public partial class MediaRow : VBoxContainer
     public MediaRow(HomeRow row, MediaLibrary lib, bool desktop, Action<MediaItem> open, float scale = 1, Action? seeAll = null, string? seeAllDetail = null)
     {
         AddThemeConstantOverride("separation", 10);
-        var title = UiTheme.Label(UiTheme.Mono ? Loc.Upper(row.Title) : row.Title, desktop ? UiTheme.FontSize : UiTheme.FontSize + 4, UiTheme.Text);
-        AddChild(title);
+        if (UiTheme.Dossier)
+        {
+            // Rows are the home page's indexed sections: number, caps label, rule to the edge.
+            SetMeta(SectionHeader.IndexMeta, true);
+            AddChild(new SectionHeader(row.Title, size: desktop ? UiTheme.SmallSize : UiTheme.SmallSize + 1));
+        }
+        else
+        {
+            AddChild(UiTheme.Label(UiTheme.Mono ? Loc.Upper(row.Title) : row.Title, desktop ? UiTheme.FontSize : UiTheme.FontSize + 4, UiTheme.Text));
+        }
         var scroll = _scroll = new ScrollContainer
         {
             FollowFocus = false,
             VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            HorizontalScrollMode = desktop ? ScrollContainer.ScrollMode.Auto : ScrollContainer.ScrollMode.ShowNever,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.ShowNever,  // Desktop: ‹ › arrows on hover instead of a bar
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         // The row fades out at either end while there's more to scroll to, instead of a hard cut.
         var fade = new EdgeFade(horizontal: true, near: 40, far: 64) { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         fade.AddChild(scroll);
+        if (desktop)
+        {
+            fade.AddChild(new RowArrows(scroll));
+        }
         AddChild(fade);
         var hbox = new HBoxContainer();
         hbox.AddThemeConstantOverride("separation", desktop ? 16 : 22);

@@ -6,14 +6,15 @@
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
   import { app, itemPath } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
+  import { fresh, paths, peek } from '../lib/cache';
 
-  let rows = $state<RowT[] | null>(null);
+  let rows = $state.raw<RowT[] | null>(peek<RowT[]>(paths.home) ?? null);
   let error = $state('');
 
   async function load() {
     try {
-      rows = await api.home();
+      const r = await fresh<RowT[]>(paths.home);
+      if (r) rows = r.data;
       error = '';
     } catch (e) {
       error = (e as Error).message;
@@ -32,7 +33,6 @@
   const heroResume = $derived(!!rows?.find((r) => (r.id === 'continue' || r.id === 'upnext') && r.items[0]?.id === hero?.id));
 
   async function surprise() {
-    sound.play('confirm');
     try {
       const it = await api.surprise();
       app.navigate(itemPath(it.id));
@@ -48,7 +48,7 @@
   {/snippet}
 </PageHeader>
 
-{#if error}
+{#if error && !rows}
   <p class="msg dim">{error}</p>
 {:else if !rows}
   <div class="skel">
@@ -62,7 +62,7 @@
   {#if hero}<Hero item={hero} resume={heroResume} />{/if}
   {#if app.settings?.usherPick !== false}<Usher />{/if}
   {#each rows as r (r.id)}
-    <Row title={r.title} items={r.items} wide={r.wide} />
+    <Row title={r.title} items={r.items} wide={r.wide} onmore={r.id === 'tickets' ? () => app.navigate('/memories') : undefined} />
   {/each}
   {#if rows.every((r) => !r.items.length)}
     <div class="empty panel">

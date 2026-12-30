@@ -76,6 +76,16 @@ public static class UiTheme
             Shell = new("151a22"), Chamfer = true, Hairline = 1, FontKind = "mono", Upper = true,
             Decor = Decor.DotGrid, Glow = 0.06f, Wordmark = "LIGHT·CONE", Tiles = (0.35f, 0.14f, 0, 360),
         },
+        new("dossier", "Dossier", "Light, on record: ink-black neutrals, hairline frames with crosshairs, serif headlines, mono data and a dot-matrix photon field. Red only where it matters.")
+        {
+            // NG-D "Nightgrid dossier" language. Neutrals lead; Accent is paper (the inverted
+            // active state), and the one signal red is Signal, kept to one to three marks per view.
+            Bg = new("050506"), Panel = new("0b0b0d"), PanelHi = new("131316"), Line = new("3a3a40"),
+            Accent = new("eceae5"), Text = new("eceae5"), Dim = new("9a9893"),
+            Good = new("eceae5"), Warn = new("e3263c"), Bad = new("e3263c"), Info = new("9a9893"),
+            Shell = new("2a2a2f"), Radius = 0, Hairline = 1, FontKind = "dossier",
+            Glow = 0f, Wordmark = "Lightcone", Tiles = (0.04f, 0.09f, 20, 30),
+        },
         new("terminal", "Retro terminal", "Phosphor green on black with CRT scanlines.")
         {
             Bg = new("050806"), Panel = new("0b120d"), PanelHi = new("122019"), Line = new("1d3a28"),
@@ -141,6 +151,15 @@ public static class UiTheme
     public static bool Terminal => Name == "terminal";
     public static bool Nightgrid => Name == "nightgrid";
 
+    /// <summary>The NG-D dossier theme: serif display, mono data, hairlines and crosshairs.</summary>
+    public static bool Dossier => Name == "dossier";
+
+    /// <summary>The dossier's signal red (one to three marks per view); the accent elsewhere.</summary>
+    public static Color Signal => Dossier ? new Color("e3263c") : Accent;
+
+    /// <summary>Dossier ink and paper steps beyond the theme colours: labels (paper 3).</summary>
+    public static Color Label3 => Dossier ? new Color("5e5c58") : Dim;
+
     /// <summary>The 32-bit 3D theme: the library draws real 3D cartridges.</summary>
     public static bool Poly3D => Name == "polygon";
 
@@ -194,7 +213,9 @@ public static class UiTheme
 
     /// <summary>What the "Accent colour" row offers for a theme: accent swatches, or whole palettes for Pocket LCD.</summary>
     public static IEnumerable<(string Id, string Label)> SwatchesFor(ThemeSpec theme) =>
-        theme.Id == "pocket" ? PocketPalettes.Select(p => (p.Id, p.Label)) : AccentSwatches.Select(s => (s.Id, s.Label));
+        theme.Id == "pocket" ? PocketPalettes.Select(p => (p.Id, p.Label))
+        : theme.Id == "dossier" ? []  // neutrals by design: paper is the active colour, red is the signal
+        : AccentSwatches.Select(s => (s.Id, s.Label));
 
     /// <summary>The theme with a swatch (or Pocket palette) applied; unknown ids leave it as designed.</summary>
     public static ThemeSpec WithSwatch(ThemeSpec theme, string? id)
@@ -212,6 +233,10 @@ public static class UiTheme
             }
             return theme;
         }
+        if (theme.Id == "dossier")
+        {
+            return theme;
+        }
         return AccentFor(theme, id) is { } a ? theme with { Accent = a } : theme;
     }
 
@@ -225,6 +250,7 @@ public static class UiTheme
             "mono" => new FontVariation { BaseFont = new SystemFont { FontNames = MonoFonts }, SpacingGlyph = Nightgrid ? 1 : 0 },
             "pixel" => PixelFont(),
             "chakra" => ChakraFont(),
+            "dossier" => DossierFonts.Body(),
             _ => null,
         };
     }
@@ -264,6 +290,7 @@ public static class UiTheme
             f?.Dispose();
         }
         _font = _pixel = _chakra = null;
+        DossierFonts.Release();
     }
 
     /// <summary>Chakra Petch SemiBold (SIL OFL 1.1, bundled under Assets/Fonts): squared-off, late-90s menu lettering.</summary>
@@ -291,7 +318,7 @@ public static class UiTheme
     {
         var (spec, font) = (Spec, _font);
         Spec = Themes.FirstOrDefault(t => t.Id == themeId) ?? Themes[0];
-        _font = Spec.FontKind switch { "chakra" => ChakraFont(), "pixel" => PixelFont(), _ => font };
+        _font = Spec.FontKind switch { "chakra" => ChakraFont(), "pixel" => PixelFont(), "dossier" => DossierFonts.Body(), _ => font };
         try
         {
             return build();
@@ -326,6 +353,16 @@ public static class UiTheme
             t.SetColor("font_focus_color", type, Bright);
             t.SetColor("font_pressed_color", type, Bright);
             t.SetColor("font_disabled_color", type, Spec.Light ? Dim.Lightened(0.2f) : Dim.Darkened(0.3f));
+            if (Dossier)
+            {
+                // Pressed is the raised ink row with a paper frame; disabled is hatched, not greyed.
+                t.SetStylebox("pressed", type, Box(Ui.Dossier.Ink2, 2, 10, Accent));
+                var hatch = new StyleBoxTexture { Texture = DossierHatch(), AxisStretchHorizontal = StyleBoxTexture.AxisStretchMode.Tile, AxisStretchVertical = StyleBoxTexture.AxisStretchMode.Tile };
+                hatch.ContentMarginLeft = hatch.ContentMarginRight = 18;
+                hatch.ContentMarginTop = hatch.ContentMarginBottom = 10;
+                t.SetStylebox("disabled", type, hatch);
+                t.SetColor("font_disabled_color", type, Ui.Dossier.Paper3);
+            }
         }
         t.SetConstant("h_separation", "Button", 12);
 
@@ -367,6 +404,12 @@ public static class UiTheme
         }
         b.SetCornerRadiusAll(r);
         var opaque = bg.A > 0.5f;
+        if (Dossier && radius >= 6)
+        {
+            // Square, plus one chamfer: the bottom-right corner is cut straight.
+            b.CornerDetail = 1;
+            b.CornerRadiusBottomRight = Math.Clamp(radius / 2 + 3, 5, 12);
+        }
         if (border == 0 && opaque && Spec.Hairline > 0)
         {
             border = Spec.Hairline;
@@ -383,6 +426,8 @@ public static class UiTheme
         b.AntiAliasing = Spec.Radius > 4 && !Spec.Chamfer;
         return b;
     }
+
+    private static Texture2D DossierHatch() => Ui.Dossier.HatchTile();
 
     private static StyleBoxFlat Thin(Color c)
     {
@@ -401,10 +446,10 @@ public static class UiTheme
     {
         var b = new StyleBoxFlat
         {
-            BgColor = Accent with { A = Spec.Light ? 0.14f : Nightgrid ? 0.12f : 0.16f },
+            BgColor = Accent with { A = Spec.Light ? 0.14f : Nightgrid ? 0.12f : Dossier ? 0.07f : 0.16f },
             BorderColor = Accent,
         };
-        b.SetBorderWidthAll(3);
+        b.SetBorderWidthAll(Dossier ? 2 : 3);
         var r = Math.Min(10, Spec.Radius);
         if (Spec.Chamfer)
         {
@@ -415,6 +460,11 @@ public static class UiTheme
             b.CornerDetail = Math.Max(1, r);
         }
         b.SetCornerRadiusAll(r);
+        if (Dossier)
+        {
+            b.CornerDetail = 1;
+            b.CornerRadiusBottomRight = 8;
+        }
         b.AntiAliasing = Spec.Radius > 4 && !Spec.Chamfer;
         return b;
     }
@@ -431,9 +481,72 @@ public static class UiTheme
         return Color.FromHsv((from + h % (uint)span) / 360f, sat, val + h % 5 / 100f);
     }
 
+    /// <summary>
+    /// The dossier's type roles, picked from what a label is: headlines (title sizes) in Instrument
+    /// Serif, set larger since a serif reads smaller; caps labels and bare numbers or times in
+    /// JetBrains Mono; everything else stays Inter. Returns the size to use.
+    /// </summary>
+    private static int DossierType(Label l, string text, int size)
+    {
+        if (size >= TitleSize - 8)
+        {
+            l.AddThemeFontOverride("font", DossierFonts.Display);
+            return (int)Math.Round(size * 1.3);
+        }
+        if (text.Length > 0 && size <= FontSize + 1 && IsCaps(text))
+        {
+            l.AddThemeFontOverride("font", DossierFonts.Caps);
+            return Math.Max(11, size - 3);
+        }
+        if (text.Length > 0 && IsNumeric(text))
+        {
+            l.AddThemeFontOverride("font", DossierFonts.Numbers);
+            return Math.Max(11, size - 1);
+        }
+        return size;
+    }
+
+    private static bool IsCaps(string s)
+    {
+        var letters = 0;
+        foreach (var c in s)
+        {
+            if (char.IsLetter(c))
+            {
+                if (char.IsLower(c))
+                {
+                    return false;
+                }
+                letters++;
+            }
+        }
+        return letters >= 2;
+    }
+
+    private static bool IsNumeric(string s)
+    {
+        var digits = 0;
+        foreach (var c in s)
+        {
+            if (char.IsDigit(c))
+            {
+                digits++;
+            }
+            else if (char.IsLetter(c) && c is not ('h' or 'm' or 's'))
+            {
+                return false;
+            }
+        }
+        return digits > 0;
+    }
+
     public static Label Label(string text, int size = FontSize, Color? color = null, bool wrap = false)
     {
         var l = new Label { Text = text };
+        if (Dossier)
+        {
+            size = DossierType(l, text, size);
+        }
         l.AddThemeFontSizeOverride("font_size", size);
         if (color is { } c)
         {

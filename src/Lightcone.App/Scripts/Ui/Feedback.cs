@@ -141,6 +141,8 @@ public partial class Feedback : Node
         "terminal" or "brick" or "pocket" => new Palette(Wave.Square, Pitch: 1.0f, Decay: 0.8f),
         "sixteen" => new Palette(Wave.Square, Detune: 0.004f, Pitch: 1.12f),
         "nightgrid" => new Palette(Wave.Saw, Detune: 0.008f, Pitch: 0.9f),
+        // Dossier: short, high, precise ticks, like a relay or a shutter.
+        "dossier" => new Palette(Wave.Triangle, Pitch: 1.35f, Decay: 0.55f),
         "polygon" or "cdera" => new Palette(Wave.Triangle, Echo: 0.35f, Pitch: 0.95f, Decay: 1.3f),
         _ => new Palette(Wave.Sine, Pitch: 1f),
     };

@@ -391,6 +391,14 @@ public partial class SmokeTest : Node
             Main.Instance.ApplyLayout("desktop");
             Main.Instance.SwitchTab("Home");
         }, wait: 1.5, tab: "Home");
+        Step("desktop-site-dismiss", () => Click(FindAny(GetTree().Root, "Hides this.")), wait: 1.0, tab: "Home");
+        Step("desktop-site-gone", () =>
+        {
+            if (FindAny(GetTree().Root, "Hides this.") != null)
+            {
+                throw new InvalidOperationException("the site card is still on Home after Don't show again");
+            }
+        }, tab: "Home");
         Step("desktop-movies", () => Key(Godot.Key.Key2, ctrl: true), wait: 1.2, tab: "Movies");
         Step("desktop-list-view", () => Click(FindFocusable(GetTree().Root, "List")), wait: 1.2, tab: "Movies");
         Step("desktop-sort-year", () => SortColumn(1), wait: 1.0, tab: "Movies");
@@ -431,6 +439,327 @@ public partial class SmokeTest : Node
         AddRelease10Steps();
         AddRelease11Steps();
         AddRelease12Steps();
+        AddRelease13Steps();
+        AddDossierSteps();
+    }
+
+    /// <summary>0.14: the Dossier theme across the app, controller then desktop.</summary>
+    private void AddDossierSteps()
+    {
+        Lightcone.Host.AppHost H() => Main.Instance.Host!;
+        Lightcone.Host.Library.MediaItem Movie(string title) => H().Library.Section(Lightcone.Host.Library.MediaKind.Movie).First(m => m.Title == title);
+        void Category(string summary)
+        {
+            FindFocusable(GetTree().Root, summary)?.GrabFocus();
+            Press(Pad.Accept);
+        }
+        Step("ngd-home", () =>
+        {
+            Main.Instance.ApplyLayout("auto");
+            SetTheme("dossier");
+            SetAnimatedBackground(true);
+            H().SaveSettings(H().Settings with { ProjectorIntro = false, PreShowTrailers = 0 });
+            Main.Instance.SwitchTab("Home");
+        }, wait: 1.6, tab: "Home");
+        Step("ngd-home-row", () => Tap(JoyButton.DpadDown), wait: 0.9, tab: "Home");
+        Step("ngd-home-more", () => Tap(JoyButton.DpadDown, 2), wait: 0.9, tab: "Home");
+        Step("ngd-movies", () => Main.Instance.SwitchTab("Movies"), wait: 1.2, tab: "Movies");
+        Step("ngd-detail", () =>
+        {
+            FindFocusable(GetTree().Root, "Glass Orbit")?.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.3, tab: "Movies");
+        Step("ngd-detail-down", () => Tap(JoyButton.DpadDown, 2), wait: 0.9, tab: "Movies");
+        Step("ngd-shows", () => Main.Instance.SwitchTab("Shows"), wait: 1.2, tab: "Shows");
+        Step("ngd-intro", () =>
+        {
+            ProjectorIntro.Hold = true;
+            H().SaveSettings(H().Settings with { ProjectorIntro = true });
+            PlayerService.Instance.Play(Movie("Projector Dreams"), fromStart: true);
+            Main.Instance.ShowPlayer();
+        }, wait: 2.4);
+        Step("ngd-player", () =>
+        {
+            PlayerService.Instance.SeekTo(30);
+            ProjectorIntro.Hold = false;
+        }, wait: 4.0);
+        Step("ngd-player-osd", () => Tap(JoyButton.A), wait: 1.0);
+        Step("ngd-player-options", () => Tap(JoyButton.Start), wait: 1.0);
+        Step("ngd-player-stop", () =>
+        {
+            Tap(JoyButton.B);
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+        }, wait: 1.2);
+        Step("ngd-feature-card", () =>
+        {
+            H().SaveSettings(H().Settings with { ProjectorIntro = false, PreShowTrailers = 1, FeatureCard = true });
+            MediaActions.Play(Movie("Signal & Noise"), fromStart: true);
+        }, wait: 2.5);
+        Step("ngd-feature-leader", () => Tap(JoyButton.Start), wait: 1.4);
+        Step("ngd-feature-stop", () =>
+        {
+            PreShow.Cancel();
+            PlayerService.Instance.Stop();
+            Main.Instance.Pop();
+            H().SaveSettings(H().Settings with { PreShowTrailers = 0 });
+        }, wait: 1.2);
+        Step("ngd-review", () =>
+        {
+            var film = Movie("Harbor Lights");
+            var ticket = H().Tickets.Add(film, DateTime.Now);
+            Main.Instance.Push(new ReviewPage(film, ticket, true));
+        }, wait: 2.2);
+        Step("ngd-review-stars", () => Tap(JoyButton.DpadRight, 3), wait: 0.8);
+        Step("ngd-review-stamp", () => Tap(JoyButton.A), wait: 0.35);
+        Step("ngd-review-done", () => { }, wait: 2.0);
+        Step("ngd-ticket-box", () => Main.Instance.Push(new TicketBoxPage()), wait: 1.5);
+        Step("ngd-ticket-box-back", () => Tap(JoyButton.B), wait: 1.0);
+        Step("ngd-settings", () => Main.Instance.SwitchTab("Settings"), wait: 1.2, tab: "Settings");
+        Step("ngd-settings-appearance", () => Category("Theme, accent colour, CRT effect and animations."), wait: 1.2, tab: "Settings");
+        Step("ngd-settings-back", () => Tap(JoyButton.B), wait: 0.8, tab: "Settings");
+        Step("ngd-settings-updates", () => Category("Version, changelog and updates."), wait: 1.2, tab: "Settings");
+        Step("ngd-toast", () =>
+        {
+            Tap(JoyButton.B);
+            Main.Instance.Toast("Subtitles found and loaded.");
+        }, wait: 0.8, tab: "Settings");
+        Step("ngd-sources", () => Main.Instance.SwitchTab("Sources"), wait: 1.2, tab: "Sources");
+        // Desktop parity.
+        Step("ngd-desktop-home", () =>
+        {
+            Main.Instance.ApplyLayout("desktop");
+            Main.Instance.SwitchTab("Home");
+        }, wait: 1.6, tab: "Home");
+        Step("ngd-desktop-movies", () => Key(Godot.Key.Key2, ctrl: true), wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-list", () => Click(FindFocusable(GetTree().Root, "List")), wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-grid", () => Click(FindFocusable(GetTree().Root, "Grid")), wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-detail", () =>
+        {
+            FindFocusable(GetTree().Root, "Glass Orbit")?.GrabFocus();
+            Key(Godot.Key.Enter);
+        }, wait: 1.3, tab: "Movies");
+        Step("ngd-desktop-player", () => Key(Godot.Key.Enter), wait: 2.5, tab: "Movies");
+        Step("ngd-desktop-player-controls", () => HoverOver(FindType<SeekBar>(GetTree().Root), 0.3f), wait: 0.7, tab: "Movies");
+        Step("ngd-desktop-player-stop", () =>
+        {
+            PlayerService.Instance.Stop();
+            Main.Instance.GoBack();
+        }, wait: 1.2, tab: "Movies");
+        Step("ngd-desktop-settings", () =>
+        {
+            Main.Instance.SwitchTab("Settings");
+            Click(FindFocusable(GetTree().Root, "Theme, accent colour, CRT effect and animations."));
+        }, wait: 1.4, tab: "Settings");
+        Step("ngd-done", () =>
+        {
+            Main.Instance.ApplyLayout("auto");
+            SetTheme("dark");
+            SetAnimatedBackground(false);
+        }, wait: 1.2);
+    }
+
+    /// <summary>0.13 Desktop mode: big window, hover, right-click menu, poster size, breadcrumb, shortcuts, narrow window.</summary>
+    private void AddRelease13Steps()
+    {
+        PosterTile? Tile(string title) => FindFocusable(GetTree().Root, title) as PosterTile;
+        void Mouse(Control? c, MouseButton button)
+        {
+            if (c == null)
+            {
+                throw new InvalidOperationException("nothing to click");
+            }
+            var at = c.GetGlobalRect().GetCenter();
+            var vp = c.GetViewport();
+            vp.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at }, true);
+            vp.PushInput(new InputEventMouseButton { ButtonIndex = button, Pressed = true, Position = at, GlobalPosition = at }, true);
+            vp.PushInput(new InputEventMouseButton { ButtonIndex = button, Pressed = false, Position = at, GlobalPosition = at }, true);
+        }
+        void Wheel(bool up, bool ctrl)
+        {
+            var at = GetViewport().GetVisibleRect().GetCenter();
+            var e = new InputEventMouseButton { ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = true, CtrlPressed = ctrl, Position = at, GlobalPosition = at, Factor = 1 };
+            GetViewport().PushInput(e, true);
+        }
+        Step("v13-desktop-wide", () =>
+        {
+            Main.Instance.ApplyLayout("desktop");
+            var w = GetWindow();
+            w.Size = DisplayServer.ScreenGetSize();
+            w.Position = Vector2I.Zero;
+            Main.Instance.SwitchTab("Movies");
+            GD.Print($"smoke: desktop window {w.Size}, UI scale {Lightcone.App.Desktop.DesktopWindow.Applied}, cursor {Input.MouseMode}");
+        }, wait: 1.5, tab: "Movies");
+        Step("v13-desktop-measure", () =>
+        {
+            var top = Main.Instance.TopOrNull!;
+            void Dump(Node n, int depth)
+            {
+                if (n is Control c && depth < 5)
+                {
+                    GD.Print($"smoke: sb {new string(' ', depth * 2)}{n.GetType().Name} min {c.GetCombinedMinimumSize()} '{(n as Button)?.Text}'");
+                }
+                foreach (var ch in n.GetChildren())
+                {
+                    Dump(ch, depth + 1);
+                }
+            }
+            Dump(FindType<Lightcone.App.Desktop.Sidebar>(GetTree().Root)!, 0);
+            GD.Print($"smoke: viewport {GetViewport().GetVisibleRect()}, window {GetWindow().Size}, scale {GetWindow().ContentScaleFactor}, page {top.GetGlobalRect()}, sidebar {FindType<Lightcone.App.Desktop.Sidebar>(GetTree().Root)?.GetGlobalRect()}");
+        }, wait: 0.3, tab: "Movies");
+        Step("v13-hover-tile", () => HoverOver(Tile("Glass Orbit"), 0.5f), wait: 0.8, tab: "Movies");
+        Step("v13-cursor-visible", () =>
+        {
+            if (Input.MouseMode != Input.MouseModeEnum.Visible)
+            {
+                throw new InvalidOperationException($"cursor is {Input.MouseMode} in Desktop mode");
+            }
+        }, wait: 0.2, tab: "Movies");
+        Step("v13-context-menu", () => Mouse(Tile("Glass Orbit"), MouseButton.Right), wait: 0.8, tab: "Movies");
+        Step("v13-context-close", () => Key(Godot.Key.Escape), wait: 0.6, tab: "Movies");
+        Step("v13-poster-bigger", () =>
+        {
+            Wheel(true, true);
+            Wheel(true, true);
+        }, wait: 1.0, tab: "Movies");
+        Step("v13-poster-reset", () =>
+        {
+            Wheel(false, true);
+            Wheel(false, true);
+        }, wait: 1.0, tab: "Movies");
+        Step("v13-detail", () =>
+        {
+            Tile("Glass Orbit")?.GrabFocus();
+            Key(Godot.Key.Enter);
+        }, wait: 1.2, tab: "Movies");
+        Step("v13-player", () =>
+        {
+            Main.Instance.Host!.SaveSettings(Main.Instance.Host.Settings with { ProjectorIntro = false, PreShowTrailers = 0 });
+            Key(Godot.Key.Enter);
+        }, wait: 2.5, tab: "Movies");
+        Step("v13-player-controls", () => HoverOver(FindType<SeekBar>(GetTree().Root), 0.3f), wait: 0.6, tab: "Movies");
+        Step("v13-player-stop", () =>
+        {
+            PlayerService.Instance.Stop();
+            Main.Instance.GoBack();
+        }, wait: 1.2, tab: "Movies");
+        Step("v13-breadcrumb-back", () => Main.Instance.GoBack(), wait: 1.0, tab: "Movies");
+        Step("v13-home-wide", () => Key(Godot.Key.Key1, ctrl: true), wait: 1.2, tab: "Home");
+        Step("v13-row-hover", () => HoverOver(FindType<MediaRow>(GetTree().Root), 0.5f), wait: 0.8, tab: "Home");
+        Step("v13-shortcuts", Lightcone.App.Desktop.ShortcutSheet.Toggle, wait: 0.8, tab: "Home");
+        Step("v13-shortcuts-close", () => Key(Godot.Key.Escape), wait: 0.6, tab: "Home");
+        Step("v13-zoom-in", () => Key(Godot.Key.Equal, ctrl: true), wait: 1.0, tab: "Home");
+        Step("v13-zoom-reset", () => Key(Godot.Key.Key0, ctrl: true), wait: 1.0, tab: "Home");
+        Step("v13-narrow", () =>
+        {
+            var w = GetWindow();
+            w.Size = new Vector2I(860, 640);
+        }, wait: 1.2, tab: "Home");
+        Step("v13-narrow-movies", () => Key(Godot.Key.Key2, ctrl: true), wait: 1.2, tab: "Movies");
+        Step("v13-settings-layout", () =>
+        {
+            GetWindow().Size = DisplayServer.ScreenGetSize();
+            Main.Instance.SwitchTab("Settings");
+            FindFocusable(GetTree().Root, "Controller or desktop layout, and keyboard shortcuts.")?.GrabFocus();
+            Press(Pad.Accept);
+        }, wait: 1.2, tab: "Settings");
+        Step("v13-done", () =>
+        {
+            GetWindow().Size = new Vector2I(1280, 800);
+            Main.Instance.ApplyLayout("auto");
+        }, wait: 1.2);
+
+        // ---- 0.13.1: folders added on the Sources page (controller, then mouse) ----
+        var practice = System.IO.Path.Combine(Main.Instance.Host!.Paths.Data, "practice-folder");
+        Control? Find(string tip) => FindFocusable(GetTree().Root, tip) ?? throw new InvalidOperationException($"no control with tooltip '{tip}'");
+        // Focus first so a row below the fold scrolls into view, then click it (smaller smoke screens).
+        void Click(Control? c)
+        {
+            if (c == null)
+            {
+                throw new InvalidOperationException("nothing to click");
+            }
+            c.GrabFocus();
+            GetTree().CreateTimer(0.45).Timeout += () => Mouse(c, MouseButton.Left);
+        }
+        Step("v131-sources", () => Main.Instance.SwitchTab("Sources"), wait: 1.0, tab: "Sources");
+        Step("v131-browse", () =>
+        {
+            Find("Folder. ")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.0, tab: "Sources");
+        Step("v131-practice", () =>
+        {
+            Find("Practice folder. ")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 4.0, tab: "Sources");
+        Step("v131-tv-folder", () =>
+        {
+            Find(System.IO.Path.Combine(practice, "TV Shows"))!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.5, expect: "Use this folder", tab: "Sources");
+        Step("v131-season-folder", () =>
+        {
+            Find(System.IO.Path.Combine(practice, "TV Shows", "Lantern Street (2022)"))!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.2, tab: "Sources");
+        Step("v131-up", () => Tap(JoyButton.B), wait: 1.0, expect: "Lantern Street", tab: "Sources");
+        Step("v131-setup", () => Tap(JoyButton.Y), wait: 1.2, expect: "The name shown", tab: "Sources");
+        Step("v131-rename", () => Tap(JoyButton.A), wait: 1.0, tab: "Sources");
+        Step("v131-rename-type", () =>
+        {
+            Press(Pad.Secondary);  // Y adds a space
+            Input.ParseInputEvent(new InputEventKey { Keycode = Godot.Key.Key2, Unicode = '2', Pressed = true });
+            Input.ParseInputEvent(new InputEventKey { Keycode = Godot.Key.Key2, Unicode = '2', Pressed = false });
+        }, wait: 0.8, tab: "Sources");
+        Step("v131-rename-done", () => Find("Use this text")!.EmitSignal(BaseButton.SignalName.Pressed), wait: 1.0, tab: "Sources");
+        Step("v131-add", () =>
+        {
+            Find("Adds the folder")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 3.0, tab: "Sources");
+        Step("v131-shows", () => Main.Instance.SwitchTab("Shows"), wait: 1.5, tab: "Shows");
+        Step("v131-show-detail", () =>
+        {
+            Tile("Lantern Street")!.GrabFocus();
+            Tap(JoyButton.A);
+        }, wait: 1.5, tab: "Shows");
+        Step("v131-play-episode", () =>
+        {
+            Main.Instance.Host!.SaveSettings(Main.Instance.Host.Settings with { ProjectorIntro = false, PreShowTrailers = 0 });
+            Tap(JoyButton.A);
+        }, wait: 2.0, tab: "Shows");
+        Step("v131-play-stop", () =>
+        {
+            GD.Print($"smoke: v131 playing {PlayerService.Instance.Current?.PlayUrl}");
+            PlayerService.Instance.Stop();
+            Main.Instance.GoBack();
+        }, wait: 1.2, tab: "Shows");
+        Step("v131-desktop", () =>
+        {
+            Main.Instance.ApplyLayout("desktop");
+            var w = GetWindow();
+            w.Size = DisplayServer.ScreenGetSize();
+            Main.Instance.SwitchTab("Sources");
+        }, wait: 1.5, tab: "Sources");
+        Step("v131-desktop-browse", () => Click(Find("Folder. ")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-practice", () => Click(Find("Practice folder. ")), wait: 1.8, tab: "Sources");
+        Step("v131-desktop-movies", () => Click(Find(System.IO.Path.Combine(practice, "Movies"))), wait: 1.8, tab: "Sources");
+        Step("v131-desktop-use", () => Click(Find("Adds this folder")), wait: 1.6, tab: "Sources");
+        Step("v131-desktop-add", () => Click(Find("Adds the folder")), wait: 3.0, tab: "Sources");
+        Step("v131-desktop-edit", () => Click(Find("Movies (Folder)")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-edit-page", () => Click(FindButton("Edit name, type or folder")), wait: 1.6, tab: "Sources");
+        Step("v131-desktop-cancel", () => Click(Find("Goes back without")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-movies-tab", () => Main.Instance.SwitchTab("Movies"), wait: 1.8, tab: "Movies");
+        Step("v131-desktop-sources-again", () => Main.Instance.SwitchTab("Sources"), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-type-path", () => Click(Find("Folder. ")), wait: 1.4, tab: "Sources");
+        Step("v131-desktop-type-path-keys", () => Click(Find("Type the folder")), wait: 1.4, tab: "Sources");
+        Step("v131-done", () =>
+        {
+            Main.Instance.SwitchTab("Home");
+            GetWindow().Size = new Vector2I(1280, 800);
+            Main.Instance.ApplyLayout("auto");
+        }, wait: 1.2);
     }
 
     /// <summary>Stands in for a signed-in Plex watchlist: two titles the sample library doesn't have.</summary>
@@ -464,7 +793,10 @@ public partial class SmokeTest : Node
         Step("v12-setup", () =>
         {
             Main.Instance.ApplyLayout("auto");
-            H().SaveSettings(H().Settings with { PreShowTrailers = 2, FilmGrain = "subtle", ScopeMatte = "curtain", ProjectorHum = true, UsherEndBy = "23:30", UsherPick = true });
+            // Far enough ahead that a film fits whenever this runs (a fixed time left too little of a late evening).
+            var now = DateTime.Now;
+            var endBy = now.Hour is >= 1 and < 6 ? "05:59" : now.AddHours(4).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            H().SaveSettings(H().Settings with { PreShowTrailers = 2, FilmGrain = "subtle", ScopeMatte = "curtain", ProjectorHum = true, UsherEndBy = endBy, UsherPick = true });
             Main.Instance.SwitchTab("Home");
             if (Main.Instance.TopOrNull is HomeScreen home)
             {
@@ -871,6 +1203,27 @@ public partial class SmokeTest : Node
         {
             _steps.Enqueue((name, act, wait, expect, tab));
         }
+    }
+
+    /// <summary>A visible button by its text (ChoicePage options have no tooltip).</summary>
+    private Button? FindButton(string text)
+    {
+        static Button? Walk(Node n, string text)
+        {
+            foreach (var c in n.GetChildren())
+            {
+                if (c is Button b && b.Text == text && b.IsVisibleInTree())
+                {
+                    return b;
+                }
+                if (Walk(c, text) is { } f)
+                {
+                    return f;
+                }
+            }
+            return null;
+        }
+        return Walk(GetTree().Root, text);
     }
 
     private static Control? FindFocusable(Node root, string tooltip)

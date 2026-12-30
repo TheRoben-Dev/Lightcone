@@ -2,6 +2,7 @@ import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { app } from './lib/store.svelte';
+import { setLanguage } from './lib/i18n.svelte';
 import { sound } from './lib/sound';
 import './lib/tv/android';
 import { tv, focus } from './lib/tv';
@@ -11,14 +12,17 @@ import { shellUpdates } from './lib/tv/update.svelte';
 // TV mode (Android TV, Tizen): a shell on window, ?tv=<platform>, or the remembered choice.
 // The Tizen shell can't inject a LightconeShell before boot, so its adapter builds one here.
 installTizen();
+void setLanguage('auto');
 tv.detect();
 if (tv.on) {
   focus.init();
   shellUpdates.init();
 }
+import { music } from './lib/music.svelte';
 
 // iOS only lets audio start inside a user gesture: unlock the sound engine on the first touch.
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true, capture: true });
+history.scrollRestoration = 'manual';
 window.addEventListener('popstate', () => app.onPop());
 const resize = () => {
   // TVs lay the app out on a 1152-wide canvas whatever their CSS size (960 on most Android TV boxes,
@@ -43,8 +47,12 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   // Service workers need a secure origin (https or localhost). Over plain LAN http the app still works,
   // it just doesn't open offline.
   navigator.serviceWorker?.register('/sw.js').catch(() => {});
+  // A tapped notification opens its page in the window that is already there.
+  navigator.serviceWorker?.addEventListener('message', (e) => {
+    if (e.data?.type === 'open' && typeof e.data.path === 'string' && e.data.path.startsWith('/')) app.navigate(e.data.path);
+  });
 }
 
-if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = { app, sound };
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = { app, sound, music };
 
 export default mount(App, { target: document.getElementById('app')! });

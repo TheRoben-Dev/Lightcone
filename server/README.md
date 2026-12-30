@@ -2,8 +2,10 @@
 
 Your own Lightcone at home: a headless [Jellyfin](https://jellyfin.org) plus the Lightcone
 companion, installed together on one Ubuntu or Debian machine. Everyone in the household gets an
-account; media goes in from any browser. The Lightcone app is the best way to watch it; the web
-app (any browser, installable on iPhone and iPad) is the compatible option.
+account; media goes in from any browser. Its web app, the Lightcone site, is the way to watch on
+anything with touch or a mouse and keyboard (any browser, installable on iPhone and iPad), and it's
+where new features go. The native Lightcone app is in maintenance mode, and recommended only for TV
+PCs, handheld PCs and other devices used with a controller.
 
 ## Install
 
@@ -28,12 +30,52 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Lightcone app:** Sources › Lightcone Server › sign in, or use a pairing code (web app ›
   Settings › Devices). Then pick who's watching. Switch profiles from the same source.
 - **Browser:** open the address; pair once, then Who's watching.
-- **Add media:** the Add media button (uploads resume after a dropped connection), the Inbox
+- **Add media:** the Add media button (pick Movie / TV show and which library folder or drive it goes to;
+  the upload is written straight onto that drive and resumes after a dropped connection), the Inbox
   network share (Settings › Storage), or a watched folder. Files are sorted into
   `Movies/Name (Year)/` and `Shows/Name/Season NN/`; unsure matches wait for a confirm.
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.
+- **Search any movie, show or anime:** make a free account on [themoviedb.org](https://www.themoviedb.org), copy
+  the API key from [its API settings](https://www.themoviedb.org/settings/api) and paste it in Settings › Server › Movie database. One key serves
+  everyone on the server. The server needs to reach `api.themoviedb.org` and `image.tmdb.org`; browsers
+  only talk to the server. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- **Requests and notifications:** titles that aren't in the library get a Request button. The owner and
+  admins see requests under Search › Requests. Notifications are turned on per device there or in Settings ›
+  Account; they need the https address (see [below](#an-https-address-with-tailscale)), and on iPhone and iPad
+  the Home Screen app, added from that address. They go through the browser maker's push service, encrypted end to end.
+- **On the TV:** the screen button on a movie, episode or in the player lists Chromecasts and Google TVs on the
+  server's home network. The server starts them, so it works from any browser, iPhone included. AirPlay is in
+  the player on Safari (iPhone, iPad, Mac). The TV fetches the film from the server's address at home; set
+  `LIGHTCONE_CAST_URL` (such as `http://192.168.1.10:8650`) in the `.env` next to the compose file if it picks the wrong one.
+- **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
+  read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
+- **Game clips**: a Clips page shared with everyone on the server, apart from movies and shows. Off until an admin turns it
+  on and picks a folder in Settings › Game clips. Savefile sends clips straight there. See [docs/clips-api.md](docs/clips-api.md).
+
+## An https address with Tailscale
+
+Notifications, and Lightcone away from home, need an https address. Run this on the server:
+
+```sh
+sudo tailscale serve --bg 8650
+```
+
+If Tailscale runs in Docker, run it inside its container (here called `tailscale`):
+
+```sh
+# the container uses network_mode: host
+sudo docker exec tailscale tailscale serve --bg 8650
+# any other network: localhost is the container, so use the server's own address (Tailscale 1.92+)
+sudo docker exec tailscale tailscale serve --bg http://192.168.1.10:8650
+```
+
+If Tailscale refuses the second command, set `network_mode: host` on the container and use the first.
+Keep the container's state folder on a volume. If it sets `TS_SERVE_CONFIG`, that file replaces these
+settings on every start. If the command prints a link to turn on HTTPS or Serve, open it first.
+`tailscale serve status` shows the address. Open Lightcone there and sign in again: to a browser it is
+a new site.
 
 ## Managing
 

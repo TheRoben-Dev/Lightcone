@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { sound } from '../lib/sound';
   let { label, hint, checked, onchange }: { label: string; hint?: string; checked: boolean; onchange: (v: boolean) => void } = $props();
 </script>
 
-<button class="row" role="switch" aria-checked={checked} onclick={() => { sound.play('toggle'); onchange(!checked); }}>
+<button class="row" role="switch" aria-checked={checked} onclick={() => { onchange(!checked); }}>
   <span class="text">
     <span class="l">{label}</span>
     {#if hint}<span class="h dim">{hint}</span>{/if}
@@ -46,7 +45,7 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
     transition: transform 0.3s var(--ease);
   }
-  .sw.on .knob { transform: translateX(20px); }
+  .sw.on .knob { transform: translateX(20px); background: var(--on-accent); }
   :global(html[data-chamfer='1']) .sw,
   :global(html[data-theme='brick']) .sw,
   :global(html[data-theme='pocket']) .sw { border-radius: 2px; }

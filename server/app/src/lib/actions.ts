@@ -1,18 +1,48 @@
+import { music } from './music.svelte';
 // Shared item actions (tile menu, detail page, player).
 import { api, type Item } from './api';
 import { app, itemPath } from './store.svelte';
-import { sound } from './sound';
 
 export function play(item: Item, fromStart = false) {
-  sound.play('launch');
+  if (item.kind === 'track') {
+    void music.playTrack(item);
+    return;
+  }
   app.navigate(`/play/${encodeURIComponent(item.id)}${fromStart ? '?start=0' : ''}`);
 }
 
+/** Random episodes of a show, one after another. */
+export async function shuffleShow(show: Item) {
+  try {
+    const first = await api.next({ shuffle: show.id });
+    if (!first) return;
+    shufflePlayed.clear();
+    app.navigate(`/play/${encodeURIComponent(first.id)}?start=0&shuffle=${encodeURIComponent(show.id)}`);
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+  }
+}
+/** Episodes this shuffle already played. */
+export const shufflePlayed = new Set<string>();
+
+/** A collection or festival night: its films back to back, starting with `first`. */
+export function playList(list: Item, first: Item, fromStart = false) {
+  app.navigate(`/play/${encodeURIComponent(first.id)}?list=${encodeURIComponent(list.id)}${fromStart ? '&start=0' : ''}`);
+}
+
+const MY_PREFIX = 'collection:user:';
+export const isMyCollection = (id: string) => id.startsWith(MY_PREFIX);
+export const myCollectionId = (id: string) => id.slice(MY_PREFIX.length);
+
 export async function toggleWatched(item: Item): Promise<Item | null> {
   try {
-    const updated = await api.setWatched(item.id, !item.watched);
-    sound.play('toggle');
-    app.notify(updated.watched ? `Marked “${item.title}” watched` : `Marked “${item.title}” unwatched`, 'good');
+    const { item: updated, ticket, review } = await api.setWatched(item.id, !item.watched);
+    if (ticket || review) {
+      // A movie: its ticket and the stars, as after playing it. The card says enough, so no toast.
+      app.review = { item: updated, ticket: ticket ?? null, rate: review };
+    } else {
+      app.notify(updated.watched ? `Marked “${item.title}” watched` : `Marked “${item.title}” unwatched`, 'good');
+    }
     app.dirty++;
     return updated;
   } catch (e) {
@@ -21,10 +51,24 @@ export async function toggleWatched(item: Item): Promise<Item | null> {
   }
 }
 
+/** A film Lightcone doesn't have: ask when it was seen, or open the memory of it. */
+export async function seenElsewhere(item: Item) {
+  if (!item.watched) {
+    app.seeing = item;
+    return;
+  }
+  try {
+    const t = (await api.tickets()).find((x) => x.itemId === item.id);
+    if (t) app.memory = t;
+    else app.dirty++;
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+  }
+}
+
 export async function toggleWatchlist(item: Item): Promise<Item | null> {
   try {
     const updated = await api.setWatchlist(item.id, !item.onWatchlist);
-    sound.play('toggle');
     app.notify(updated.onWatchlist ? 'Added to your watchlist' : 'Removed from your watchlist', 'good');
     app.dirty++;
     return updated;
@@ -32,6 +76,36 @@ export async function toggleWatchlist(item: Item): Promise<Item | null> {
     app.notify((e as Error).message, 'error');
     return null;
   }
+}
+
+/** Asks the server's owner to add a title (or some seasons of a show). */
+export async function requestTitle(id: string, title: string, seasons: number[] = []): Promise<boolean> {
+  try {
+    await api.request(id, seasons);
+    app.notify(`Asked for “${title}”`, 'good');
+    app.dirty++;
+    return true;
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+    return false;
+  }
+}
+
+export async function withdrawRequest(id: string): Promise<boolean> {
+  try {
+    await api.withdrawRequest(id.replace(/^tmdb:/, ''));
+    app.notify('Request taken back');
+    app.dirty++;
+    return true;
+  } catch (e) {
+    app.notify((e as Error).message, 'error');
+    return false;
+  }
+}
+
+/** "season 4", "seasons 4, 5 and 6". */
+export function seasonList(n: number[]): string {
+  return n.length === 1 ? `season ${n[0]}` : `seasons ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
 }
 
 export function openItem(item: Item) {

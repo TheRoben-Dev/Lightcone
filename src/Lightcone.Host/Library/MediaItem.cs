@@ -11,6 +11,9 @@ public enum MediaKind
 
     /// <summary>A group of movies or shows: a server collection, one made in Lightcone, or an automatic one.</summary>
     Collection,
+
+    /// <summary>A video from a local "videos" folder (game clips, recordings): plays straight away, never listed under Movies.</summary>
+    Clip,
 }
 
 /// <summary>
@@ -69,6 +72,11 @@ public sealed record MediaItem
 
     /// <summary>The server's global id ("plex://movie/5d77…"), used for its online watchlist.</summary>
     public string? Guid { get; init; }
+
+    /// <summary>TMDB, IMDb and TVDB ids of a movie or show, when the source knows them ("603", "tt0133093", "81189").</summary>
+    public string? TmdbId { get; init; }
+    public string? ImdbId { get; init; }
+    public string? TvdbId { get; init; }
 
     /// <summary>Collections the server puts this item in ("The Lord of the Rings Collection").</summary>
     public IReadOnlyList<string> Collections { get; init; } = [];

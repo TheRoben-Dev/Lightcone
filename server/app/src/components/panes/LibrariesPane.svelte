@@ -3,7 +3,6 @@
   // NAS shares can be added directly; nothing is moved or renamed.
   import { get, post, del } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
-  import { sound } from '../../lib/sound';
   import { fmtBytes } from '../../lib/uploads.svelte';
   import Icon from '../Icon.svelte';
   import FolderPicker from '../FolderPicker.svelte';
@@ -36,7 +35,6 @@
       const r = p.lib
         ? await post<{ warning?: string | null }>(`/api/admin/libraries/${encodeURIComponent(p.lib.name)}/paths`, { path })
         : await post<{ warning?: string | null }>('/api/admin/libraries', { name: typeName[p.type!] ?? p.type, type: p.type, paths: [path] });
-      sound.play('success');
       if (r?.warning) app.notify(r.warning, 'error');
       else app.notify('Added. Jellyfin is reading the folder now; big folders take a while.', 'good');
       load();
