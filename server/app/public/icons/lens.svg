@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The browser tab's version of the lens: the app icon redrawn for 16 pixels. -->
+  <defs>
+    <radialGradient id="g" cx=".4" cy=".42" r=".66"><stop offset=".3" stop-color="#fff"/><stop offset=".72" stop-color="#f6e3cb"/><stop offset="1" stop-color="#c49a70"/></radialGradient>
+    <linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#efe6dc"/><stop offset=".5" stop-color="#6d6259"/><stop offset="1" stop-color="#fff"/></linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#08070a"/>
+  <circle cx="32.5" cy="32.5" r="25.5" fill="#121015" stroke="url(#r)" stroke-width="3.6"/>
+  <circle cx="29.5" cy="30.5" r="15.5" fill="url(#g)"/>
+</svg>
