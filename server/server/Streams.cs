@@ -349,8 +349,9 @@ public sealed class Streams : IDisposable
 
     /// <summary>
     /// The content type to direct play this file with, or null when it needs a remux: MP4 / MOV for
-    /// everyone, Matroska / WebM for players that say so, and the audio track must be playable (and the
-    /// only or default one, unless the player switches tracks itself).
+    /// everyone, Matroska / WebM for players that say so, and the audio track must be playable and,
+    /// unless the player switches tracks itself, the only one. Being flagged as the default isn't enough:
+    /// files flag several tracks or the wrong one, and browsers go by the track order or the system language.
     /// </summary>
     public static string? DirectOk(ProbeInfo p, AudioTrack? audio, DeviceCaps c)
     {
@@ -362,7 +363,7 @@ public sealed class Streams : IDisposable
         {
             return null;
         }
-        return audio == null || (AudioOk(audio, c) && (c.Tracks || p.Audio.Count == 1 || audio.Default)) ? type : null;
+        return audio == null || (AudioOk(audio, c) && (c.Tracks || p.Audio.Count == 1)) ? type : null;
     }
 
     /// <summary>The audio track to play: the asked one, else the first in a preferred language, else the default.</summary>
@@ -492,7 +493,7 @@ public sealed class Streams : IDisposable
         var lavfi = Lavfi(url);
 
         // A lower quality was asked for (away from home): the media server converts when it can.
-        if (lavfi == null && !quality.Original && source?.StreamUrl(item, quality) is { } q)
+        if (lavfi == null && !quality.Original && source != null && await source.StreamUrlAsync(item, quality, audio?.Index, ct) is { } q)
         {
             return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = q, RemoteBase = BaseOf(q) },
                 $"/stream/{id}/p?u={B64(q)}", 0, duration, audio?.Index, probe.Audio, [], markers, $"Converted by {source.Name} to {quality.Label}.");
@@ -504,7 +505,7 @@ public sealed class Streams : IDisposable
             return Register(s, $"/stream/{id}/direct", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, "Direct play: the file as it is.");
         }
 
-        if (lavfi == null && !videoOk && source?.StreamUrl(item, QualityPolicy.Find("20000")) is { } conv2)
+        if (lavfi == null && !videoOk && source != null && await source.StreamUrlAsync(item, QualityPolicy.Find("20000"), audio?.Index, ct) is { } conv2)
         {
             return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = conv2, RemoteBase = BaseOf(conv2) },
                 $"/stream/{id}/p?u={B64(conv2)}", 0, duration, audio?.Index, probe.Audio, [], markers,

@@ -375,6 +375,42 @@ public sealed class PlexSource : IMediaSource
 
     public string? StreamUrl(MediaItem item, Lightcone.Playback.Quality quality) => TranscodeUrl(item, quality, download: false);
 
+    /// <summary>Plex's converter plays the track that's selected on the file, so select the wanted one first (as Plex's own apps do).</summary>
+    public async Task<string?> StreamUrlAsync(MediaItem item, Lightcone.Playback.Quality quality, int? audio, CancellationToken ct = default)
+    {
+        if (StreamUrl(item, quality) is not { } url || audio is not { } index || Base is not { } b)
+        {
+            return StreamUrl(item, quality);
+        }
+        try
+        {
+            using var doc = await _client.GetJsonAsync($"{b}/library/metadata/{RatingKey(item.Id)}", _entry.AccessToken, ct, TimeSpan.FromSeconds(15));
+            if (AudioToSelect(doc.RootElement, index) is { } pick)
+            {
+                await _client.SendAsync(HttpMethod.Put, $"{b}/library/parts/{pick.Part}?audioStreamID={pick.Stream}", _entry.AccessToken, ct);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or PlexAuthException || e is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            AppLog.Warn($"plex: couldn't select audio stream {index} for {item.Id}: {e.Message}");
+        }
+        return url;
+    }
+
+    /// <summary>The part and stream ids to select for the file's stream number <paramref name="index"/>; null when it's selected already or not there.</summary>
+    internal static (long Part, long Stream)? AudioToSelect(JsonElement root, int index)
+    {
+        // The converter is asked for the first part of the first version.
+        var part = Metadata(root).SelectMany(m => Arr(m, "Media")).Take(1).SelectMany(m => Arr(m, "Part")).FirstOrDefault();
+        if (part.ValueKind != JsonValueKind.Object || PlexClient.Num(part, "id") is not { } partId)
+        {
+            return null;
+        }
+        var s = Arr(part, "Stream").FirstOrDefault(x => PlexClient.Num(x, "streamType") == 2 && PlexClient.Num(x, "index") == index);
+        var selected = s.ValueKind == JsonValueKind.Object && s.TryGetProperty("selected", out var v) && (v.ValueKind == JsonValueKind.True || v.ToString() == "1");
+        return s.ValueKind == JsonValueKind.Object && !selected && PlexClient.Num(s, "id") is { } id ? ((long)partId, (long)id) : null;
+    }
+
     public string? DownloadUrl(MediaItem item, Lightcone.Playback.Quality quality) =>
         quality.Original ? item.PlayUrl is { } u ? u + "&download=1" : null : TranscodeUrl(item, quality, download: true);
 

@@ -96,6 +96,12 @@ public interface IMediaSource
     string? StreamUrl(MediaItem item, Lightcone.Playback.Quality quality) => null;
 
     /// <summary>
+    /// The same, with the sound from the file's stream number <paramref name="audio"/> (as ffprobe counts
+    /// them). Without it the server picks a track by its own rules, which can be another language.
+    /// </summary>
+    Task<string?> StreamUrlAsync(MediaItem item, Lightcone.Playback.Quality quality, int? audio, CancellationToken ct = default) => Task.FromResult(StreamUrl(item, quality));
+
+    /// <summary>
     /// A URL to download <paramref name="item"/> from: the original file, or converted to
     /// <paramref name="quality"/> as one progressive file. Null when the source can't.
     /// </summary>

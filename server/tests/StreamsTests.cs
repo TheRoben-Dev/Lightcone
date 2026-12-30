@@ -14,10 +14,16 @@ public class StreamsTests
     public void Browsers_keep_their_rules()
     {
         var safari = new DeviceCaps(Hevc: true, Ac3: true);
-        Assert.Equal("video/mp4", Streams.DirectOk(Probe("mov,mp4,m4a,3gp,3g2,mj2", Ac3), Ac3, safari));
+        const string mp4 = "mov,mp4,m4a,3gp,3g2,mj2";
+        Assert.Equal("video/mp4", Streams.DirectOk(Probe(mp4, Ac3), Ac3, safari));
         Assert.Null(Streams.DirectOk(Probe("matroska,webm", Ac3), Ac3, safari));
-        // A non-default track in a file with several needs a remux to pick it.
-        Assert.Null(Streams.DirectOk(Probe("mov,mp4,m4a,3gp,3g2,mj2", Ac3, Aac), Aac, safari));
+        // A file with several tracks needs a remux to be sure which one is heard, the default one too.
+        Assert.Null(Streams.DirectOk(Probe(mp4, Ac3, Aac), Aac, safari));
+        var portuguese = new AudioTrack(1, "aac", 2, "por", null, true);
+        var english = new AudioTrack(2, "aac", 2, "eng", null, true);
+        var film = Probe(mp4, portuguese, english);
+        Assert.Same(english, Streams.PickAudio(film, null, ["en"]));
+        Assert.Null(Streams.DirectOk(film, english, safari));
     }
 
     [Fact]

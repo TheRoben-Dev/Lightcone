@@ -139,22 +139,50 @@ curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&searchTerm=CI%20clip" -
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"
-cp "$f" "$LOCAL/Sintel (2010)/Sintel (2010).mkv"; chmod 600 "$LOCAL/Sintel (2010)/Sintel (2010).mkv"
+# Two languages, both flagged as default: a low tone tagged Portuguese first, a high one tagged English second.
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc=duration=20:size=640x360:rate=24 \
+  -f lavfi -i sine=frequency=300:duration=20 -f lavfi -i sine=frequency=3000:duration=20 -map 0 -map 1 -map 2 -c:v libx264 -preset ultrafast -c:a aac \
+  -metadata:s:a:0 language=por -metadata:s:a:1 language=eng -disposition:a:0 default -disposition:a:1 default "/out/two.mp4"
+cp "$WORK/two.mp4" "$LOCAL/Sintel (2010)/Sintel (2010).mp4"; chmod 600 "$LOCAL/Sintel (2010)/Sintel (2010).mp4"
 r="$(api POST /api/admin/folders -d "{\"path\":\"$LOCAL\"}")"; echo "$r"
 echo "$r" | grep -q '"restarting":true' || fail "folder outside the stack wasn't mounted"
 echo "$r" | grep -q '"readable":true' || fail "folder wasn't made readable"
 grep -q compose.folders.yml /opt/lightcone-server/.env || fail "COMPOSE_FILE doesn't include the folders file"
 # The stack recreates both containers (Jellyfin can take a while to stop); wait until the new ones see it.
 for _ in $(seq 1 90); do
-  docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" 2>/dev/null | grep -q mkv \
+  docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" 2>/dev/null | grep -q mp4 \
     && api GET "/api/admin/fs?path=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$LOCAL")" >/dev/null 2>&1 && break
   sleep 2
 done
-docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" | grep -q mkv || fail "Jellyfin can't read the new folder"
+docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" | grep -q mp4 || fail "Jellyfin can't read the new folder"
 for _ in $(seq 1 60); do api GET /api/hello 2>/dev/null | grep -q '"jellyfin":"ready"' && break; sleep 2; done
 api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" | tee /dev/stderr | grep -q '"warning":null' || fail "adding the folder warned"
 api GET /api/admin/libraries | grep -q "\"path\":\"$LOCAL\",\"exists\":true,\"readable\":true" || fail "library path not readable"
 lightcone-server status >/dev/null
+
+step "The audio track that's picked is the one that's heard"
+two=""
+for _ in $(seq 1 60); do
+  two="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Sintel" in i["title"]), ""))')"
+  [ -n "$two" ] && break; sleep 3
+done
+[ -n "$two" ] || fail "the site never listed the two-language film"
+# Loudness above 2 kHz of what a player gets: about -20 dB for the English tone, near silence for the Portuguese one.
+heard() {
+  local r url
+  r="$(api POST /api/play -d "{\"id\":\"$two\",\"start\":0,\"quality\":\"$1\"${2:+,\"audio\":$2}}")"
+  url="$(echo "$r" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tvUrl"])')"
+  docker run --rm --network host --entrypoint ffmpeg "$IMAGE:$TAG" -hide_banner -nostdin -t 5 -i "$URL$url" -vn -af "highpass=f=2000:poles=2,highpass=f=2000:poles=2,volumedetect" -f null - 2>&1 \
+    | sed -n 's/.*max_volume: \(-\?[0-9]*\).*/\1/p' | tee "$WORK/heard" >/dev/null
+  echo "quality $1, track ${2:-not picked}: $(echo "$r" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["mode"], "says", d["audio"])'), $(cat "$WORK/heard") dB above 2 kHz" >&2
+  [ -s "$WORK/heard" ] || fail "no sound in the stream"
+  [ "$(cat "$WORK/heard")" -gt -35 ] && echo eng || echo por
+}
+for quality in original 4000; do
+  [ "$(heard "$quality")" = eng ] || fail "English is preferred, but Portuguese plays ($quality)"
+  [ "$(heard "$quality" 1)" = por ] || fail "picked Portuguese, heard English ($quality)"
+  [ "$(heard "$quality" 2)" = eng ] || fail "picked English, heard Portuguese ($quality)"
+done
 
 step "Subtitle search: allowed, and OpenSubtitles installs"
 [ "$(api GET "/api/subsearch?lang=en&id=$q" -o /dev/null -w '%{http_code}' 2>/dev/null || true)" = 409 ] || fail "subtitle search doesn't say it needs an account"

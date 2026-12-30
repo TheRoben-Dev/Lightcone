@@ -419,6 +419,9 @@ public sealed class JellyfinSource : IMediaSource
 
     public string? StreamUrl(MediaItem item, Lightcone.Playback.Quality quality) => TranscodeUrl(item, quality, download: false);
 
+    public Task<string?> StreamUrlAsync(MediaItem item, Lightcone.Playback.Quality quality, int? audio, CancellationToken ct = default) =>
+        Task.FromResult(StreamUrl(item, quality) is { } url ? audio is { } a ? url + "&AudioStreamIndex=" + a.ToString(CultureInfo.InvariantCulture) : url : null);
+
     public string? DownloadUrl(MediaItem item, Lightcone.Playback.Quality quality) =>
         quality.Original ? item.SourceId == Id ? $"{Url}/Items/{ServerKey(item.Id)}/Download?api_key={Uri.EscapeDataString(_entry.Token)}" : null : TranscodeUrl(item, quality, download: true);
 
