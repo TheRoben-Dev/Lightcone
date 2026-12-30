@@ -173,8 +173,23 @@ heard() {
   local r url
   r="$(api POST /api/play -d "{\"id\":\"$two\",\"start\":0,\"quality\":\"$1\"${2:+,\"audio\":$2}}")"
   url="$(echo "$r" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tvUrl"])')"
-  docker run --rm --network host --entrypoint ffmpeg "$IMAGE:$TAG" -hide_banner -nostdin -t 5 -i "$URL$url" -vn -af "highpass=f=2000:poles=2,highpass=f=2000:poles=2,volumedetect" -f null - 2>&1 \
-    | sed -n 's/.*max_volume: \(-\?[0-9]*\).*/\1/p' | tee "$WORK/heard" >/dev/null
+  # Fetched by hand: the converted stream's addresses have no file extension, which newer ffmpegs refuse to open.
+  python3 -I - "$URL$url" "$WORK/heard.bin" <<'PY'
+import sys, urllib.parse, urllib.request
+def get(u): return urllib.request.urlopen(u, timeout=60).read()
+url = sys.argv[1]
+for _ in range(3):
+    text = get(url).decode()
+    parts = [l for l in text.splitlines() if l and not l.startswith("#")]
+    if "#EXT-X-STREAM-INF" not in text: break
+    url = urllib.parse.urljoin(url, parts[0])
+init = [l.split('URI="')[1].split('"')[0] for l in text.splitlines() if l.startswith("#EXT-X-MAP")]
+with open(sys.argv[2], "wb") as out:
+    for p in init + parts[:1]: out.write(get(urllib.parse.urljoin(url, p)))
+PY
+  docker run --rm --entrypoint ffmpeg -v "$WORK:/in" "$IMAGE:$TAG" -hide_banner -nostdin -i /in/heard.bin -vn -af "highpass=f=2000:poles=2,highpass=f=2000:poles=2,volumedetect" -f null - >"$WORK/heard.log" 2>&1 \
+    || { cat "$WORK/heard.log" >&2; fail "the stream can't be read"; }
+  sed -n 's/.*max_volume: \(-\?[0-9]*\).*/\1/p' "$WORK/heard.log" >"$WORK/heard"
   echo "quality $1, track ${2:-not picked}: $(echo "$r" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["mode"], "says", d["audio"])'), $(cat "$WORK/heard") dB above 2 kHz" >&2
   [ -s "$WORK/heard" ] || fail "no sound in the stream"
   [ "$(cat "$WORK/heard")" -gt -35 ] && echo eng || echo por
