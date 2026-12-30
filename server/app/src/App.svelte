@@ -85,13 +85,16 @@
     }
   }
 
-  // "/" or Ctrl+K opens Search from anywhere, as on most sites.
+  // "/" or Ctrl+K puts the cursor in the search field from anywhere, as on most sites.
   function onKey(e: KeyboardEvent) {
     const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]');
     if (tv.on || typing || playing || !hello?.account || e.altKey) return;
     if ((e.key === '/' && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
       e.preventDefault();
       app.navigate('/search');
+      const field = document.querySelector<HTMLInputElement>('[data-search]');
+      field?.focus({ preventScroll: true });
+      field?.select();
     }
   }
 

@@ -40,6 +40,8 @@ class AppState {
   /** Game clips are on for this server: their tab shows. */
   clips = $state(false);
   playing = $state(false);
+  /** What's typed in the search field: the one in the side menu, or the Search page's own. */
+  search = $state('');
   controller = $state(false);
   /** Picking collections for this item (the sheet is open while set). */
   collecting = $state<import('./api').Item | null>(null);

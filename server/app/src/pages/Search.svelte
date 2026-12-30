@@ -1,7 +1,8 @@
 <script lang="ts">
   // One search for everything: what's in Lightcone first, then every other movie, show and anime
   // (TMDB). Before typing, rows and genres to browse.
-  import { api, type Discover, type DiscoverSearch, type Item, type Person, type Row as RowData } from '../lib/api';
+  import { onDestroy } from 'svelte';
+  import { type Discover, type DiscoverSearch, type Item, type Person, type Row as RowData } from '../lib/api';
   import Poster from '../components/Poster.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PersonRow from '../components/PersonRow.svelte';
@@ -11,7 +12,11 @@
   import { fresh, paths, peek, peekParts } from '../lib/cache';
   import { tv } from '../lib/tv';
 
-  let q = $state(app.route.query.get('q') ?? '');
+  // The side menu has the search field where there's room for one; the page brings its own elsewhere.
+  const boxed = $derived(app.size === 'regular' && !tv.on);
+  app.search = app.route.query.get('q') ?? '';
+  onDestroy(() => (app.search = ''));
+  const q = $derived(app.search);
   let mine = $state.raw<Item[]>([]);
   let more = $state.raw<Item[]>([]);
   let people = $state.raw<Person[]>([]);
@@ -24,7 +29,7 @@
   let rows = $state.raw<RowData[] | null>(peek<RowData[]>('/api/discover/home') ?? null);
   let timer = 0;
   let run = 0;
-  let input: HTMLInputElement;
+  let input = $state<HTMLInputElement>();
 
   $effect(() => {
     void app.dirty;
@@ -117,18 +122,20 @@
 
 <PageHeader title="Search">
   {#snippet actions()}
-    {#if info?.ready}
+    {#if info?.ready && !boxed}
       <button class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} onclick={() => app.navigate('/requests')} aria-label="Requests">
         <Icon name="bell" size={20} />{#if app.size !== 'compact'}<span>Requests</span>{/if}{#if info.openRequests}<span class="count">{info.openRequests}</span>{/if}
       </button>
     {/if}
   {/snippet}
 </PageHeader>
+{#if !boxed}
 <div class="box">
   <span class="icon"><Icon name="search" size={20} /></span>
-  <input bind:this={input} class="input" type="search" placeholder={info?.ready ? (app.size === 'compact' ? 'Any movie, show or anime' : 'Any movie, show, anime or person') : 'Movies, shows, people…'} aria-label="Search" bind:value={q} enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
-  {#if q}<button class="clear" onclick={() => (q = '')} aria-label="Clear"><Icon name="x" size={18} /></button>{/if}
+  <input bind:this={input} class="input" data-search type="search" placeholder={info?.ready ? (app.size === 'compact' ? 'Any movie, show or anime' : 'Any movie, show, anime or person') : 'Movies, shows, people…'} aria-label="Search" bind:value={app.search} enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
+  {#if q}<button class="clear" onclick={() => (app.search = '')} aria-label="Clear"><Icon name="x" size={18} /></button>{/if}
 </div>
+{/if}
 
 {#if q.trim()}
   {#if owned.length}

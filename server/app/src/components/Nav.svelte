@@ -3,9 +3,18 @@
   // rail in between, and the desktop's full sidebar on iPad.
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
+  import type { Discover } from '../lib/api';
   import { app } from '../lib/store.svelte';
+  import { fresh, peek } from '../lib/cache';
+  import { tv } from '../lib/tv';
+
+  /** Room for a search field under the logo. Elsewhere Search is an entry like the others. */
+  const boxed = $derived(app.size === 'regular' && !tv.on);
+  const search = { id: 'search', path: '/search', label: 'Search', icon: 'search' };
 
   const tabs = $derived([
+    // The icon rail has it on top too, where the field is on wider screens.
+    ...(app.size === 'medium' && !tv.on ? [search] : []),
     { id: 'home', path: '/', label: 'Home', icon: 'home' },
     { id: 'movies', path: '/movies', label: 'Movies', icon: 'film' },
     { id: 'shows', path: '/shows', label: 'Shows', icon: 'tv' },
@@ -14,7 +23,7 @@
     ...(app.clips ? [{ id: 'clips', path: '/clips', label: 'Clips', icon: 'gamepad' }] : []),
     { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
     { id: 'memories', path: '/memories', label: 'Memories', icon: 'ticket' },
-    { id: 'search', path: '/search', label: 'Search', icon: 'search' },
+    ...(app.size === 'compact' || tv.on ? [search] : []),
   ]);
   const current = $derived(app.route.name === 'item' ? '' : app.route.name === 'clip' ? 'clips' : app.route.name);
 
@@ -24,6 +33,27 @@
       return;
     }
     app.navigate(path);
+  }
+
+  let info = $state.raw<Discover | null>(peek<Discover>('/api/discover') ?? null);
+  $effect(() => {
+    void app.dirty;
+    if (boxed) fresh<Discover>('/api/discover').then((r) => { if (r) info = r.data; }).catch(() => {});
+  });
+
+  let field = $state<HTMLInputElement>();
+  const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
+  /** Typing anywhere opens the results; the field stays where it is, so the cursor does too. */
+  function typed() {
+    const q = app.search.trim();
+    if (app.route.name === 'search') window.scrollTo(0, 0);
+    else if (q) app.navigate(`/search?q=${encodeURIComponent(q)}`);
+  }
+  function sent(e: SubmitEvent) {
+    e.preventDefault();
+    if (app.route.name !== 'search') app.navigate('/search');
+    // Puts the keyboard of a tablet away, so the results are in view.
+    if (matchMedia('(pointer: coarse)').matches) field?.blur();
   }
 </script>
 
@@ -45,6 +75,31 @@
     {:else}
       <div class="brand-gap"></div>
     {/if}
+    {#if boxed}
+      <form class="find" class:on={current === 'search'} role="search" onsubmit={sent}>
+        <Icon name="search" size={18} />
+        <input
+          bind:this={field}
+          bind:value={app.search}
+          data-search
+          type="search"
+          placeholder="Search"
+          aria-label="Search"
+          enterkeyhint="search"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          onclick={() => app.route.name !== 'search' && app.navigate('/search')}
+          oninput={typed}
+          onkeydown={(e) => { if (e.key === 'Escape' && !app.search) field?.blur(); }}
+        />
+        {#if app.search}
+          <button type="button" class="clear" onclick={() => { app.search = ''; field?.focus(); }} aria-label="Clear"><Icon name="x" size={16} /></button>
+        {:else}
+          <kbd aria-hidden="true" translate="no">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+        {/if}
+      </form>
+    {/if}
     <div class="items">
       {#each tabs as t (t.id)}
         <button class="item" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label} title={t.label}>
@@ -53,6 +108,13 @@
         </button>
       {/each}
     </div>
+    {#if boxed && info?.ready}
+      <button class="item" class:on={current === 'requests'} onclick={() => go('/requests', 'requests')} aria-label="Requests" title="Requests">
+        <Icon name="bell" />
+        <span class="label">Requests</span>
+        {#if info.openRequests}<span class="count">{info.openRequests}</span>{/if}
+      </button>
+    {/if}
     {#if app.account?.mayUpload}
       <button class="item" class:on={current === 'add'} onclick={() => go('/add', 'add')} aria-label="Add media" title="Add media">
         <Icon name="upload" />
@@ -144,6 +206,68 @@
     padding: 6px 10px 22px;
   }
   .brand-gap { height: 16px; }
+  .find {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    margin-bottom: 12px;
+    padding: 0 6px 0 12px;
+    color: var(--dim);
+    background: rgba(var(--text-rgb), 0.06);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    transition: border-color 0.15s;
+    cursor: text;
+  }
+  .find:focus-within, .find.on { border-color: var(--accent); }
+  .find input {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 14.5px;
+  }
+  .find input::placeholder { color: var(--dim); opacity: 1; }
+  .find input::-webkit-search-cancel-button { display: none; }
+  .find input:focus ~ kbd { visibility: hidden; }
+  .find kbd {
+    flex: none;
+    margin-right: 6px;
+    font: inherit;
+    font-size: 11.5px;
+    opacity: 0.8;
+  }
+  .find .clear {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    color: var(--dim);
+  }
+  /* 16px stops iPadOS zooming into the field; a tablet has no use for the shortcut. */
+  @media (pointer: coarse) {
+    .find input { font-size: 16px; }
+    .find kbd { display: none; }
+  }
+  .count {
+    min-width: 20px;
+    margin-left: auto;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+  }
   .word {
     font-weight: 800;
     letter-spacing: 0.18em;
