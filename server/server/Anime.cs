@@ -681,7 +681,8 @@ public static class AnimeTracks
     public static (TrackChoice? Choice, bool SignsOnly) Subtitles(TrackChoice? choice, AppSettings s, bool anime, string? playing)
     {
         var auto = choice?.Subtitle == Auto;
-        if (!anime || choice?.SubtitlesOff == true || choice?.Subtitle != null && !auto || !auto && s.AnimeAudio.Length == 0)
+        var picked = choice?.SubtitleTrack != null || choice?.Subtitle != null && !auto;
+        if (!anime || choice?.SubtitlesOff == true || picked || !auto && s.AnimeAudio.Length == 0)
         {
             return (auto ? choice! with { Subtitle = null } : choice, false);
         }

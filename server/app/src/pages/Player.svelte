@@ -351,6 +351,7 @@
   /** The subtitle to show without being asked: the remembered language, the preferred one, or a forced track. */
   function wantedSub(): number | null {
     if (!res) return null;
+    if (res.subtitlePick != null) return res.subtitlePick;
     const lang = res.choice?.subtitle ?? app.settings?.subtitleLanguages?.[0];
     const track = lang ? (res.subtitles.find((s) => langIs(s.language, lang) && !s.forced) ?? res.subtitles.find((s) => langIs(s.language, lang))) : res.subtitles.find((s) => s.forced);
     return track?.index ?? null;
@@ -361,8 +362,9 @@
   function pickSub(index: number | null) {
     subPicked = true;
     setSubtitle(index);
+    if (res && index != null) res.subtitlePick = index;
     const track = res?.subtitles.find((s) => s.index === index);
-    if (item) void api.choice({ id: item.id, subtitlesOff: index == null, subtitle: track?.language ?? undefined }).catch(() => {});
+    if (item) void api.choice({ id: item.id, subtitlesOff: index == null, subtitleTrack: track && { index: track.index, language: track.language, title: track.title, forced: track.forced } }).catch(() => {});
     note(index == null ? 'Subtitles off' : `Subtitles: ${track?.title ?? (track?.language ?? 'on').toUpperCase()}`);
   }
 
@@ -589,8 +591,8 @@
     void startStream(now, index);
   }
   function rememberAudio(index: number) {
-    const lang = res?.audioTracks.find((a) => a.index === index)?.language;
-    if (item && lang) void api.choice({ id: item.id, audio: lang }).catch(() => {});
+    const t = res?.audioTracks.find((a) => a.index === index);
+    if (item && t) void api.choice({ id: item.id, audioTrack: { index: t.index, language: t.language, title: t.title } }).catch(() => {});
   }
 
   function playNext(auto = false) {

@@ -66,6 +66,9 @@ public sealed record PlayResponse(
     /// <summary>Tracks, speed and delays remembered for this show or movie.</summary>
     public TrackChoice? Choice { get; init; }
 
+    /// <summary>The remembered subtitle in this file (null: none remembered, or nothing like it here).</summary>
+    public int? SubtitlePick { get; init; }
+
     /// <summary>Audio delay in effect, in seconds (0 when the server can't shift this stream).</summary>
     public double AudioDelay { get; init; }
 
@@ -390,6 +393,19 @@ public sealed class Streams : IDisposable
         return p.Audio.FirstOrDefault(a => a.Default) ?? p.Audio.FirstOrDefault();
     }
 
+    internal static TrackMark Mark(AudioTrack t) => new(t.Index, t.Language, t.Title);
+
+    internal static TrackMark Mark(SubtitleTrack t) => new(t.Index, t.Language, t.Title, t.Forced);
+
+    internal static int? RememberedAudio(IReadOnlyList<AudioTrack> tracks, TrackChoice? choice) =>
+        choice?.AudioTrack?.Find(tracks.Select(Mark).ToList())?.Index;
+
+    /// <summary>The track picked last time; after one found online, another episode's own found one in that language.</summary>
+    internal static int? RememberedSubtitle(IReadOnlyList<SubtitleTrack> tracks, TrackChoice? choice) =>
+        choice?.SubtitleTrack is not { } mark ? null
+        : mark.Find(tracks.Select(Mark).ToList())?.Index
+          ?? (mark.Index >= 1000 ? tracks.LastOrDefault(t => t.Index >= 1000 && t.Language == mark.Language)?.Index : null);
+
     internal static bool LangMatches(string? track, string want) =>
         track != null && (track.StartsWith(want, StringComparison.OrdinalIgnoreCase) ||
                           (want == "en" && track == "eng") || (want == "sv" && track is "swe" or "sve"));
@@ -426,6 +442,7 @@ public sealed class Streams : IDisposable
             Chapters = ProbeOf(item.Id)?.Chapters ?? [],
             Choice = tracks,
             SignsOnly = signs,
+            SubtitlePick = signs ? null : RememberedSubtitle(res.Subtitles, tracks),
             AudioDelay = res.Mode is "remux" or "transcode" ? delay : 0,
             Quality = QualityFor(req, item).Id,
             CanConvert = _host.Library.CanConvert(item),
@@ -468,7 +485,7 @@ public sealed class Streams : IDisposable
                     $"/stream/{id}/p?u={B64(conv)}", 0, duration, null, [], [], markers, "The file couldn't be read, so the media server converts it.");
         }
 
-        var audio = PickAudio(probe, req.Audio, AnimeTracks.Audio(choice, _host.Settings, _host.Library.IsAnime(item)));
+        var audio = PickAudio(probe, req.Audio ?? RememberedAudio(probe.Audio, choice), AnimeTracks.Audio(choice, _host.Settings, _host.Library.IsAnime(item)));
         // Music: the file as it is when the browser plays it, else AAC in an audio-only HLS stream.
         if (item.IsMusic)
         {

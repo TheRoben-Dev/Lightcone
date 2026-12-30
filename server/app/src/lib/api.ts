@@ -101,6 +101,8 @@ export interface MediaRequest {
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
 export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
+/** A picked track, as remembered for next time. */
+export interface TrackMark { index: number; language?: string | null; title?: string | null; forced?: boolean }
 export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean; synced?: number | null }
 
 /** What a Google Cast screen is doing; the server is in charge of it, this page is a remote. */
@@ -141,6 +143,7 @@ export interface PlayResponse {
   markers: Marker[];
   reason: string;
   chapters: { start: number; title?: string | null }[];
+  subtitlePick?: number | null;
   choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null; skipIntro?: boolean | null; skipFiller?: boolean } | null;
   /** Dubbed anime: show only a track for signs and songs. */
   signsOnly?: boolean;
@@ -294,7 +297,7 @@ export const api = {
   play: (id: string, start: number, caps: DeviceCaps, opts: { audio?: number | null; quality?: string | null; audioDelay?: number | null; hls?: boolean } = {}) =>
     post<PlayResponse>('/api/play', { id, start, caps, ...opts }),
   next: (b: { after?: string | null; shuffle?: string | null; list?: string | null; played?: string[] }) => post<Item | null>('/api/next', b),
-  choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number }) => post<void>('/api/choice', b),
+  choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number; audioTrack?: TrackMark; subtitleTrack?: TrackMark }) => post<void>('/api/choice', b),
   preview: (id: string, t: number) => get<PreviewFrame | null>(`/api/preview?id=${encodeURIComponent(id)}&t=${t.toFixed(1)}`),
   titlesWith: (source: string, key: string, name: string) => get<Item[]>(`/api/titleswith?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`),
   homeSections: () => get<{ id: string; name: string; hidden: boolean }[]>('/api/home/sections'),

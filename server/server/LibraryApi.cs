@@ -90,9 +90,9 @@ internal static class LibraryApi
                 return Results.NotFound();
             }
             var key = ChoiceKey(item);
-            if (b.Audio != null || b.Subtitle != null || b.SubtitlesOff != null)
+            if (b.Audio != null || b.Subtitle != null || b.SubtitlesOff != null || b.AudioTrack != null || b.SubtitleTrack != null)
             {
-                Lib.Lists.RememberTracks(key, b.Audio, b.Subtitle, b.SubtitlesOff);
+                Lib.Lists.RememberTracks(key, b.Audio, b.Subtitle, b.SubtitlesOff, b.AudioTrack, b.SubtitleTrack);
             }
             if (b.Speed != null || b.SubDelay != null || b.AudioDelay != null)
             {
@@ -238,4 +238,5 @@ internal static class LibraryApi
 
 internal sealed record CollectionBody(string? Name = null, string? Item = null, bool? On = null);
 internal sealed record NextBody(string? After = null, string? Shuffle = null, string? List = null, List<string>? Played = null);
-internal sealed record ChoiceBody(string Id, string? Audio = null, string? Subtitle = null, bool? SubtitlesOff = null, double? Speed = null, double? SubDelay = null, double? AudioDelay = null);
+internal sealed record ChoiceBody(string Id, string? Audio = null, string? Subtitle = null, bool? SubtitlesOff = null, double? Speed = null, double? SubDelay = null, double? AudioDelay = null,
+    TrackMark? AudioTrack = null, TrackMark? SubtitleTrack = null);
