@@ -406,12 +406,11 @@ html[data-theme='dossier'] {
   --accent-text: #eceae5;
   --accent-text-rgb: 236, 234, 229;
 }
-html[data-theme='dossier'] :is(h1, h2, .brand .word) {
+html[data-theme='dossier'] :is(h1, h2) {
   font-family: var(--serif);
   font-weight: 400;
   letter-spacing: -0.005em;
 }
-html[data-theme='dossier'] .brand .word { font-size: 25px; letter-spacing: 0; }
 html[data-theme='dossier'] h2 { font-size: 1.55em; }
 html[data-theme='dossier'] :is(h3, h4, .kicker, .sect, .badge, .sub, .meta, .genres, .time, .epmeta, .num, .tag) {
   font-family: var(--mono);
@@ -437,7 +436,6 @@ html[data-theme='dossier'] :is(.panel, .hero):not(.sheet) {
 }
 html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-color: var(--line); box-shadow: none; }
 html[data-theme='dossier'] .side .item.on { background: #2a2a2f; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
-html[data-theme='dossier'] .brand .word::after { content: '.'; color: var(--signal); }
 html[data-theme='dossier'] .chip.on { background: var(--accent); color: var(--bg); }
 /* The accent is the colour of paper here, so what's printed on a ticket uses the red. */
 html[data-theme='dossier'] :is(.stub, .scribble) { --accent: #d0273a; }

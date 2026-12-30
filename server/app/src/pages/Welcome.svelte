@@ -4,6 +4,7 @@
   import { api, type Account, type Hello } from '../lib/api';
   import { guessDeviceName } from '../lib/device';
   import { sound } from '../lib/sound';
+  import Wordmark from '../components/Wordmark.svelte';
   import CodeInput from '../components/CodeInput.svelte';
 
   let { hello, ondone, onprofiles }: { hello: Hello; ondone: () => void; onprofiles: (p: Account[]) => void } = $props();
@@ -78,7 +79,7 @@
 <main class="welcome">
   <div class="card panel" class:shake>
     <div class="beam" aria-hidden="true"></div>
-    <h1 class="label">Lightcone</h1>
+    <h1><Wordmark size={38} /></h1>
 
     {#if mode === 'setup'}
       <p class="lede">Welcome to your Lightcone Server. Make the owner account: it runs the server and adds everyone else.</p>
@@ -160,9 +161,6 @@
     position: relative;
     margin: 0 0 6px;
     text-align: center;
-    font-size: 28px;
-    letter-spacing: 0.16em;
-    font-weight: 800;
   }
   .lede {
     text-align: center;
