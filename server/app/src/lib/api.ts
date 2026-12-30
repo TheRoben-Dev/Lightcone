@@ -174,6 +174,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The OpenSubtitles account behind subtitle search (Settings › Server). */
+export interface SubAccount { state: 'off' | 'working' | 'ready'; username?: string | null; step?: string | null; error?: string | null }
+
 let onUnpaired: ((why: 'not-paired' | 'no-account') => void) | null = null;
 /** Called when the server says this device isn't paired any more, or no one is signed in on it. */
 export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
@@ -244,6 +247,9 @@ export const api = {
   about: (id: string) => get<About | null>(`/api/discover/about?id=${encodeURIComponent(id)}`),
   setTmdbKey: (key: string) => post<{ ready: boolean }>('/api/admin/tmdb', { key }),
   clearTmdbKey: () => del<{ ready: boolean }>('/api/admin/tmdb'),
+  subAccount: () => get<SubAccount>('/api/admin/subtitles'),
+  setSubAccount: (username: string, password: string) => post('/api/admin/subtitles', { username, password }),
+  clearSubAccount: () => del<SubAccount>('/api/admin/subtitles'),
   requests: () => get<MediaRequest[]>('/api/requests'),
   request: (id: string, seasons: number[] = []) => post<MediaRequest>('/api/requests', { id, seasons }),
   withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),

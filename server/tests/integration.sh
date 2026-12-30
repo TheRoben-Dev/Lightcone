@@ -85,6 +85,7 @@ for _ in $(seq 1 40); do
   [ -n "$mid" ] && break; sleep 3
 done
 [ -n "$mid" ] || fail "the site never listed the movie"
+mid2="$mid"   # $mid is reused below
 q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$mid")"
 api GET "/api/download?id=$q" -D "$WORK/head" -o "$WORK/film" || fail "download failed"
 grep -i '^content-disposition: attachment' "$WORK/head" || fail "download has no file name"
@@ -154,6 +155,22 @@ for _ in $(seq 1 60); do api GET /api/hello 2>/dev/null | grep -q '"jellyfin":"r
 api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" | tee /dev/stderr | grep -q '"warning":null' || fail "adding the folder warned"
 api GET /api/admin/libraries | grep -q "\"path\":\"$LOCAL\",\"exists\":true,\"readable\":true" || fail "library path not readable"
 lightcone-server status >/dev/null
+
+step "Subtitle search: allowed, and OpenSubtitles installs"
+[ "$(api GET "/api/subsearch?lang=en&id=$q" -o /dev/null -w '%{http_code}' 2>/dev/null || true)" = 409 ] || fail "subtitle search doesn't say it needs an account"
+# A made-up sign-in: the plugin has to install, load and get OpenSubtitles' own refusal.
+api POST /api/admin/subtitles -d '{"username":"lightcone-ci-nobody","password":"not-a-password"}'
+sub=""
+for _ in $(seq 1 90); do sub="$(api GET /api/admin/subtitles || true)"; echo "$sub" | grep -q '"state":"working"' || [ -z "$sub" ] || break; sleep 2; done
+echo "$sub"
+echo "$sub" | grep -qE "didn.{1,8}t accept|right now \((403|406|429|5[0-9][0-9])\)" || fail "OpenSubtitles never answered the sign-in"
+jkey="$(python3 -c 'import json; print(json.load(open("/var/lib/lightcone-server/data/jellyfin.json"))["apiKey"])')"
+jf() { docker exec lightcone-jellyfin curl -fsS -H "X-Emby-Token: $jkey" "http://127.0.0.1:8096$1"; }
+jf /Plugins/4b9ed42f-5185-48b5-9803-6ff2989014c4/Configuration | python3 -c 'import json,sys; c=json.load(sys.stdin); print(sorted(c)); assert {"Username","Password","CredentialsInvalid"} <= set(c), c' \
+  || fail "the OpenSubtitles plugin's settings changed shape"
+# The person's own Jellyfin user must be allowed to search (Jellyfin refuses it by default).
+jitem="${mid2##*:}"
+curl -fsS "$URL/jellyfin/Items/$jitem/RemoteSearch/Subtitles/eng" -H "X-Emby-Authorization: $auth" | grep -q '^\[' || fail "Jellyfin refused the subtitle search"
 
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).

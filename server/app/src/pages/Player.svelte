@@ -11,7 +11,7 @@
   import jassubFont from 'jassub/dist/default.woff2?url';
   import { PgsRenderer } from 'libpgs';
   import pgsWorker from 'libpgs/dist/libpgs.worker.js?url';
-  import { api, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult } from '../lib/api';
+  import { api, ApiError, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
@@ -57,6 +57,7 @@
   let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help'>('');
   // Subtitle search (through the media server).
   const subLangs = [['en', 'English'], ['sv', 'Swedish'], ['no', 'Norwegian'], ['da', 'Danish'], ['fi', 'Finnish'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['nl', 'Dutch'], ['pl', 'Polish'], ['pt', 'Portuguese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
+  let subSetup = $state(false);
   let subLang = $state(app.settings?.subtitleLanguages?.[0] || 'en');
   const subHeights = [{ value: 100, label: 'Bottom' }, { value: 95, label: 'A little higher' }, { value: 90, label: 'Higher' }, { value: 80, label: 'Much higher' }];
   const qualities = [
@@ -739,9 +740,14 @@
     sheet = 'subsearch';
     subFound = null;
     subErr = '';
+    subSetup = false;
+    const lang = subLang;
     try {
-      subFound = await api.subSearch(item.id, subLang);
+      const found = await api.subSearch(item.id, lang);
+      if (lang === subLang) subFound = found;
     } catch (e) {
+      if (lang !== subLang) return;
+      subSetup = e instanceof ApiError && e.status === 409;
       subErr = (e as Error).message;
       subFound = [];
     }
@@ -1281,6 +1287,7 @@
       <p class="dim pad">Searching…</p>
     {:else if subErr}
       <p class="dim pad">{subErr}</p>
+      {#if subSetup && app.isAdmin}<button class="btn small" onclick={() => { sheet = ''; app.navigate('/settings/server'); }}>Open Settings</button>{/if}
     {:else if !subFound.length}
       <p class="dim pad">Nothing found in this language.</p>
     {/if}

@@ -46,6 +46,7 @@ var updater = new WebUpdater(http, opts, () => webSettings);
 var adminKey = Pairing.AdminKey(adminKeyFile);
 var server = ServerOptions.FromEnvironment();
 var jellyfin = new JellyfinAdmin(server.JellyfinUrl, opts.DataDir, http);
+var onlineSubtitles = new OnlineSubtitles(jellyfin);
 var households = new Households(opts, images, http, jellyfin);
 var hostHelper = new HostHelper(server.HelperSocket);
 var ingest = new Ingest(server, jellyfin, households, Path.Combine(opts.DataDir, "inbox.json"));
@@ -91,6 +92,17 @@ jellyfin.BecameReady += () =>
     {
         await EnsureDefaultLibrariesAsync();
         await households.EnsureAllSignedInAsync();
+        foreach (var a in accounts.All.Where(a => a.JellyfinUserId.Length > 0))
+        {
+            try
+            {
+                await jellyfin.AllowSubtitlesAsync(a.JellyfinUserId, CancellationToken.None);
+            }
+            catch (Exception e) when (e is HttpRequestException or JsonException)
+            {
+                AppLog.Warn($"server: couldn't let {a.Username} search for subtitles: {e.Message}");
+            }
+        }
     });
     ingest.Start();
 };
@@ -946,6 +958,23 @@ app.MapDelete("/api/play/{sid}", (string sid) =>
     return Results.Ok();
 });
 
+// The OpenSubtitles account behind subtitle search in the server's own library.
+app.MapGet("/api/admin/subtitles", async (CancellationToken ct) => Results.Ok(await onlineSubtitles.StatusAsync(ct)));
+app.MapPost("/api/admin/subtitles", (SubtitleAccountBody b) =>
+{
+    if (string.IsNullOrWhiteSpace(b.Username) || string.IsNullOrEmpty(b.Password))
+    {
+        return Results.Json(new { error = "Type your OpenSubtitles user name and password." }, statusCode: 400);
+    }
+    onlineSubtitles.Start(b.Username.Trim(), b.Password);
+    return Results.Ok();
+});
+app.MapDelete("/api/admin/subtitles", async (CancellationToken ct) =>
+{
+    await onlineSubtitles.DisconnectAsync(ct);
+    return Results.Ok(await onlineSubtitles.StatusAsync(ct));
+});
+
 // Subtitle search: through the item's server (OpenSubtitles on Plex, Jellyfin's subtitle plugins).
 var subResults = new ConcurrentDictionary<string, (string ItemId, SubtitleResult Result)>();
 app.MapGet("/api/subsearch", async (string id, string? lang, CancellationToken ct) =>
@@ -959,6 +988,10 @@ app.MapGet("/api/subsearch", async (string id, string? lang, CancellationToken c
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
+        if (jellyfin.ServerId.Length > 0 && src.Id.Contains(jellyfin.ServerId, StringComparison.Ordinal) && !await onlineSubtitles.ReadyAsync(cts.Token))
+        {
+            return Results.Json(new { error = "Subtitle search needs an OpenSubtitles account. An admin connects it once in Settings › Server.", setup = true }, statusCode: 409);
+        }
         var found = await src.SearchSubtitlesAsync(item, language, cts.Token);
         foreach (var r in found)
         {
@@ -1283,6 +1316,7 @@ internal sealed record WatchedBody(string Id, bool On, DateTimeOffset? When);
 internal sealed record CastBody(string Id, string Target, double Position);
 internal sealed record CastAddressBody(string? Address);
 internal sealed record CastControlBody(string Target, string Command);
+internal sealed record SubtitleAccountBody(string? Username, string? Password);
 internal sealed record SubFetchBody(string Session, string Result);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);
 internal sealed record RateBody(string Id, int Stars);

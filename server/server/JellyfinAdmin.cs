@@ -234,9 +234,22 @@ public sealed class JellyfinAdmin
         p["EnableVideoPlaybackTranscoding"] = true;
         p["EnableAudioPlaybackTranscoding"] = true;
         p["EnablePlaybackRemuxing"] = true;
+        p["EnableSubtitleManagement"] = true;   // off by default in Jellyfin, which then refuses "Find subtitles online"
         p["MaxParentalRating"] = maxRating;
         // Kids accounts also skip titles with no rating at all.
         p["BlockUnratedItems"] = maxRating == null ? new JsonArray() : new JsonArray("Movie", "Series", "Trailer");
+        await SendRawAsync(HttpMethod.Post, $"/Users/{userId}/Policy", p.ToJsonString(), ct);
+    }
+
+    /// <summary>Lets a user made by an older Lightcone Server search for subtitles. Leaves the rest of the policy alone.</summary>
+    public async Task AllowSubtitlesAsync(string userId, CancellationToken ct)
+    {
+        using var user = await GetAsync($"/Users/{userId}", ct);
+        if (JsonNode.Parse(user.RootElement.GetProperty("Policy").GetRawText()) is not JsonObject p || p["EnableSubtitleManagement"]?.GetValue<bool>() == true)
+        {
+            return;
+        }
+        p["EnableSubtitleManagement"] = true;
         await SendRawAsync(HttpMethod.Post, $"/Users/{userId}/Policy", p.ToJsonString(), ct);
     }
 
@@ -477,6 +490,50 @@ public sealed class JellyfinAdmin
         var req = new HttpRequestMessage(HttpMethod.Get, $"{Url}/Items/{Uri.EscapeDataString(itemId)}/Images/{Uri.EscapeDataString(type)}?maxHeight={maxHeight}&quality=85");
         Auth(req, _secrets.ApiKey);
         return await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    // ------------------------------------------------------------------ plugins
+
+    /// <summary>An installed plugin's version and status ("Active", "Restart", "NotSupported"…), or null.</summary>
+    public async Task<(string Version, string Status)?> PluginAsync(string id, CancellationToken ct)
+    {
+        using var doc = await GetAsync("/Plugins", ct);
+        var hits = doc.RootElement.EnumerateArray()
+            .Where(p => Guid.TryParse(p.GetProperty("Id").GetString(), out var g) && g == Guid.Parse(id))
+            .Select(p => (p.GetProperty("Version").GetString() ?? "", p.GetProperty("Status").GetString() ?? ""))
+            .ToList();
+        return hits.Count == 0 ? null : hits.OrderByDescending(h => h.Item2 == "Active").First();
+    }
+
+    /// <summary>Installs a plugin from Jellyfin's own catalogue. It loads at Jellyfin's next start.</summary>
+    public async Task InstallPluginAsync(string name, string id, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, $"/Packages/Installed/{Uri.EscapeDataString(name)}?assemblyGuid={id}", _secrets.ApiKey, null, ct);
+    }
+
+    public async Task<JsonObject> PluginConfigAsync(string id, CancellationToken ct)
+    {
+        using var doc = await GetAsync($"/Plugins/{id}/Configuration", ct);
+        return JsonNode.Parse(doc.RootElement.GetRawText()) as JsonObject ?? [];
+    }
+
+    public Task SetPluginConfigAsync(string id, JsonObject config, CancellationToken ct) =>
+        SendRawAsync(HttpMethod.Post, $"/Plugins/{id}/Configuration", config.ToJsonString(), ct);
+
+    /// <summary>Restarts Jellyfin (inside its container).</summary>
+    public async Task RestartAsync(CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, "/System/Restart", _secrets.ApiKey, null, ct);
+    }
+
+    /// <summary>A POST whose refusal the caller reads: the status and the answer's text.</summary>
+    public async Task<(HttpStatusCode Status, string Body)> TryPostAsync(string path, object body, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, Url + path);
+        Auth(req, _secrets.ApiKey);
+        req.Content = JsonContent.Create(body);
+        using var res = await _http.SendAsync(req, ct);
+        return (res.StatusCode, await res.Content.ReadAsStringAsync(ct));
     }
 
     // ------------------------------------------------------------------ health
