@@ -7,6 +7,7 @@ import { sound } from './lib/sound';
 import './lib/tv/android';
 import { tv, focus } from './lib/tv';
 import { installTizen } from './lib/tv/tizen';
+import { keepNew } from './lib/renew';
 import { shellUpdates } from './lib/tv/update.svelte';
 
 // TV mode (Android TV, Tizen): a shell on window, ?tv=<platform>, or the remembered choice.
@@ -23,6 +24,7 @@ import { music } from './lib/music.svelte';
 // iOS only lets audio start inside a user gesture: unlock the sound engine on the first touch.
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true, capture: true });
 history.scrollRestoration = 'manual';
+keepNew();
 window.addEventListener('popstate', () => app.onPop());
 const resize = () => {
   // TVs lay the app out on a 1152-wide canvas whatever their CSS size (960 on most Android TV boxes,
@@ -51,10 +53,13 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.().catch(() => {});
   // A tapped notification opens its page in the window that is already there.
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if (e.data?.type === 'open' && typeof e.data.path === 'string' && e.data.path.startsWith('/')) app.navigate(e.data.path);
+    if (e.data?.type === 'open' && e.data.path === '/requests') app.requests = true;
+    else if (e.data?.type === 'open' && typeof e.data.path === 'string' && e.data.path.startsWith('/')) app.navigate(e.data.path);
   });
 }
 
 if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = { app, sound, music };
 
-export default mount(App, { target: document.getElementById('app')! });
+const root = mount(App, { target: document.getElementById('app')! });
+app.takePlace();
+export default root;

@@ -28,6 +28,17 @@ async function cover(e) {
   return res;
 }
 
+// The app's page, for when the server can't be reached. A new version's page lets go of the last one's files.
+async function keepPage(res) {
+  const c = await caches.open(SHELL);
+  const [text, had] = await Promise.all([res.clone().text(), c.match('/').then((r) => r && r.text())]);
+  if (had && had !== text) {
+    const old = (await c.keys()).filter((k) => new URL(k.url).pathname.startsWith('/assets/') && !text.includes(new URL(k.url).pathname));
+    await Promise.all(old.map((k) => c.delete(k)));
+  }
+  await c.put('/', res);
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon.svg'])).then(() => self.skipWaiting()));
 });
@@ -64,8 +75,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(e.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put('/', copy));
+          // Not an error page from a server that is just restarting.
+          if (res.ok) e.waitUntil(keepPage(res.clone()).catch(() => {}));
           return res;
         })
         .catch(() => caches.match('/')),

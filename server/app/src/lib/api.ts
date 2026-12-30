@@ -189,6 +189,12 @@ export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
   onUnpaired = fn;
 }
 
+let answered: ((res: Response) => void) | null = null;
+/** Called with every answer from the server. */
+export function onAnswer(fn: (res: Response) => void) {
+  answered = fn;
+}
+
 /** The answer as text, for the page cache (cache.ts), which compares it with what it already has. */
 export const getText = (path: string) => send('GET', path);
 
@@ -208,6 +214,7 @@ async function send(method: string, path: string, body?: unknown): Promise<strin
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  answered?.(res);
   const text = await res.text();
   if (res.ok) return text;
   let data: any = null;

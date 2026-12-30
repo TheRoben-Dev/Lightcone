@@ -168,6 +168,11 @@ app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/stream") && !ctx.Reque
 
 // ---------------- security ----------------
 
+// Which build of the app the server has now, on every answer: a page of an older one loads itself again (renew.ts).
+var appBuild = File.Exists(Path.Combine(opts.WebRoot, "index.html"))
+    ? System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(opts.WebRoot, "index.html")), @"/assets/(index-[\w-]+\.js)").Groups[1].Value
+    : "";
+
 var jellyfinProxy = new JellyfinProxy(jellyfin, pairing, accounts, http);
 app.Use(async (ctx, next) =>
 {
@@ -181,6 +186,10 @@ app.Use(async (ctx, next) =>
         return;
     }
     var api = path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/stream/", StringComparison.Ordinal);
+    if (api && appBuild.Length > 0)
+    {
+        ctx.Response.Headers["X-Lightcone-App"] = appBuild;
+    }
     if (!api || ServerContext.IsOpen(path))
     {
         await next();

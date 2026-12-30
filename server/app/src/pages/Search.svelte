@@ -123,7 +123,7 @@
 <PageHeader title="Search">
   {#snippet actions()}
     {#if info?.ready && !boxed}
-      <button class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} onclick={() => app.navigate('/requests')} aria-label="Requests">
+      <button class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} aria-haspopup="dialog" onclick={() => (app.requests = true)} aria-label="Requests">
         <Icon name="bell" size={20} />{#if app.size !== 'compact'}<span>Requests</span>{/if}{#if info.openRequests}<span class="count">{info.openRequests}</span>{/if}
       </button>
     {/if}

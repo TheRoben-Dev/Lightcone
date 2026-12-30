@@ -19,7 +19,7 @@
   import Search from './pages/Search.svelte';
   import Browse from './pages/Browse.svelte';
   import Person from './pages/Person.svelte';
-  import Requests from './pages/Requests.svelte';
+  import RequestsPanel from './components/RequestsPanel.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
@@ -52,10 +52,20 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'requests' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
+    if (playing) app.requests = false;
+  });
+  // Notifications open /requests: Home, with the pop-up over it.
+  $effect(() => {
+    if (r.name !== 'requests' || !hello?.account) return;
+    // Once this page is drawn: a page can't be swapped in the middle of drawing one.
+    queueMicrotask(() => {
+      app.navigate('/', true);
+      app.requests = true;
+    });
   });
 
   // TV: put the focus ring on each new page (and on the first screen once the server answers).
@@ -177,8 +187,6 @@
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Browse id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'person'}
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Person id={r.params.id} /></svelte:boundary>{/key}
-        {:else if r.name === 'requests'}
-          <Requests />
         {:else if r.name === 'watchlist'}
           <Watchlist />
         {:else if r.name === 'memories'}
@@ -203,6 +211,7 @@
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
+  {#if app.requests && !playing}<RequestsPanel />{/if}
   <ItemMenu />
   <CollectSheet />
   <DownloadSheet />
@@ -243,11 +252,11 @@
     padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 162px);
   }
   .size-medium {
-    --rail: calc(76px + var(--safe-left));
+    --rail: calc(78px + var(--safe-left));
     --gutter: 20px;
   }
   .size-regular {
-    --rail: calc(232px + var(--safe-left));
+    --rail: calc(232px + var(--safe-left)); /* the menu and the gap before it (Nav) */
     --gutter: 32px;
   }
   .size-medium main,

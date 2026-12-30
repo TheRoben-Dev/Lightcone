@@ -42,6 +42,8 @@ class AppState {
   playing = $state(false);
   /** What's typed in the search field: the one in the side menu, or the Search page's own. */
   search = $state('');
+  /** The requests pop-up is open. */
+  requests = $state(false);
   controller = $state(false);
   /** Picking collections for this item (the sheet is open while set). */
   collecting = $state<import('./api').Item | null>(null);
@@ -89,8 +91,33 @@ class AppState {
   /** The scroll position the page being opened goes back to (0: the top), so lists draw far enough down. */
   returning = 0;
 
+  /** Loads the page being opened in the server's newer version of the app, if there is one (renew.ts). */
+  renew: ((y: number) => boolean) | null = null;
+
+  /** Before the page loads again: where it was scrolled to, and the pages behind it. */
+  keepPlace(y: number) {
+    try {
+      sessionStorage.setItem('lc.place', JSON.stringify({ url: location.href, y, scrolls: [...this.scrolls] }));
+    } catch {
+      /* private mode: it opens at the top */
+    }
+  }
+  takePlace() {
+    try {
+      const p = JSON.parse(sessionStorage.getItem('lc.place') ?? 'null');
+      sessionStorage.removeItem('lc.place');
+      if (p?.url !== location.href) return;
+      this.scrolls = new Map(p.scrolls);
+      this.returning = p.y;
+      if (p.y > 0) returnTo(p.y);
+    } catch {
+      /* it opens at the top */
+    }
+  }
+
   /** Swaps the page in one step: no transition, so the menu never moves and taps answer at once. */
   private show(y: number) {
+    if (this.renew?.(y)) return;
     stopReturning();
     this.returning = y;
     flushSync(() => (this.route = parse()));

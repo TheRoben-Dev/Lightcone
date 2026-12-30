@@ -128,7 +128,7 @@
       {/each}
     </div>
     {#if boxed && info?.ready}
-      <button class="item" class:on={current === 'requests'} onclick={() => go('/requests', 'requests')} aria-label="Requests" title="Requests">
+      <button class="item" class:on={app.requests} data-requests onclick={() => (app.requests = !app.requests)} aria-label="Requests" aria-haspopup="dialog" aria-expanded={app.requests}>
         <Icon name="bell" />
         <span class="label">Requests</span>
         {#if info.openRequests}<span class="count">{info.openRequests}</span>{/if}
@@ -190,26 +190,31 @@
   }
 
   .side {
+    /* A shape of its own, with the backdrop showing all round it. No blur: it would be redrawn with
+       every frame of the backdrop. */
     position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
+    top: max(var(--gap), var(--safe-top));
+    bottom: max(var(--gap), var(--safe-bottom));
+    left: calc(var(--gap) + var(--safe-left));
     z-index: 50;
-    width: calc(232px + var(--safe-left));
-    padding: calc(18px + var(--safe-top)) 14px calc(18px + var(--safe-bottom)) calc(14px + var(--safe-left));
+    --gap: 12px;
+    width: 220px;
+    padding: 16px 10px 10px;
     display: flex;
     flex-direction: column;
     gap: 3px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
     overflow-y: auto;
     scrollbar-width: none;
-    border-right: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    border: max(1px, var(--hairline)) solid color-mix(in srgb, var(--line) 75%, transparent);
+    border-radius: calc(var(--radius-lg) * 1.2);
+    box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.55);
   }
   .side.rail {
-    width: calc(76px + var(--safe-left));
+    --gap: 8px;
+    width: 70px;
     align-items: center;
-    padding-left: calc(10px + var(--safe-left));
-    padding-right: 10px;
+    padding-inline: 8px;
   }
   .brand {
     display: flex;
@@ -217,7 +222,7 @@
     gap: 12px;
     padding: 6px 10px 22px;
   }
-  .brand-gap { height: 16px; }
+  .brand-gap { height: 0; }
   .find {
     flex: none;
     display: flex;
