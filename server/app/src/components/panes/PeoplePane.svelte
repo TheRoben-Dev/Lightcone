@@ -3,7 +3,6 @@
   // settings; Kids accounts only see titles up to the age rating chosen here.
   import { get, post, put, del, type Account } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
-  import { sound } from '../../lib/sound';
   import Avatar from '../Avatar.svelte';
   import Icon from '../Icon.svelte';
   import Sheet from '../Sheet.svelte';
@@ -46,7 +45,6 @@
       };
       if (form.id) await put(`/api/admin/accounts/${form.id}`, body);
       else await post('/api/admin/accounts', body);
-      sound.play('success');
       form = null;
       load();
     } catch (err) {

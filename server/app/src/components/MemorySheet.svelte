@@ -3,7 +3,6 @@
   import { onDestroy } from 'svelte';
   import { api, elsewhere, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -53,7 +52,6 @@
   onDestroy(saveNote);
 
   function rate(n: number) {
-    sound.play('success');
     void save({ stars: n });
   }
   // Only films Lightcone doesn't have: their ticket is all there is to undo. Asked twice, for the note's sake.
@@ -100,7 +98,7 @@
     </div>
     <div class="actions">
       {#if ticket.inLibrary}
-        <button class="btn" onclick={() => { onclose(); sound.play('launch'); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
+        <button class="btn" onclick={() => { onclose(); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
       {/if}
       {#if ticket.inLibrary || elsewhere(ticket)}
         <button class="btn" onclick={() => { onclose(); app.navigate(itemPath(ticket.itemId)); }}>Movie page</button>

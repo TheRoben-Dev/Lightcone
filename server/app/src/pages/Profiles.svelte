@@ -2,7 +2,6 @@
   // Who's watching? Each account has its own watchlist, progress, ticket box and settings.
   // A PIN (or, for an admin without one, the password) guards switching on shared devices.
   import { api, avatarColors, type Account } from '../lib/api';
-  import { sound } from '../lib/sound';
   import CodeInput from '../components/CodeInput.svelte';
 
   let { profiles: initial, current = null, ondone, onforget }: { profiles?: Account[] | null; current?: string | null; ondone: () => void; onforget?: () => void } = $props();
@@ -22,7 +21,6 @@
   const needsPassword = (a: Account) => !a.hasPin && (a.role === 'owner' || a.role === 'admin') && a.hasPassword;
 
   async function choose(a: Account) {
-    sound.play('confirm');
     error = '';
     pin = '';
     password = '';
@@ -39,11 +37,9 @@
     busy = true;
     try {
       await api.selectProfile(a.id, p, pw);
-      sound.play('success');
       ondone();
     } catch (e) {
       error = (e as Error).message;
-      sound.play('error');
       pin = '';
       password = '';
     } finally {

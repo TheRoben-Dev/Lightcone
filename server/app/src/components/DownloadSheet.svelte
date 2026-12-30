@@ -2,7 +2,6 @@
   // Save a film or an episode as a file on this device: the original, or a smaller MP4 that any
   // phone or tablet plays. The browser does the downloading.
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
 
@@ -15,7 +14,6 @@
   ];
   function get(quality: string) {
     if (!item) return;
-    sound.play('confirm');
     const a = document.createElement('a');
     a.href = `/api/download?id=${encodeURIComponent(item.id)}&quality=${quality}`;
     a.download = '';

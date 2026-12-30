@@ -2,6 +2,8 @@
   // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
   // info; on phones everything stacks.
   import { locale } from '../lib/i18n.svelte';
+  import { untrack } from 'svelte';
+  import { fresh, peek } from '../lib/cache';
   import { api, fmtTime, type ItemPage, type Item, type Person, type About } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Row from '../components/Row.svelte';
@@ -11,7 +13,6 @@
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
-  import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
   import Sheet from '../components/Sheet.svelte';
   import FixSheet from '../components/FixSheet.svelte';
@@ -23,7 +24,6 @@
   let page = $state<ItemPage | null>(null);
   const trailer = $derived(page?.extras?.find((e) => e.kind === 'Trailer') ?? null);
   function playExtra(key: string) {
-    sound.play('confirm');
     app.navigate(`/play/${encodeURIComponent(key)}?start=0`);
   }
   let error = $state('');
@@ -32,24 +32,29 @@
   let about = $state<About | null>(null);
   let asking = $state(false);
 
+  function take(p: ItemPage, current: string) {
+    if (p.redirect) {
+      app.navigate(itemPath(p.redirect), true);
+      return;
+    }
+    page = p;
+    if (p.database) about = p.database;
+    else if (p.item.kind === 'movie' || p.item.kind === 'show') api.about(current).then((a) => { if (current === id) about = a; }).catch(() => {});
+    error = '';
+    if (p.seasons?.length && (season === null || !p.seasons.some((s) => s.key === season))) {
+      // Open on the season of the next episode to watch.
+      const next = p.next;
+      season = p.seasons.find((s) => s.episodes.some((e) => e.id === next?.id))?.key ?? p.seasons[0].key;
+    }
+  }
   $effect(() => {
     void app.dirty;
     const current = id;
-    api.item(current).then((p) => {
-      if (current !== id) return;
-      if (p.redirect) {
-        app.navigate(itemPath(p.redirect), true);
-        return;
-      }
-      page = p;
-      if (p.database) about = p.database;
-      else if (p.item.kind === 'movie' || p.item.kind === 'show') api.about(current).then((a) => { if (current === id) about = a; }).catch(() => {});
-      error = '';
-      if (p.seasons?.length && (season === null || !p.seasons.some((s) => s.key === season))) {
-        // Open on the season of the next episode to watch.
-        const next = p.next;
-        season = p.seasons.find((s) => s.episodes.some((e) => e.id === next?.id))?.key ?? p.seasons[0].key;
-      }
+    const path = `/api/item?id=${encodeURIComponent(current)}`;
+    const have = peek<ItemPage>(path);
+    if (have && !have.redirect) untrack(() => take(have, current));
+    fresh<ItemPage>(path).then((r) => {
+      if (r && current === id) take(r.data, current);
     }).catch((e) => (error = e.message));
   });
 
@@ -112,7 +117,6 @@
   const trivia = $derived(page?.trivia as { text: string; source: string; url: string } | null | undefined);
 
   function openPerson(p: Person) {
-    sound.play('confirm');
     if (p.sourceId === 'tmdb') app.navigate('/person/' + p.key.split(':')[2]);
     else app.navigate(`/cast/${encodeURIComponent(p.sourceId)}/${encodeURIComponent(p.key)}?name=${encodeURIComponent(p.name)}${p.photo ? `&photo=${encodeURIComponent(p.photo)}` : ''}`);
   }
@@ -148,7 +152,6 @@
     asking = false;
   }
   function pickSeason(k: number) {
-    sound.play('toggle');
     season = k;
   }
   function episodeTap(e: Item) {
@@ -171,7 +174,7 @@
       {:else if item.poster}<div class="bimg" style="background-image: url({item.poster})"></div>{/if}
     </div>
     <div class="top">
-      <button class="btn round glass" onclick={() => { sound.play('back'); app.back(); }} aria-label="Back"><Icon name="back" /></button>
+      <button class="btn round glass" onclick={() => { app.back(); }} aria-label="Back"><Icon name="back" /></button>
     </div>
 
     <section class="info">
@@ -214,7 +217,7 @@
           <button class="btn round" onclick={() => item && shuffleShow(item)} aria-label="Shuffle episodes" title="Shuffle episodes"><Icon name="shuffle" size={19} /></button>
         {/if}
         {#if page?.canCast && target}
-          <button class="btn round" onclick={() => { sound.play('confirm'); casting = true; }} aria-label="Play on another screen"><Icon name="tv" size={19} /></button>
+          <button class="btn round" onclick={() => { casting = true; }} aria-label="Play on another screen"><Icon name="tv" size={19} /></button>
         {/if}
         {#if trailer}
           <button class="btn" onclick={() => playExtra(trailer!.key)} aria-label="Trailer"><Icon name="trailer" size={18} />{#if app.size !== 'compact'}Trailer{/if}</button>
@@ -243,17 +246,17 @@
           </button>
         {/if}
         {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
-          <button class="btn round" onclick={() => { sound.play('confirm'); app.collecting = item!; }} aria-label="Your collections" title="Your collections"><Icon name="collection" size={19} /></button>
+          <button class="btn round" onclick={() => { app.collecting = item!; }} aria-label="Your collections" title="Your collections"><Icon name="collection" size={19} /></button>
         {/if}
         {#if page?.canDownload && !tv.on}
-          <button class="btn round" onclick={() => { sound.play('confirm'); app.downloading = item!; }} aria-label="Download" title="Download to this device"><Icon name="download" size={19} /></button>
+          <button class="btn round" onclick={() => { app.downloading = item!; }} aria-label="Download" title="Download to this device"><Icon name="download" size={19} /></button>
         {/if}
         {#if mine}
           <button class="btn" onclick={() => { newName = title; naming = true; }}><Icon name="edit" size={18} />Rename</button>
           <button class="btn" onclick={removeCollection}><Icon name="x" size={18} />Delete</button>
         {/if}
         {#if app.isAdmin && item.sourceName === 'Lightcone Server' && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
-          <button class="btn round" onclick={() => { sound.play('confirm'); fixing = true; }} aria-label="Edit" title="Fix match, details, artwork">
+          <button class="btn round" onclick={() => { fixing = true; }} aria-label="Edit" title="Fix match, details, artwork">
             <Icon name="edit" size={19} />
           </button>
         {/if}
@@ -349,7 +352,7 @@
         </ol>
       {:else if page?.children?.length}
         <div class="grid">
-          {#each page.children as c, i (c.id)}<Poster item={c} delay={Math.min(i, 16) * 25} />{/each}
+          {#each page.children as c, i (c.id)}<Poster item={c} />{/each}
         </div>
       {/if}
       {#if item.source === 'tmdb' && item.kind === 'show' && about?.seasons.length}

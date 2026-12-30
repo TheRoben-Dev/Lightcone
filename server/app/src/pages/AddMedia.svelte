@@ -6,7 +6,6 @@
   import { onDestroy } from 'svelte';
   import { get, post, del } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import { uploads, fmtBytes, type Upload, type UploadKind, type LibraryType, type UploadTarget } from '../lib/uploads.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
@@ -89,12 +88,10 @@
   }
   function setKind(k: UploadKind) {
     kind = k;
-    sound.play('move');
     save();
   }
   function choose(t: LibraryType, path: string) {
     chosen = { ...chosen, [t]: path };
-    sound.play('move');
     save();
   }
   const shortPath = (p: string) => {
@@ -126,7 +123,6 @@
       app.notify(missing.length ? `Add a ${typeLabel[missing[0]]} library first.` : 'Pick where the files go first.', 'error');
       return;
     }
-    sound.play('confirm');
     uploads.add(files, target());
   }
   function onDrop(e: DragEvent) {
@@ -195,7 +191,6 @@
         library: fLibrary && ofType(fType).some((d) => d.path === fLibrary) ? fLibrary : pathFor(fType),
       });
       if (r.status === 'filed') {
-        sound.play('success');
         app.notify('Filed. It shows up in your library in a minute.', 'good');
         fixing = null;
       } else {

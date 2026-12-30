@@ -2,7 +2,6 @@
   // Settings › Server: the one TMDB key that lets everyone search and browse titles.
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
 
   let ready = $state<boolean | null>(null);
@@ -16,7 +15,6 @@
     try {
       ready = (await api.setTmdbKey(key)).ready;
       key = '';
-      sound.play('success');
       app.notify('The movie database is connected.', 'good');
     } catch (err) {
       app.notify((err as Error).message, 'error');

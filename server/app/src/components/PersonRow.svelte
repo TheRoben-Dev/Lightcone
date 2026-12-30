@@ -3,7 +3,6 @@
   import type { Person } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
-  import { sound } from '../lib/sound';
 
   let { title, people }: { title: string; people: Person[] } = $props();
 </script>
@@ -12,7 +11,7 @@
   <h2 class="label">{title}</h2>
   <div class="scroll-x people">
     {#each people as p, i (i)}
-      <button class="person" onclick={() => { sound.play('confirm'); app.navigate('/person/' + p.key.split(':')[2]); }}>
+      <button class="person" onclick={() => { app.navigate('/person/' + p.key.split(':')[2]); }}>
         <span class="face" style="--tile: {tileColor(p.name, app.theme)}">
           {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}{/if}
         </span>

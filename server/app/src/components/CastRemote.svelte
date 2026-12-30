@@ -5,7 +5,6 @@
   import { gcast } from '../lib/gcast.svelte';
   import { music } from '../lib/music.svelte';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import { itemPath } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -25,7 +24,6 @@
 
   function ctl(command: string, value?: number) {
     if (!p) return;
-    sound.play(command === 'play' || command === 'pause' ? 'toggle' : 'confirm');
     return gcast.control(p.key, command, value);
   }
   async function seek(to: number) {
@@ -44,14 +42,14 @@
   {@const it = bar.item}
   <div class="cbar glass-bar" class:up={!!music.current} role="region" aria-label="Playing on a screen">
     <span class="line" style="transform: scaleX({bar.duration ? gcast.position(bar) / bar.duration : 0})"></span>
-    <button class="hit" onclick={() => { sound.play('confirm'); gcast.open = bar.key; }} aria-label="Open the remote">
+    <button class="hit" onclick={() => { gcast.open = bar.key; }} aria-label="Open the remote">
       <span class="art">{#if it.poster}<img src={it.poster} alt="" />{:else}<Icon name="tv" size={18} />{/if}</span>
       <span class="txt">
         <span class="tt" translate="no">{it.kind === 'episode' ? `${it.parentTitle ?? ''} · E${it.index ?? '?'}` : it.title}</span>
         <span class="ta">{bar.stillWatching ? 'Still watching?' : `Playing on ${bar.name}`}</span>
       </span>
     </button>
-    <button class="ctl" onclick={() => { sound.play('toggle'); void gcast.control(bar.key, bar.state === 'playing' ? 'pause' : 'play'); }} aria-label={bar.state === 'playing' ? 'Pause' : 'Play'}>
+    <button class="ctl" onclick={() => { void gcast.control(bar.key, bar.state === 'playing' ? 'pause' : 'play'); }} aria-label={bar.state === 'playing' ? 'Pause' : 'Play'}>
       {#if bar.state === 'loading'}<span class="spin"></span>{:else}<Icon name={bar.state === 'playing' ? 'pause' : 'play'} size={22} />{/if}
     </button>
   </div>

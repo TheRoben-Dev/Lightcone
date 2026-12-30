@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 // App-wide state: route, layout size class, settings and theme, toasts.
 import { setLanguage } from './i18n.svelte';
 import { api, type Account, type AppSettings, type WebSettings } from './api';
@@ -57,15 +58,18 @@ class AppState {
     return 'regular';
   }
 
+  /** Where each page of this visit was scrolled to, by its depth in the history. */
+  private scrolls = new Map<number, number>();
+  private depth = history.state?.depth ?? 0;
+
   navigate(path: string, replace = false) {
     if (path === location.pathname + location.search) return;
-    const go = () => {
-      if (replace) history.replaceState({}, '', path);
-      else history.pushState({ depth: (history.state?.depth ?? 0) + 1 }, '', path);
-      this.route = parse();
-      window.scrollTo({ top: 0 });
-    };
-    transition(go);
+    if (replace) history.replaceState(history.state, '', path);
+    else {
+      this.scrolls.set(this.depth, window.scrollY);
+      history.pushState({ depth: ++this.depth }, '', path);
+    }
+    this.show(0);
   }
 
   back(fallback = '/') {
@@ -74,7 +78,21 @@ class AppState {
   }
 
   onPop() {
-    transition(() => (this.route = parse()));
+    this.scrolls.set(this.depth, window.scrollY);
+    this.depth = history.state?.depth ?? 0;
+    this.show(this.scrolls.get(this.depth) ?? 0);
+  }
+
+  /** The scroll position the page being opened goes back to (0: the top), so lists draw far enough down. */
+  returning = 0;
+
+  /** Swaps the page in one step: no transition, so the menu never moves and taps answer at once. */
+  private show(y: number) {
+    stopReturning();
+    this.returning = y;
+    flushSync(() => (this.route = parse()));
+    window.scrollTo(0, y);
+    if (y > 0 && Math.abs(window.scrollY - y) > 2) returnTo(y);
   }
 
   async loadSettings() {
@@ -92,7 +110,7 @@ class AppState {
     applyTheme(this.theme);
     document.documentElement.style.setProperty('--poster', String((s?.posterSize ?? 100) / 100));
     document.documentElement.classList.toggle('reduce-motion', !!s?.reduceMotion);
-    sound.configure(this.theme.id, s?.soundVolume ?? 50, !!s?.projectorHum);
+    sound.configure(s?.soundVolume ?? 50, !!s?.projectorHum);
   }
 
   async save(patch: Partial<AppSettings>) {
@@ -120,17 +138,30 @@ class AppState {
   notify(text: string, kind: 'info' | 'error' | 'good' = 'info') {
     const id = Date.now();
     this.toast = { text, kind, id };
-    if (kind === 'error') sound.play('error');
     setTimeout(() => {
       if (this.toast?.id === id) this.toast = null;
     }, 3200);
   }
 }
 
-function transition(fn: () => void) {
-  const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-  if (d.startViewTransition && !document.documentElement.classList.contains('reduce-motion')) d.startViewTransition(fn);
-  else fn();
+let stopReturning = () => {};
+/** A page still loading is too short to scroll: keep trying as it grows, until it's there or the person scrolls. */
+function returnTo(y: number) {
+  const grow = new ResizeObserver(() => {
+    window.scrollTo(0, y);
+    if (Math.abs(window.scrollY - y) <= 2) stop();
+  });
+  const timer = setTimeout(() => stop(), 4000);
+  const mine = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const stop = () => {
+    grow.disconnect();
+    clearTimeout(timer);
+    for (const e of mine) window.removeEventListener(e, stop, true);
+    stopReturning = () => {};
+  };
+  for (const e of mine) window.addEventListener(e, stop, true);
+  stopReturning = stop;
+  grow.observe(document.body);
 }
 
 export const app = new AppState();

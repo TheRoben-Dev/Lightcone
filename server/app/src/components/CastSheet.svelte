@@ -5,7 +5,6 @@
   import { api, deviceCaps, type CastPlayBody, type CastTarget, type Item } from '../lib/api';
   import { gcast } from '../lib/gcast.svelte';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
 
@@ -41,12 +40,10 @@
     screenErr = '';
     try {
       await gcast.play({ ...how, id: item.id, target: t.key, position });
-      sound.play('success');
       onclose();
       ongcast?.();
     } catch (e) {
       screenErr = (e as Error).message;
-      sound.play('error');
     } finally {
       busy = '';
     }
@@ -79,12 +76,10 @@
     err = '';
     try {
       await api.cast(item.id, t.key, position);
-      sound.play('success');
       on = t;
       oncast?.();
     } catch (e) {
       err = (e as Error).message;
-      sound.play('error');
     } finally {
       busy = '';
     }
@@ -92,7 +87,6 @@
 
   async function ctl(command: string) {
     if (!on) return;
-    sound.play('confirm');
     try {
       await api.castControl(on.key, command);
       if (command === 'Stop') {

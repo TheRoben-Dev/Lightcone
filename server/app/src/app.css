@@ -115,6 +115,15 @@ img {
   -webkit-user-drag: none;
   user-select: none;
 }
+/* Windows and Linux scrollbars take room: keep it reserved so pages don't shift sideways between tabs. */
+html:not(.tv) {
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--line) transparent;
+}
+:where(button, a, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
 ::selection {
   background: rgba(var(--accent-rgb), 0.4);
 }
@@ -156,13 +165,19 @@ html[data-chamfer='1'] .chamfer {
   white-space: nowrap;
 }
 .btn:active {
-  transform: scale(0.96);
+  transform: scale(0.98);
+}
+@media (hover: hover) {
+  .btn:hover { background: color-mix(in srgb, var(--panel-hi) 82%, var(--text)); }
+  .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
+  .btn.ghost:hover { background: rgba(var(--text-rgb), 0.08); }
+  .chip:not(.on):hover { background: var(--panel-hi) !important; border-color: var(--dim); }
 }
 .btn.primary {
   background: var(--accent);
   color: var(--on-accent);
   border-color: transparent;
-  box-shadow: 0 var(--bevel) 0 0 rgba(0, 0, 0, 0.55), 0 8px 24px -8px rgba(var(--accent-rgb), calc(var(--glow) * 4));
+  box-shadow: 0 var(--bevel) 0 0 rgba(0, 0, 0, 0.55);
 }
 .btn.ghost {
   background: transparent;
@@ -220,31 +235,6 @@ html[data-theme='dossier'] {
 }
 .scroll-x::-webkit-scrollbar {
   display: none;
-}
-
-/* Page transitions (View Transitions API where Safari has it). */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.32s;
-  animation-timing-function: var(--ease);
-}
-::view-transition-old(root) {
-  animation-name: vt-out;
-}
-::view-transition-new(root) {
-  animation-name: vt-in;
-}
-@keyframes vt-out {
-  to {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-}
-@keyframes vt-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
 }
 
 @keyframes rise {
@@ -444,7 +434,7 @@ html[data-theme='dossier'] :is(.panel, .hero):not(.sheet) {
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
 }
 html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-right-color: var(--line); }
-html[data-theme='dossier'] .side .item .glow { background: #2a2a2f; box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+html[data-theme='dossier'] .side .item.on { background: #2a2a2f; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
 html[data-theme='dossier'] .brand .word::after { content: '.'; color: var(--signal); }
 html[data-theme='dossier'] .chip.on { background: var(--accent); color: var(--bg); }
 /* The accent is the colour of paper here, so what's printed on a ticket uses the red. */

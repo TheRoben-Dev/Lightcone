@@ -133,7 +133,6 @@
   onMount(() => {
     music.pause();
     app.playing = true;
-    sound.duck = 1;
     if (native) {
       nv = new NativeVideo();
       video = nv as unknown as HTMLVideoElement;
@@ -243,7 +242,6 @@
       nv?.dispose();
       document.documentElement.classList.remove('lc-native-video');
       app.playing = false;
-      sound.duck = 0;
       sound.setFilmPlaying(false);
     };
   });
@@ -522,7 +520,6 @@
   function toggle() {
     if (video.paused) video.play();
     else video.pause();
-    sound.play('toggle');
   }
 
   function skip(by: number) {
@@ -562,7 +559,6 @@
   }
 
   function close() {
-    sound.play('back');
     fullscreen.exit();
     session.end();
     app.back(item ? itemPath(item.id) : '/');
@@ -637,8 +633,8 @@
     if (pointers.size === 2 && pinchStart) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d / pinchStart > 1.25 && !fill) { fill = true; sound.play('toggle'); pinchStart = 0; }
-      if (d / pinchStart < 0.8 && fill) { fill = false; sound.play('toggle'); pinchStart = 0; }
+      if (d / pinchStart > 1.25 && !fill) { fill = true; pinchStart = 0; }
+      if (d / pinchStart < 0.8 && fill) { fill = false; pinchStart = 0; }
       return;
     }
     if (dragStart && Math.abs(e.clientX - dragStart.x) > 14) {
@@ -758,11 +754,9 @@
       const track = await api.subFetch(res.session, r.id);
       res = { ...res, subtitles: [...res.subtitles, track] };
       pickSub(track.index);
-      sound.play('success');
       sheet = '';
     } catch (e) {
       subErr = (e as Error).message;
-      sound.play('error');
     } finally {
       subBusy = '';
     }
@@ -781,7 +775,6 @@
   async function nextTrailer(all = false) {
     if (!trailer) return;
     if (all) trailers = [];
-    sound.play('move');
     const next = trailers[0];
     if (next) {
       trailers = trailers.slice(1);
@@ -911,7 +904,6 @@
     if (!fsOk) return;
     if (fullscreen.on) fullscreen.exit();
     else fullscreen.enter();
-    sound.play('toggle');
   }
 
   const sleepOptions = $derived([
@@ -1125,20 +1117,20 @@
       </div>
       <div class="tools">
         {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
-          <button class="btn ghost" onclick={() => { sheet = 'audio'; sound.play('confirm'); }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
+          <button class="btn ghost" onclick={() => { sheet = 'audio'; }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
         {#if (canCast || airplay) && !trailer}
-          <button class="btn ghost" onclick={() => { video.pause(); casting = true; sound.play('confirm'); }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
+          <button class="btn ghost" onclick={() => { video.pause(); casting = true; }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
         {/if}
         {#if res && !trailer && item && !id.startsWith('extra:')}
-          <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; sound.play('confirm'); }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
+          <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
         {/if}
         {#if chapters.length && !trailer}
-          <button class="btn ghost" onclick={() => { sheet = 'chapters'; sound.play('confirm'); }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
+          <button class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
         {/if}
-        <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); sound.play('toggle'); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
+        <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
         {#if !trailer}
-          <button class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; sound.play('confirm'); }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
+          <button class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
         {/if}
         {#if res}<span class="mode" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
         <span class="space"></span>

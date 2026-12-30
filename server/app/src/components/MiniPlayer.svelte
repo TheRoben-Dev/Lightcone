@@ -4,14 +4,12 @@
   import { music } from '../lib/music.svelte';
   import { tileColor } from '../lib/themes';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
 
   const t = $derived(music.current);
   const frac = $derived(music.duration ? Math.min(1, music.position / music.duration) : 0);
 
   function openNow() {
-    sound.play('confirm');
     music.open = true;
   }
 </script>

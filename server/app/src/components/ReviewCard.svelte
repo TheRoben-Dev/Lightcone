@@ -5,7 +5,6 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import TicketStub from './TicketStub.svelte';
 
   const r = app.review!;
@@ -16,7 +15,6 @@
   const words = ['', 'Not for me', 'It was OK', 'Good', 'Really good', 'Loved it'];
 
   onMount(() => {
-    sound.play('launch');
     queueMicrotask(() => stub?.print());
   });
 
@@ -29,7 +27,6 @@
     if (rated) return;
     rated = true;
     shown = n;
-    sound.play('success');
     void api.rate(r.ticket?.itemId ?? r.item.id, n).catch(() => {});
     app.notify(n === 1 ? 'Rated 1 star' : `Rated ${n} stars`, 'good');
     if (stub) await stub.tear();

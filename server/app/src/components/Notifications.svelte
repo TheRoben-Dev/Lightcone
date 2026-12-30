@@ -3,7 +3,6 @@
   // for that has arrived. They come through while Lightcone is closed.
   import { api, get, post, del } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
   import Toggle from './Toggle.svelte';
   import HttpsHelp from './HttpsHelp.svelte';
@@ -60,7 +59,6 @@
         const sub = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) })).toJSON();
         await post('/api/push', { endpoint: sub.endpoint, p256dh: sub.keys?.p256dh, auth: sub.keys?.auth });
         on = true;
-        sound.play('success');
       } else {
         await del('/api/push');
         await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe();

@@ -4,7 +4,6 @@
   import { api, type About } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { locale } from '../lib/i18n.svelte';
-  import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -54,7 +53,7 @@
   {#if item}
     <div class="days">
       {#each days as d (d.label)}
-        <button class="row" disabled={busy} onclick={() => { sound.play('confirm'); void save(d.day); }}>
+        <button class="row" disabled={busy} onclick={() => { void save(d.day); }}>
           <Icon name="ticket" /><span>{d.label}</span><span class="dim" translate="no">{show(d.day)}</span>
         </button>
       {/each}

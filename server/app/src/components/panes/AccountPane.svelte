@@ -2,7 +2,6 @@
   // Your account: name and colour on Who's watching, password, PIN, and signing out.
   import { api, avatarColors } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
-  import { sound } from '../../lib/sound';
   import Avatar from '../Avatar.svelte';
   import Icon from '../Icon.svelte';
   import Notifications from '../Notifications.svelte';
@@ -19,7 +18,6 @@
   async function saveLook(patch: { displayName?: string; color?: number }) {
     try {
       app.account = await api.saveMe(patch);
-      sound.play('confirm');
     } catch (e) {
       app.notify((e as Error).message, 'error');
     }

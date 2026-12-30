@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, whenUnpaired, type Account, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
+  import { forgetPages, warmTabs } from './lib/cache';
   import { edgeSwipe } from './lib/gestures';
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
@@ -36,7 +37,6 @@
   import CastRemote from './components/CastRemote.svelte';
   import { gcast } from './lib/gcast.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
-  import Ambient from './components/Ambient.svelte';
   import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
@@ -67,13 +67,17 @@
 
   async function boot() {
     failed = '';
+    forgetPages();
     try {
       hello = await api.hello();
       app.version = hello.version;
       app.account = hello.account ?? null;
       app.clips = !!hello.clips;
       app.switching = false;
-      if (hello.paired && hello.account) await app.loadSettings();
+      if (hello.paired && hello.account) {
+        await app.loadSettings();
+        if (!tv.on) warmTabs();
+      }
     } catch (e) {
       failed = (e as Error).message || 'Can’t reach the Lightcone server.';
     }
@@ -92,6 +96,7 @@
   onMount(() => {
     whenUnpaired((why) => {
       if (!hello) return;
+      forgetPages();
       hello = why === 'no-account' ? { ...hello, account: null } : { ...hello, paired: false, account: null };
       app.account = null;
     });
@@ -191,7 +196,6 @@
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
-  <Ambient />
   <ItemMenu />
   <CollectSheet />
   <DownloadSheet />
@@ -214,7 +218,6 @@
   }
   main {
     min-height: 100dvh;
-    view-transition-name: page;
     background: transparent;
   }
   .size-compact {

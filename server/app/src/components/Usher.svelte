@@ -1,12 +1,17 @@
+<script lang="ts" module>
+  /** The last card, so Home opens with it in place. The page asks again right away. */
+  let last: { account?: string; pick: import('../lib/api').UsherPick | null } | null = null;
+</script>
+
 <script lang="ts">
   // Usher's pick: one film that is over in time. By day any length goes until you choose a time; in
   // the evening the usual end applies. A long window also gets a line-up of films to watch in order.
   // The server counts on this device's clock; end times are counted again every minute.
+  import { untrack } from 'svelte';
   import { locale } from '../lib/i18n.svelte';
   import { api, type UsherPick } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { play } from '../lib/actions';
-  import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
 
   // The choice belongs to today: a time until it has passed, "any" for the rest of the sitting.
@@ -22,7 +27,7 @@
   }
 
   let choice = $state<Choice | null>(stored());
-  let pick = $state<UsherPick | null>(null);
+  let pick = $state<UsherPick | null>(last && last.account === app.account?.id ? last.pick : null);
   let busy = $state(false);
   let asked = 0;
 
@@ -32,7 +37,10 @@
     busy = !quiet;
     try {
       const r = await api.usher(choice?.by ?? null, another);
-      if (mine === asked) pick = r;
+      if (mine === asked) {
+        pick = r;
+        last = { account: app.account?.id, pick: r };
+      }
     } catch {
       if (mine === asked && !quiet) pick = null;
     } finally {
@@ -41,7 +49,7 @@
   }
   $effect(() => {
     void app.dirty;
-    load();
+    untrack(() => load('', !!pick));
   });
   $effect(() => {
     const again = () => document.visibilityState === 'visible' && !busy && void load('', true);
@@ -61,7 +69,6 @@
     } catch {
       /* private mode: it lasts until the page closes */
     }
-    sound.play('move');
     // A late time chosen in the evening is when evenings usually end; one chosen by day is just for today.
     const hour = new Date(until).getHours();
     if (by !== 'any' && pick?.evening && (hour >= 20 || hour < 5)) {
@@ -85,7 +92,6 @@
 
   function playLineup() {
     if (!lineup) return;
-    sound.play('launch');
     app.navigate(`/play/${encodeURIComponent(lineup.films[0].item.id)}?list=${encodeURIComponent(lineup.id)}`);
   }
 </script>
@@ -105,7 +111,7 @@
         <div class="buttons">
           {#if film}
             <button class="btn primary" onclick={() => play(film)}><Icon name="play" size={18} />Play</button>
-            <button class="btn" onclick={() => { sound.play('confirm'); load('pick'); }}>Another pick</button>
+            <button class="btn" onclick={() => { load('pick'); }}>Another pick</button>
           {/if}
           <label class="ends btn">
             <span>Ends by</span>
@@ -140,7 +146,7 @@
         </ol>
         <div class="buttons">
           <button class="btn primary" onclick={playLineup}><Icon name="play" size={18} />Play in order</button>
-          <button class="btn" onclick={() => { sound.play('confirm'); load('lineup'); }}>Another line-up</button>
+          <button class="btn" onclick={() => { load('lineup'); }}>Another line-up</button>
         </div>
       </div>
     {/if}
@@ -151,8 +157,7 @@
   .usher {
     margin: 0 var(--gutter) 28px;
     padding: 14px;
-    border: 1px solid rgba(var(--accent-rgb), 0.45);
-    animation: rise 0.6s var(--ease) both;
+    border: 1px solid var(--line);
     transition: opacity 0.2s;
   }
   .one {

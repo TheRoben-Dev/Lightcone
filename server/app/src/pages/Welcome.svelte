@@ -25,7 +25,6 @@
     error = (e as Error).message;
     shake = true;
     setTimeout(() => (shake = false), 450);
-    sound.play('error');
   }
 
   async function setup(e: Event) {
@@ -36,7 +35,6 @@
     try {
       await api.setup({ code, username, password, displayName: displayName || username, deviceName });
       sound.unlock();
-      sound.play('success');
       ondone();
     } catch (err) {
       fail(err);
@@ -52,7 +50,6 @@
     try {
       await api.login(username, password, deviceName);
       sound.unlock();
-      sound.play('success');
       ondone();
     } catch (err) {
       fail(err);
@@ -68,7 +65,6 @@
     try {
       const r = await api.pair(c, deviceName);
       sound.unlock();
-      sound.play('success');
       onprofiles(r.profiles);
     } catch (err) {
       fail(err);

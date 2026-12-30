@@ -79,6 +79,10 @@ builder.Services.Configure<JsonOptions>(o =>
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
 });
+// A library of a few thousand titles is megabytes of JSON, and phones often reach this over a slow
+// link. Lists and the app's own files go out compressed; pictures, video and Jellyfin's answers don't.
+builder.Services.AddResponseCompression(o => o.MimeTypes =
+    ["application/json", "text/html", "text/css", "text/javascript", "application/javascript", "image/svg+xml", "font/ttf", "application/x-font-ttf"]);
 var app = builder.Build();
 
 jellyfin.BecameReady += () =>
@@ -137,6 +141,8 @@ if (hostHelper.Available)
     };
 }
 _ = Task.Run(() => updater.LoopAsync(() => clips.Busy || households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
+
+app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/stream") && !ctx.Request.Path.StartsWithSegments("/jellyfin"), b => b.UseResponseCompression());
 
 // ---------------- security ----------------
 

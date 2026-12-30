@@ -5,7 +5,6 @@
   import { fmtTime } from '../lib/api';
   import { tileColor } from '../lib/themes';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
 
   const t = $derived(music.current);
@@ -19,7 +18,6 @@
   const frac = $derived(music.duration ? Math.min(1, shown / music.duration) : 0);
 
   function close() {
-    sound.play('back');
     music.open = false;
     showQueue = false;
   }
@@ -105,7 +103,7 @@
         </div>
 
         <div class="extra">
-          <button class="side" class:on={showQueue} onclick={() => { showQueue = !showQueue; sound.play('toggle'); }} aria-label="Queue"><Icon name="queue" size={20} /></button>
+          <button class="side" class:on={showQueue} onclick={() => { showQueue = !showQueue; }} aria-label="Queue"><Icon name="queue" size={20} /></button>
           <button class="side" onclick={() => music.stop()} aria-label="Stop and close"><Icon name="x" size={20} /></button>
         </div>
       </div>
