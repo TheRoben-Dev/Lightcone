@@ -122,6 +122,17 @@ html:not(.tv) {
   scrollbar-gutter: stable;
   scrollbar-color: var(--line) transparent;
 }
+/* Anything that changes colour does it softly. Parts with a transition of their own keep that. */
+:where(button, a, summary, input, select, textarea, label, .panel, .chip) {
+  transition: color 0.18s, background-color 0.18s, border-color 0.18s, opacity 0.18s, transform 0.2s var(--ease);
+}
+details::details-content {
+  opacity: 0;
+  transition: opacity 0.24s ease-out;
+}
+details[open]::details-content {
+  opacity: 1;
+}
 :where(button, a, select, [tabindex]):focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;

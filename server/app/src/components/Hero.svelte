@@ -1,6 +1,7 @@
 <script lang="ts">
   // The film up front on Home: the poster blown up into a soft backdrop with the
   // sharp poster, title and a Play button over it.
+  import { appear, fold } from '../lib/motion';
   import Cover from './Cover.svelte';
   import type { Item } from '../lib/api';
   import Icon from './Icon.svelte';
@@ -22,19 +23,19 @@
 <section class="hero chamfer" style="--tile: {tileColor(title, app.theme)}">
   {#if item.poster}
     {#key item.poster}
-      <div class="back"><Cover src={item.poster} /></div>
+      <div in:appear class="back"><Cover src={item.poster} /></div>
     {/key}
   {/if}
   <div class="shade"></div>
   <div class="content">
     {#if item.poster}
-      <div class="poster chamfer"><Cover src={item.poster} /></div>
+      <div transition:fold class="poster chamfer"><Cover src={item.poster} /></div>
     {/if}
     <div class="text">
       <span class="kicker label">{resume ? 'Continue watching' : 'Recently added'}</span>
       <h2 class="label" translate="no">{title}</h2>
       <p class="meta dim">{meta}</p>
-      {#if item.overview && app.size !== 'compact'}<p class="ov" translate="no">{item.overview}</p>{/if}
+      {#if item.overview && app.size !== 'compact'}<p transition:fold class="ov" translate="no">{item.overview}</p>{/if}
       {#if app.size !== 'compact'}{@render buttons()}{/if}
     </div>
     {#if app.size === 'compact'}{@render buttons()}{/if}
@@ -44,7 +45,7 @@
 {#snippet buttons()}
       <div class="buttons">
         {#if item.playable}
-          <button class="btn primary" onclick={() => play(item)}>
+          <button transition:fold class="btn primary" onclick={() => play(item)}>
             <Icon name="play" size={18} />{resume && left > 0 ? `Resume · ${fmtTime(left)} left` : 'Play'}
           </button>
         {/if}

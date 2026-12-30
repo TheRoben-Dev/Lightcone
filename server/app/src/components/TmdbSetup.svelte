@@ -1,5 +1,6 @@
 <script lang="ts">
   // Settings › Server: the one TMDB key that lets everyone search and browse titles.
+  import { appear } from '../lib/motion';
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
@@ -31,13 +32,13 @@
 <h3>Movie database</h3>
 <div class="group panel">
   {#if ready}
-    <div class="srow">
+    <div in:appear class="srow">
       <span class="ico ok"><Icon name="check" size={18} /></span>
       <span class="stext"><span>TMDB connected</span><span class="dim small">Search finds any movie, show or anime.</span></span>
       <button class="btn ghost small" onclick={remove}>Disconnect</button>
     </div>
   {:else if ready === false}
-    <form onsubmit={save}>
+    <form in:appear onsubmit={save}>
       <p>Paste a free TMDB key and Search finds any movie, show or anime, not just what’s on this server.</p>
       <ol class="dim">
         <li>Make an account at themoviedb.org.</li>

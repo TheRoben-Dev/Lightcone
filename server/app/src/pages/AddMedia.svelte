@@ -2,6 +2,7 @@
   // Add media: say what the files are and which drive they go to, then drop them (or a whole season
   // folder). They're written straight onto that drive; the server works out what each one is, names it
   // the way Jellyfin likes and files it into the library. Files it isn't sure about wait here for a quick confirm.
+  import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
   import { get, post, del } from '../lib/api';
@@ -220,34 +221,34 @@
       <span class="dim small">What is it?</span>
       <div class="seg" role="radiogroup" aria-label="What is it?">
         {#each kinds as o (o.k)}
-          <button role="radio" aria-checked={kind === o.k} class:on={kind === o.k} onclick={() => setKind(o.k)}>{o.label}</button>
+          <button transition:fold role="radio" aria-checked={kind === o.k} class:on={kind === o.k} onclick={() => setKind(o.k)}>{o.label}</button>
         {/each}
       </div>
     </div>
     {#if !dests}
-      <p class="dim small">Looking at your library folders…</p>
+      <p in:appear class="dim small">Looking at your library folders…</p>
     {:else}
       {#each typesFor(kind) as t (t)}
-        <div class="drives">
+        <div transition:fold class="drives">
           <span class="dim small">{kind === 'auto' ? `${typeLabel[t]} go to` : 'Goes to'}</span>
           {#if !ofType(t).length}
-            <p class="small none">No {typeLabel[t]} library yet.{#if app.isAdmin} <button class="inline" onclick={() => app.navigate('/settings/libraries')}>Add one in Settings › Libraries</button>{/if}</p>
+            <p in:appear class="small none">No {typeLabel[t]} library yet.{#if app.isAdmin} <button transition:fold class="inline" onclick={() => app.navigate('/settings/libraries')}>Add one in Settings › Libraries</button>{/if}</p>
           {:else}
-            <div class="drive-list">
+            <div in:appear class="drive-list">
               {#each ofType(t) as d (d.path)}
-                <button class="drive" class:on={pathFor(t) === d.path} disabled={!d.writable} onclick={() => choose(t, d.path)} title={d.path}>
+                <button transition:fold class="drive" class:on={pathFor(t) === d.path} disabled={!d.writable} onclick={() => choose(t, d.path)} title={d.path}>
                   <span class="ico"><Icon name={d.network ? 'wifi' : 'disk'} size={18} /></span>
                   <span class="text">
-                    <span class="name">{#if new Set(ofType(t).map((x) => x.library)).size > 1}{d.library} <span class="dim">· {d.network ? 'Network' : 'Local disk'}</span>{:else}{d.network ? 'Network share' : 'Local disk'}{/if}</span>
+                    <span class="name">{#if new Set(ofType(t).map((x) => x.library)).size > 1}{d.library} <span in:appear class="dim">· {d.network ? 'Network' : 'Local disk'}</span>{:else}{d.network ? 'Network share' : 'Local disk'}{/if}</span>
                     <span class="dim small path">{shortPath(d.path)}</span>
                     {#if d.writable}
-                      <span class="bar meter" class:low={d.free != null && d.free < 50e9}><i style="width: {used(d)}%"></i></span>
-                      <span class="dim small">{d.free != null ? `${fmtBytes(d.free)} free` : 'Free space unknown'}{d.total ? ` of ${fmtBytes(d.total)}` : ''}</span>
+                      <span in:appear class="bar meter" class:low={d.free != null && d.free < 50e9}><i style="width: {used(d)}%"></i></span>
+                      <span in:appear class="dim small">{d.free != null ? `${fmtBytes(d.free)} free` : 'Free space unknown'}{d.total ? ` of ${fmtBytes(d.total)}` : ''}</span>
                     {:else}
-                      <span class="small warn-text">Lightcone Server can't write here</span>
+                      <span in:appear class="small warn-text">Lightcone Server can't write here</span>
                     {/if}
                   </span>
-                  {#if pathFor(t) === d.path}<span class="tick"><Icon name="check" size={16} /></span>{/if}
+                  {#if pathFor(t) === d.path}<span transition:fold class="tick"><Icon name="check" size={16} /></span>{/if}
                 </button>
               {/each}
             </div>
@@ -278,10 +279,10 @@
   </div>
 
   {#if uploads.list.length}
-    <h3 class="label dim">Uploading</h3>
-    <div class="group panel">
+    <h3 transition:fold class="label dim">Uploading</h3>
+    <div transition:fold class="group panel">
       {#each uploads.list as u (u.key)}
-        <div class="row">
+        <div transition:fold class="row">
           <span class="ico"><Icon name={u.state === 'done' ? 'check' : u.state === 'failed' ? 'x' : 'upload'} size={18} /></span>
           <span class="text">
             <span class="name" translate="no">{u.name}</span>
@@ -292,27 +293,27 @@
               {:else}{u.error}{/if}
             </span>
             {#if u.state === 'uploading' || u.state === 'queued'}
-              <span class="bar"><i style="width: {pct(u)}%"></i></span>
+              <span transition:fold class="bar"><i style="width: {pct(u)}%"></i></span>
             {/if}
           </span>
           {#if u.state === 'failed'}
-            <button class="btn small" onclick={() => uploads.retry(u, target())}>Retry</button>
+            <button in:appear class="btn small" onclick={() => uploads.retry(u, target())}>Retry</button>
           {:else if u.state !== 'done'}
-            <button class="btn ghost small" onclick={() => uploads.cancel(u)} aria-label="Cancel">Cancel</button>
+            <button in:appear class="btn ghost small" onclick={() => uploads.cancel(u)} aria-label="Cancel">Cancel</button>
           {/if}
         </div>
       {/each}
       {#if uploads.list.some((u) => u.state === 'done')}
-        <button class="linkrow dim" onclick={() => uploads.clearDone()}>Clear finished</button>
+        <button transition:fold class="linkrow dim" onclick={() => uploads.clearDone()}>Clear finished</button>
       {/if}
     </div>
   {/if}
 
   {#if review.length}
-    <h3 class="label dim">Needs a look</h3>
-    <div class="group panel">
+    <h3 transition:fold class="label dim">Needs a look</h3>
+    <div transition:fold class="group panel">
       {#each review as e (e.id)}
-        <button class="row tap" onclick={() => openFix(e)}>
+        <button transition:fold class="row tap" onclick={() => openFix(e)}>
           <span class="ico warn"><Icon name="wand" size={18} /></span>
           <span class="text">
             <span class="name" translate="no">{e.name}</span>
@@ -325,10 +326,10 @@
   {/if}
 
   {#if sorting.length}
-    <h3 class="label dim">Sorting</h3>
-    <div class="group panel">
+    <h3 transition:fold class="label dim">Sorting</h3>
+    <div transition:fold class="group panel">
       {#each sorting as e (e.id)}
-        <div class="row">
+        <div transition:fold class="row">
           <span class="ico spin"><Icon name="refresh" size={18} /></span>
           <span class="text"><span class="name" translate="no">{e.name}</span><span class="dim small">{fmtBytes(e.size)} · finding out what it is</span></span>
         </div>
@@ -337,10 +338,10 @@
   {/if}
 
   {#if filed.length}
-    <h3 class="label dim">Recently added</h3>
-    <div class="group panel">
+    <h3 transition:fold class="label dim">Recently added</h3>
+    <div transition:fold class="group panel">
       {#each filed as e (e.id)}
-        <div class="row">
+        <div transition:fold class="row">
           <span class="ico good"><Icon name="check" size={18} /></span>
           <span class="text"><span class="name" translate="no">{e.target ?? e.name}</span><span class="dim small">{new Date(e.added).toLocaleString(locale())}</span></span>
         </div>
@@ -349,15 +350,15 @@
   {/if}
 
   {#if samba?.enabled || app.isAdmin}
-  <h3 class="label dim">Other ways in</h3>
-  <div class="group panel padded">
+  <h3 transition:fold class="label dim">Other ways in</h3>
+  <div transition:fold class="group panel padded">
     {#if samba?.enabled}
-      <p><b>From a computer on your network:</b> open the <b>{samba.share}</b> share on this server and copy files in. They’re sorted the same way.</p>
+      <p in:appear><b>From a computer on your network:</b> open the <b>{samba.share}</b> share on this server and copy files in. They’re sorted the same way.</p>
     {:else if app.isAdmin}
-      <p class="dim">Prefer copying over the network? Turn on the Inbox share in <button class="inline" onclick={() => app.navigate('/settings/storage')}>Settings › Storage</button>.</p>
+      <p in:appear class="dim">Prefer copying over the network? Turn on the Inbox share in <button class="inline" onclick={() => app.navigate('/settings/storage')}>Settings › Storage</button>.</p>
     {/if}
     {#if app.isAdmin}
-      <p class="dim">Already have a media folder or a NAS? Add it as a library folder in <button class="inline" onclick={() => app.navigate('/settings/libraries')}>Settings › Libraries</button> instead of uploading.</p>
+      <p transition:fold class="dim">Already have a media folder or a NAS? Add it as a library folder in <button class="inline" onclick={() => app.navigate('/settings/libraries')}>Settings › Libraries</button> instead of uploading.</p>
     {/if}
   </div>
   {/if}
@@ -365,7 +366,7 @@
 
 <Sheet open={!!fixing} onclose={() => (fixing = null)} title="What is this?">
   {#if fixing}
-    <div class="fix">
+    <div transition:fold class="fix">
       <p class="dim small file" translate="no">{fixing.name}</p>
       <div class="seg">
         <button class:on={fKind === 'movie'} onclick={() => (fKind = 'movie')}>Movie</button>
@@ -376,13 +377,13 @@
         <input class="input year" bind:value={fYear} placeholder="Year" inputmode="numeric" maxlength="4" />
       </div>
       {#if fKind === 'episode'}
-        <div class="fields">
+        <div transition:fold class="fields">
           <label class="mini"><span class="dim">Season</span><input class="input" bind:value={fSeason} inputmode="numeric" maxlength="2" /></label>
           <label class="mini"><span class="dim">Episode</span><input class="input" bind:value={fEpisode} inputmode="numeric" maxlength="3" /></label>
         </div>
       {/if}
       {#if ofType(fType).length > 1}
-        <label class="mini"><span class="dim">Goes to</span>
+        <label transition:fold class="mini"><span class="dim">Goes to</span>
           <select class="input" value={fLibrary && ofType(fType).some((d) => d.path === fLibrary) ? fLibrary : pathFor(fType)} onchange={(e) => (fLibrary = (e.target as HTMLSelectElement).value)}>
             {#each ofType(fType) as d (d.path)}
               <option value={d.path} disabled={!d.writable}>{d.library} · {shortPath(d.path)}{d.free != null ? ` · ${fmtBytes(d.free)} free` : ''}</option>
@@ -392,25 +393,25 @@
       {/if}
       <button class="btn" disabled={fBusy || !fTitle} onclick={search}><Icon name="search" size={18} />Search</button>
       {#if fResults.length}
-        <div class="results">
+        <div in:appear class="results">
           {#each fResults as c}
-            <button class="cand" class:on={fPick === c} onclick={() => (fPick = c)}>
-              {#if c.image}<img src={c.image} alt="" loading="lazy" />{:else}<span class="ph"><Icon name="film" size={20} /></span>{/if}
-              <span class="ct"><b translate="no">{c.name}</b>{#if c.year} <span class="dim">({c.year})</span>{/if}{#if c.overview}<span class="dim ov" translate="no">{c.overview}</span>{/if}</span>
+            <button transition:fold class="cand" class:on={fPick === c} onclick={() => (fPick = c)}>
+              {#if c.image}<img in:appear src={c.image} alt="" loading="lazy" />{:else}<span in:appear class="ph"><Icon name="film" size={20} /></span>{/if}
+              <span class="ct"><b translate="no">{c.name}</b>{#if c.year} <span transition:fold class="dim">({c.year})</span>{/if}{#if c.overview}<span transition:fold class="dim ov" translate="no">{c.overview}</span>{/if}</span>
             </button>
           {/each}
         </div>
       {:else if fSearched}
-        <p class="dim small">No matches online. It can still be filed under the name above.</p>
+        <p in:appear class="dim small">No matches online. It can still be filed under the name above.</p>
       {/if}
       {#if fixing.duplicate}
-        <p class="small">{fixing.message}</p>
-        <div class="btns">
+        <p in:appear class="small">{fixing.message}</p>
+        <div in:appear class="btns">
           <button class="btn primary" disabled={fBusy} onclick={() => file('keep')}>Keep both versions</button>
           <button class="btn" disabled={fBusy} onclick={() => file('replace')}>Replace it</button>
         </div>
       {:else}
-        <button class="btn primary" disabled={fBusy || !fTitle} onclick={() => file()}>{fPick ? `File as ${fPick.name}` : 'File it'}</button>
+        <button in:appear class="btn primary" disabled={fBusy || !fTitle} onclick={() => file()}>{fPick ? `File as ${fPick.name}` : 'File it'}</button>
       {/if}
       <button class="btn ghost" onclick={() => discard(fixing!)}><Icon name="trash" size={18} />Remove from the Inbox</button>
     </div>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // What an anime's page has on top of a show's or a movie's: its story arcs with every episode by its
   // number, and its seasons and movies in one watch order.
+  import { appear, fold } from '../lib/motion';
   import { tick } from 'svelte';
   import { api } from '../lib/api';
   import { animeChoice, type AnimeTitle, type Step } from '../lib/anime';
@@ -62,11 +63,11 @@
 </script>
 
 {#if arc}
-  <section class="arcs">
+  <section transition:fold class="arcs">
     <div class="head">
       <h2 class="label">Story arcs</h2>
       {#if filler}
-        <button class="chip" class:on={guide.skipFiller} aria-pressed={guide.skipFiller} disabled={busy} onclick={flipFiller}>
+        <button transition:fold class="chip" class:on={guide.skipFiller} aria-pressed={guide.skipFiller} disabled={busy} onclick={flipFiller}>
           {#if guide.skipFiller}<Icon name="check" size={16} />{filler === 1 ? '1 filler episode skipped' : `${filler} filler episodes skipped`}{:else}Skip filler{/if}
         </button>
       {/if}
@@ -74,7 +75,7 @@
     <div class="scroll-x strip" bind:this={strip}>
       {#each arcs as a (a.first)}
         <button class="arc" class:on={a === arc} aria-pressed={a === arc} onclick={() => (picked = a.first)}>
-          {#if a.name}<span translate="no">{a.name}</span>{:else}<span>Episodes</span>{/if}
+          {#if a.name}<span in:appear translate="no">{a.name}</span>{:else}<span in:appear>Episodes</span>{/if}
           <small>{count(a)}</small>
         </button>
       {/each}
@@ -88,45 +89,45 @@
       {/each}
     </div>
     <div class="key">
-      {#if inArc.some((e) => e.watched)}<span><i class="w"></i>Watched</span>{/if}
-      {#if inArc.some((e) => e.n === next)}<span><i class="nx"></i>Up next</span>{/if}
-      {#if inArc.some((e) => e.filler)}<span><i class="f"></i>Filler, not in the manga</span>{/if}
-      {#if inArc.some((e) => !e.id)}<span><i class="gone"></i>Not in Lightcone</span>{/if}
+      {#if inArc.some((e) => e.watched)}<span transition:fold><i class="w"></i>Watched</span>{/if}
+      {#if inArc.some((e) => e.n === next)}<span transition:fold><i class="nx"></i>Up next</span>{/if}
+      {#if inArc.some((e) => e.filler)}<span transition:fold><i class="f"></i>Filler, not in the manga</span>{/if}
+      {#if inArc.some((e) => !e.id)}<span transition:fold><i class="gone"></i>Not in Lightcone</span>{/if}
     </div>
-    {#if guide.newer}<p class="credit">{guide.newer === 1 ? '1 newer episode is in the list below' : `${guide.newer} newer episodes are in the list below`}</p>{/if}
+    {#if guide.newer}<p transition:fold class="credit">{guide.newer === 1 ? '1 newer episode is in the list below' : `${guide.newer} newer episodes are in the list below`}</p>{/if}
     <p class="credit">Arcs and filler from <a href="https://skipthefiller.com" target="_blank" rel="noopener" translate="no">SkipTheFiller</a> (CC BY 4.0)</p>
   </section>
 {/if}
 
 {#if steps.length > 1 || (only && steps.length)}
-  <section class="order">
+  <section transition:fold class="order">
     <div class="head">
       <h2 class="label">{only ? 'Movies in this series' : 'Watch order'}</h2>
-      {#if !only}<span class="dim">Seasons and movies together</span>{/if}
+      {#if !only}<span transition:fold class="dim">Seasons and movies together</span>{/if}
     </div>
     <ol>
       {#each steps as s, i (i)}
         <li class:next={s.next && !only} class:off={!s.owned}>
-          {#if !only}<span class="n">{i + 1}</span>{/if}
+          {#if !only}<span transition:fold class="n">{i + 1}</span>{/if}
           <button class="what" onclick={() => open(s)}>
             <span class="pic" style="--tile: {tileColor(s.title, app.theme)}">{#if s.poster}<Cover src={s.poster} />{/if}</span>
             <span class="txt">
               <strong translate="no">{s.title}</strong>
               <span class="dim">
                 <b>{s.kind === 'movie' ? 'Movie' : `Season ${s.season}`}</b>{#if s.year}{` · ${s.year}`}{/if}
-                {#if s.episodes}{' · '}<span>{s.episodes === 1 ? '1 episode' : `${s.episodes} episodes`}</span>{:else if s.duration}{` · ${s.duration}`}{/if}
-                {#if s.episode}{' · '}<span>Came out around episode {s.episode}</span>{/if}
+                {#if s.episodes}{' · '}<span in:appear>{s.episodes === 1 ? '1 episode' : `${s.episodes} episodes`}</span>{:else if s.duration}{` · ${s.duration}`}{/if}
+                {#if s.episode}{' · '}<span transition:fold>Came out around episode {s.episode}</span>{/if}
               </span>
             </span>
           </button>
           {#if s.owned && s.watched}
-            <span class="done"><Icon name="check" size={16} />{app.size === 'compact' ? '' : 'Watched'}</span>
+            <span in:appear class="done"><Icon name="check" size={16} />{app.size === 'compact' ? '' : 'Watched'}</span>
           {:else if s.owned && s.id}
-            <button class="btn" class:primary={s.next && !only} onclick={() => app.navigate(`/play/${encodeURIComponent(s.id!)}`)}><Icon name="play" size={15} />{s.started ? 'Continue' : 'Play'}</button>
+            <button in:appear class="btn" class:primary={s.next && !only} onclick={() => app.navigate(`/play/${encodeURIComponent(s.id!)}`)}><Icon name="play" size={15} />{s.started ? 'Continue' : 'Play'}</button>
           {:else if s.released || s.requested}
-            <button class="btn" class:asked={s.requested} disabled={busy} onclick={() => ask(s)}>{s.requested ? 'Requested' : 'Request'}</button>
+            <button in:appear class="btn" class:asked={s.requested} disabled={busy} onclick={() => ask(s)}>{s.requested ? 'Requested' : 'Request'}</button>
           {:else}
-            <span class="done">Not out yet</span>
+            <span in:appear class="done">Not out yet</span>
           {/if}
         </li>
       {/each}

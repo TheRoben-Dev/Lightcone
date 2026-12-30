@@ -1,5 +1,6 @@
 <script lang="ts">
   // A setting with a few values: a row that opens a small sheet of options.
+  import { fold } from '../lib/motion';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
 
@@ -17,7 +18,7 @@
 <button class="row" onclick={() => { open = true; }}>
   <span class="text">
     <span class="l">{label}</span>
-    {#if hint}<span class="h dim">{hint}</span>{/if}
+    {#if hint}<span transition:fold class="h dim">{hint}</span>{/if}
   </span>
   <span class="v dim">{current}<Icon name="forward" size={16} /></span>
 </button>

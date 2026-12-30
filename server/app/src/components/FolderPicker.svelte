@@ -1,5 +1,6 @@
 <script lang="ts">
   // Picks a folder on the server (inside the shared folders: /srv, /mnt, /media and NAS shares).
+  import { appear, fold } from '../lib/motion';
   import { get, post } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
@@ -71,47 +72,47 @@
 
 <Sheet {open} onclose={() => { at = null; onclose(); }} {title}>
   {#if at}
-    <div class="fp">
+    <div transition:fold class="fp">
       <div class="crumb">
         {#if at.parent !== null}
-          <button class="btn ghost small" onclick={() => go(at!.parent ?? '')}><Icon name="back" size={16} />Up</button>
+          <button transition:fold class="btn ghost small" onclick={() => go(at!.parent ?? '')}><Icon name="back" size={16} />Up</button>
         {/if}
         <span class="path">{at.path || 'Shared folders'}</span>
       </div>
       <div class="list">
         {#each at.dirs as d (d.path)}
-          <button class="dir" onclick={() => go(d.path)}>
+          <button transition:fold class="dir" onclick={() => go(d.path)}>
             <Icon name="folder" size={18} />
             <span translate="no">{d.name}</span>
-            {#if d.free}<span class="dim small">{fmtBytes(d.free)} free</span>{/if}
+            {#if d.free}<span transition:fold class="dim small">{fmtBytes(d.free)} free</span>{/if}
           </button>
         {:else}
-          <p class="dim empty">No folders in here.</p>
+          <p in:appear class="dim empty">No folders in here.</p>
         {/each}
       </div>
       {#if at.path}
         {#if making}
-          <form class="mk" onsubmit={(e) => { e.preventDefault(); mkdir(); }}>
+          <form transition:fold class="mk" onsubmit={(e) => { e.preventDefault(); mkdir(); }}>
             <input class="input" bind:value={newName} placeholder="New folder name" />
             <button class="btn">Make</button>
           </form>
         {/if}
-        <div class="btns">
+        <div in:appear class="btns">
           <button class="btn primary" onclick={() => { const p = at!.path; at = null; onpick(p); }}>Use this folder</button>
-          {#if !making}<button class="btn ghost" onclick={() => (making = true)}><Icon name="plus" size={16} />New folder</button>{/if}
+          {#if !making}<button transition:fold class="btn ghost" onclick={() => (making = true)}><Icon name="plus" size={16} />New folder</button>{/if}
         </div>
       {:else}
-        <p class="dim small hint">These are the folders Lightcone Server can see. A NAS you add under Storage shows up in /mnt/lightcone.</p>
+        <p in:appear class="dim small hint">These are the folders Lightcone Server can see. A NAS you add under Storage shows up in /mnt/lightcone.</p>
         {#if adding}
-          <p class="small">{adding}</p>
+          <p in:appear class="small">{adding}</p>
         {:else if other}
-          <form class="mk" onsubmit={(e) => { e.preventDefault(); addOther(); }}>
+          <form in:appear class="mk" onsubmit={(e) => { e.preventDefault(); addOther(); }}>
             <input class="input" bind:value={otherPath} placeholder="/data/movies" autocapitalize="off" spellcheck="false" />
             <button class="btn primary" disabled={!otherPath.trim().startsWith('/')}>Share</button>
           </form>
-          <p class="dim small hint">Any folder on this machine. It’s shared with Jellyfin and Lightcone Server (read access for the lightcone-media group); nothing is moved.</p>
+          <p in:appear class="dim small hint">Any folder on this machine. It’s shared with Jellyfin and Lightcone Server (read access for the lightcone-media group); nothing is moved.</p>
         {:else}
-          <button class="btn ghost" onclick={() => (other = true)}><Icon name="plus" size={16} />Another folder on this server…</button>
+          <button in:appear class="btn ghost" onclick={() => (other = true)}><Icon name="plus" size={16} />Another folder on this server…</button>
         {/if}
       {/if}
     </div>

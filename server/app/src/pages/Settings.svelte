@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings live on the server, so every paired device shares them (theme included; it's the
   // same Lightcone everywhere).
+  import { appear, fold } from '../lib/motion';
   import { api, get, post, del, type UpdateInfo } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { themes, swatchesFor, findTheme, withSwatch } from '../lib/themes';
@@ -233,7 +234,7 @@
 </script>
 
 {#if app.size !== 'regular' && active}
-  <div class="back">
+  <div in:appear class="back">
     <button class="btn ghost" onclick={() => { app.back('/settings'); }}><Icon name="back" />Settings</button>
   </div>
 {:else}
@@ -242,13 +243,13 @@
 
 <div class="wrap" class:split={app.size === 'regular'}>
   {#if app.size === 'regular' || !active}
-    <nav class="list panel">
+    <nav transition:fold class="list panel">
       {#each panes as p, i}
-        {#if p.admin && !panes[i - 1]?.admin}<span class="sect label dim">This server</span>{/if}
+        {#if p.admin && !panes[i - 1]?.admin}<span transition:fold class="sect label dim">This server</span>{/if}
         <button class="item" class:on={active === p.id} onclick={() => open(p.id)}>
           <span class="ico"><Icon name={p.icon} size={19} /></span>
           <span class="label">{p.label}</span>
-          {#if app.size !== 'regular'}<span class="chev dim"><Icon name="forward" size={16} /></span>{/if}
+          {#if app.size !== 'regular'}<span transition:fold class="chev dim"><Icon name="forward" size={16} /></span>{/if}
         </button>
       {/each}
     </nav>
@@ -256,8 +257,8 @@
 
   {#if active && s}
     {#key active}
-      <section class="pane">
-        {#if app.size !== 'regular'}<h1 class="label">{panes.find((p) => p.id === active)?.label}</h1>{/if}
+      <section in:appear class="pane">
+        {#if app.size !== 'regular'}<h1 transition:fold class="label">{panes.find((p) => p.id === active)?.label}</h1>{/if}
 
         {#if active === 'account'}
           <AccountPane />
@@ -272,11 +273,11 @@
         {:else if active === 'people' && app.isAdmin}
           <PeoplePane />
         {:else if active === 'appearance'}
-          <div class="group panel">
+          <div in:appear class="group panel">
             <Choice label="Language" value={s.language ?? 'auto'} options={[{ value: 'auto', label: 'Same as the device' }, { value: 'en', label: 'English' }, { value: 'sv', label: 'Svenska' }]} onchange={(v) => app.save({ language: v })} />
           </div>
-          <h3 class="label dim">Theme</h3>
-          <div class="themes">
+          <h3 in:appear class="label dim">Theme</h3>
+          <div in:appear class="themes">
             {#each themes as t}
               {@const look = withSwatch(t, s.accents?.[t.id])}
               <button
@@ -293,22 +294,22 @@
               </button>
             {/each}
           </div>
-          <p class="dim blurb">{findTheme(s.theme).blurb}</p>
-          <h3 class="label dim">{s.theme === 'pocket' ? 'Screen' : 'Accent colour'}</h3>
-          <div class="swatches">
+          <p in:appear class="dim blurb">{findTheme(s.theme).blurb}</p>
+          <h3 in:appear class="label dim">{s.theme === 'pocket' ? 'Screen' : 'Accent colour'}</h3>
+          <div in:appear class="swatches">
             <button class="swatch" class:on={!s.accents?.[s.theme]} style="--c: {findTheme(s.theme).accent}" onclick={() => { const a = { ...s.accents }; delete a[s.theme]; app.save({ accents: a }); }} aria-label="Theme default"></button>
             {#each swatchesFor(findTheme(s.theme)) as sw}
               <button class="swatch" class:on={s.accents?.[s.theme] === sw.id} style="--c: {sw.color}" onclick={() => app.save({ accents: { ...s.accents, [s.theme]: sw.id } })} aria-label={sw.label}></button>
             {/each}
           </div>
-          <div class="group panel">
+          <div in:appear class="group panel">
             <Toggle label="Animated background" hint="The theme’s slow backdrop behind the menus." checked={s.animatedBackground} onchange={(v) => app.save({ animatedBackground: v })} />
             <Choice label="Poster size" value={s.posterSize ?? 100} options={[{ value: 80, label: 'Small' }, { value: 100, label: 'Normal' }, { value: 125, label: 'Large' }, { value: 150, label: 'Extra large' }]} onchange={(v) => app.save({ posterSize: v })} />
             <Choice label="CRT screen" value={s.crt ? (s.crtLevel ?? 2) : 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: 'Subtle' }, { value: 2, label: 'Medium' }, { value: 3, label: 'Strong' }]} onchange={(v) => app.save(v ? { crt: true, crtLevel: v } : { crt: false })} hint="Scanlines and a curved-glass shade over the menus. Films stay clean." />
             <Toggle label="Reduce motion" hint="Turns off transitions and animations." checked={s.reduceMotion} onchange={(v) => app.save({ reduceMotion: v })} />
           </div>
         {:else if active === 'playback'}
-          <div class="group panel">
+          <div in:appear class="group panel">
             <Choice label="Skip back" value={s.seekBack} options={seekOptions} onchange={(v) => app.save({ seekBack: v })} hint="Double-tap the left side of the picture." />
             <Choice label="Skip forward" value={s.seekForward} options={seekOptions} onchange={(v) => app.save({ seekForward: v })} hint="Double-tap the right side." />
             <Toggle label="Projector intro" hint="The lamp strikes and the film goes up on the screen while it loads." checked={s.projectorIntro !== false} onchange={(v) => app.save({ projectorIntro: v })} />
@@ -319,7 +320,7 @@
             <Toggle label="Smart resume" hint="Starts a few seconds early to catch the last line again." checked={s.smartResume} onchange={(v) => app.save({ smartResume: v })} />
             <Toggle label="Hide spoilers" hint="No thumbnails or summaries for unwatched episodes." checked={s.hideSpoilers} onchange={(v) => app.save({ hideSpoilers: v })} />
           </div>
-          <div class="group panel">
+          <div in:appear class="group panel">
             <Choice label="Subtitles" value={s.subtitleLanguages?.[0] ?? ''} options={langOptions} onchange={(v) => app.save({ subtitleLanguages: v ? [v] : [] })} />
             <Choice label="Audio language" value={s.audioLanguages?.[0] ?? 'en'} options={langOptions.slice(1)} onchange={(v) => app.save({ audioLanguages: [v] })} />
             <Toggle label="Night mode" hint="Loud scenes come down and quiet dialogue comes up, for late nights and thin walls." checked={!!s.nightMode} onchange={(v) => app.save({ nightMode: v })} />
@@ -331,19 +332,19 @@
             <Choice label="Subtitle height" value={s.subtitlePosition ?? 100} options={[{ value: 100, label: 'Bottom' }, { value: 95, label: 'A little higher' }, { value: 90, label: 'Higher' }, { value: 80, label: 'Much higher' }]} onchange={(v) => app.save({ subtitlePosition: v })} />
             <Toggle label="Bold subtitles" checked={!!s.subtitleBold} onchange={(v) => app.save({ subtitleBold: v })} />
           </div>
-          <div class="group panel">
+          <div in:appear class="group panel">
             <Choice label="Quality at home" value={s.quality} options={qualityOptions} onchange={(v) => app.save({ quality: v })} hint="Original plays the file as it is, or repackages it without re-encoding." />
             <Choice label="Quality away from home" value={s.qualityAway} options={qualityOptions} onchange={(v) => app.save({ qualityAway: v })} hint="When the media server is reached from outside your network." />
           </div>
         {:else if active === 'cinema'}
-          <h3 class="label dim">The show</h3>
-          <div class="group panel">
+          <h3 in:appear class="label dim">The show</h3>
+          <div in:appear class="group panel">
             <Choice label="Pre-show" value={s.preShowTrailers ?? 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: '1 trailer' }, { value: 2, label: '2 trailers' }, { value: 3, label: '3 trailers' }]} onchange={(v) => app.save({ preShowTrailers: v })} hint="Before a movie that starts from the top: trailers of films in your library you haven’t seen, same genre first." />
             <Toggle label="Lights down" hint="The picture and the room ease into darkness as a film starts." checked={s.lightsDown !== false} onchange={(v) => app.save({ lightsDown: v })} />
             <Choice label="Fade time" value={s.lightsDownSeconds ?? 4} options={[2, 4, 6, 10].map((v) => ({ value: v, label: `${v} seconds` }))} onchange={(v) => app.save({ lightsDownSeconds: v })} />
           </div>
-          <h3 class="label dim">Room lights</h3>
-          <div class="group panel">
+          <h3 in:appear class="label dim">Room lights</h3>
+          <div in:appear class="group panel">
             <Toggle label="Room lights" hint="Linked smart lights dim with Lights down. The server runs them, so it works from every device." checked={s.roomLights !== false} onchange={(v) => app.save({ roomLights: v })} />
             <Choice label="Dim lights to" value={s.roomDimLevel ?? 10} options={[0, 5, 10, 20, 35].map((v) => ({ value: v, label: v ? `${v} %` : 'Off' }))} onchange={(v) => app.save({ roomDimLevel: v })} />
             <Toggle label="For episodes too" hint="Not just movies." checked={!!s.roomLightsEpisodes} onchange={(v) => app.save({ roomLightsEpisodes: v })} />
@@ -351,38 +352,38 @@
             <Toggle label="Post-credits hint" hint="“Stay seated” when there’s a scene after the credits." checked={s.postCreditsHint !== false} onchange={(v) => app.save({ postCreditsHint: v })} />
           </div>
           <LightsSetup />
-          <h3 class="label dim">After the film</h3>
-          <div class="group panel">
+          <h3 in:appear class="label dim">After the film</h3>
+          <div in:appear class="group panel">
             <Toggle label="Ticket stubs" hint="Every movie you finish or mark watched leaves a stub in the Ticket box." checked={s.ticketStubs !== false} onchange={(v) => app.save({ ticketStubs: v })} />
             <Toggle label="Review card" hint="Rate a film when it ends or you mark it watched; the rating goes to Plex or Jellyfin too." checked={s.reviewCard !== false} onchange={(v) => app.save({ reviewCard: v })} />
             <button class="linkrow" onclick={() => app.navigate('/memories')}><span>Open Memories</span><Icon name="forward" size={16} /></button>
             <button class="linkrow" onclick={() => app.navigate('/tickets')}><span>Open the Ticket box</span><Icon name="forward" size={16} /></button>
           </div>
-          <h3 class="label dim">Programming</h3>
-          <div class="group panel">
+          <h3 in:appear class="label dim">Programming</h3>
+          <div in:appear class="group panel">
             <Toggle label="Usher’s pick" hint="One film on Home that ends before the time you choose there." checked={s.usherPick !== false} onchange={(v) => app.save({ usherPick: v })} />
             <Toggle label="Festival nights" hint="Themed programmes from your library, three films each, new every week." checked={s.festivals !== false} onchange={(v) => { app.save({ festivals: v }); app.dirty++; }} />
           </div>
-          <h3 class="label dim">Atmosphere</h3>
-          <div class="group panel">
+          <h3 in:appear class="label dim">Atmosphere</h3>
+          <div in:appear class="group panel">
             <Choice label="Film grain" value={s.filmGrain ?? 'off'} options={[{ value: 'off', label: 'Off' }, { value: 'subtle', label: 'Subtle' }, { value: 'film', label: 'Film' }]} onchange={(v) => app.save({ filmGrain: v })} hint="A fine, moving grain over the picture, like a print." />
             <Choice label="Scope matte" value={s.scopeMatte ?? 'black'} options={[{ value: 'black', label: 'Black bars' }, { value: 'curtain', label: 'Velvet curtain' }, { value: 'vignette', label: 'Soft vignette' }]} onchange={(v) => app.save({ scopeMatte: v })} hint="What fills the bars above and below wide films." />
             <Choice label="Projector volume" value={s.soundVolume} options={[{ value: 0, label: 'Off' }, { value: 25, label: 'Quiet' }, { value: 50, label: 'Medium' }, { value: 75, label: 'Loud' }, { value: 100, label: 'Full' }]} onchange={(v) => app.save({ soundVolume: v })} hint="The projector starting up before a film, and its hum." />
             <Toggle label="Projector hum" hint="A soft hum in the menus and while paused." checked={!!s.projectorHum} onchange={(v) => app.save({ projectorHum: v })} />
           </div>
         {:else if active === 'library'}
-          <h3 class="label dim">Home rows</h3>
+          <h3 in:appear class="label dim">Home rows</h3>
           <HomeLayout />
-          <h3 class="label dim">Library</h3>
-          <div class="group panel">
+          <h3 in:appear class="label dim">Library</h3>
+          <div in:appear class="group panel">
             <Toggle label="Music tab" hint="Movies and TV come first; music can go." checked={s.musicTab} onchange={(v) => app.save({ musicTab: v })} />
             <Toggle label="Automatic collections" hint="By franchise, director, genre and decade." checked={s.autoCollections} onchange={(v) => app.save({ autoCollections: v })} />
             <Toggle label="Did you know?" hint="A behind-the-scenes fact on movie and show pages (from Wikipedia)." checked={s.trivia} onchange={(v) => app.save({ trivia: v })} />
             <Toggle label="Sample library" hint="Made-up titles to try Lightcone without a server." checked={s.demoLibrary} onchange={(v) => { app.save({ demoLibrary: v }); app.dirty++; }} />
           </div>
         {:else if active === 'sources'}
-          <h3 class="label dim">Connected</h3>
-          <div class="group panel">
+          <h3 in:appear class="label dim">Connected</h3>
+          <div in:appear class="group panel">
             {#each srv?.sources.filter((x) => x.type !== 'Demo' && x.name !== 'Lightcone Server') ?? [] as src}
               <div class="srow">
                 <span class="ico"><Icon name="server" size={19} /></span>
@@ -390,90 +391,90 @@
                 <button class="btn ghost small" onclick={() => removeSource(src.id, src.name)}>Remove</button>
               </div>
             {:else}
-              <p class="dim pad">Only this server’s library. You can add a Plex or another Jellyfin server alongside it.</p>
+              <p in:appear class="dim pad">Only this server’s library. You can add a Plex or another Jellyfin server alongside it.</p>
             {/each}
           </div>
 
-          <h3 class="label dim">Plex</h3>
-          <div class="group panel padded">
+          <h3 in:appear class="label dim">Plex</h3>
+          <div in:appear class="group panel padded">
             {#if srv?.plex.signedIn}
-              <p>Signed in as <b translate="no">{srv.plex.name}</b>.</p>
-              <button class="btn" onclick={plexSignOut}>Sign out of Plex</button>
+              <p in:appear>Signed in as <b translate="no">{srv.plex.name}</b>.</p>
+              <button in:appear class="btn" onclick={plexSignOut}>Sign out of Plex</button>
             {:else if plexPin}
-              <p>Go to <b>plex.tv/link</b> on any device and enter:</p>
-              <div class="bigcode">{plexPin.code}</div>
-              <a class="btn primary" href="https://plex.tv/link" target="_blank" rel="noopener">Open plex.tv/link</a>
-              <p class="dim small">{plexStatus === 'waiting' ? 'Waiting for the code…' : plexStatus === 'linked' ? 'Linked. Loading servers…' : plexStatus === 'expired' ? 'The code expired. Try again.' : ''}</p>
+              <p in:appear>Go to <b>plex.tv/link</b> on any device and enter:</p>
+              <div in:appear class="bigcode">{plexPin.code}</div>
+              <a in:appear class="btn primary" href="https://plex.tv/link" target="_blank" rel="noopener">Open plex.tv/link</a>
+              <p in:appear class="dim small">{plexStatus === 'waiting' ? 'Waiting for the code…' : plexStatus === 'linked' ? 'Linked. Loading servers…' : plexStatus === 'expired' ? 'The code expired. Try again.' : ''}</p>
             {:else}
-              <p class="dim">Your own Plex library next to this server’s, for your account only. Signs in on the server; your devices never see the Plex token.</p>
-              <button class="btn primary" disabled={busy} onclick={plexSignIn}>Sign in with Plex</button>
+              <p in:appear class="dim">Your own Plex library next to this server’s, for your account only. Signs in on the server; your devices never see the Plex token.</p>
+              <button in:appear class="btn primary" disabled={busy} onclick={plexSignIn}>Sign in with Plex</button>
             {/if}
           </div>
 
-          <h3 class="label dim">Jellyfin</h3>
-          <div class="group panel padded">
+          <h3 in:appear class="label dim">Jellyfin</h3>
+          <div in:appear class="group panel padded">
             {#if !jfFound}
-              <input class="input" placeholder="Server address, e.g. 192.168.0.10:8096" bind:value={jfUrl} autocapitalize="off" autocomplete="off" spellcheck="false" />
-              <button class="btn" disabled={busy || !jfUrl} onclick={jfFind}>Find server</button>
+              <input in:appear class="input" placeholder="Server address, e.g. 192.168.0.10:8096" bind:value={jfUrl} autocapitalize="off" autocomplete="off" spellcheck="false" />
+              <button in:appear class="btn" disabled={busy || !jfUrl} onclick={jfFind}>Find server</button>
             {:else}
-              <p>Found <b translate="no">{jfFound.name}</b>.</p>
+              <p in:appear>Found <b translate="no">{jfFound.name}</b>.</p>
               {#if jfCode}
-                <p>Enter this code in Jellyfin under Quick Connect:</p>
-                <div class="bigcode">{jfCode}</div>
+                <p in:appear>Enter this code in Jellyfin under Quick Connect:</p>
+                <div in:appear class="bigcode">{jfCode}</div>
               {:else}
-                <input class="input" placeholder="User name" bind:value={jfUser} autocapitalize="off" autocomplete="username" />
-                <input class="input" type="password" placeholder="Password" bind:value={jfPass} autocomplete="current-password" />
-                <div class="btns">
+                <input in:appear class="input" placeholder="User name" bind:value={jfUser} autocapitalize="off" autocomplete="username" />
+                <input in:appear class="input" type="password" placeholder="Password" bind:value={jfPass} autocomplete="current-password" />
+                <div in:appear class="btns">
                   <button class="btn primary" disabled={busy || !jfUser} onclick={jfLogin}>Sign in</button>
-                  {#if jfFound.quickConnect}<button class="btn" onclick={jfQuick}>Use Quick Connect</button>{/if}
+                  {#if jfFound.quickConnect}<button transition:fold class="btn" onclick={jfQuick}>Use Quick Connect</button>{/if}
                   <button class="btn ghost" onclick={() => (jfFound = null)}>Cancel</button>
                 </div>
               {/if}
             {/if}
           </div>
         {:else if active === 'devices'}
-          <div class="group panel padded app">
+          <div in:appear class="group panel padded app">
             <p><b>Using a TV PC or a handheld?</b> The Lightcone app is made for a controller: Steam Deck, ROG Ally, or a PC connected to the TV. On anything with touch, or a mouse and keyboard, stay on this site.</p>
             <p class="dim">In the app: Sources › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
             <a class="btn" href="https://github.com/TheRoben-Dev/Lightcone/releases" target="_blank" rel="noopener">Get the Lightcone app</a>
           </div>
-          <div class="group panel">
+          <div in:appear class="group panel">
             {#each devices as d}
               <div class="srow">
                 <span class="ico"><Icon name={d.kind === 'app' ? 'tv' : 'devices'} size={19} /></span>
-                <span class="stext"><span translate="no">{d.name}{#if d.current} <span class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
+                <span class="stext"><span translate="no">{d.name}{#if d.current} <span transition:fold class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
                 <button class="btn ghost small" onclick={() => revoke(d.id, d.name, d.current)}>Unpair</button>
               </div>
             {/each}
           </div>
           {#if app.isAdmin}
-          <div class="group panel padded">
+          <div in:appear class="group panel padded">
             <p class="dim">Pair the Lightcone app, a shared TV or a family tablet: enter this code there. People with a password can also just sign in.</p>
-            {#if newCode}<div class="bigcode">{newCode}</div><p class="dim small">Valid for 15 minutes.</p>{/if}
+            {#if newCode}<div transition:fold class="bigcode">{newCode}</div><p transition:fold class="dim small">Valid for 15 minutes.</p>{/if}
             <button class="btn primary" onclick={makeCode}>New pairing code</button>
           </div>
           {:else}
-            <p class="dim small">To use the Lightcone app or another device, sign in there with your user name and password, or ask {'the server’s owner'} for a pairing code.</p>
+            <p in:appear class="dim small">To use the Lightcone app or another device, sign in there with your user name and password, or ask {'the server’s owner'} for a pairing code.</p>
           {/if}
         {:else if active === 'updates'}
-          <div class="group panel padded">
+          <div in:appear class="group panel padded">
             {#if upd}
-              <p>Lightcone Server <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : ', up to date'}.</p>
-              {#if upd.available && upd.latest?.notes}<pre class="notes">{upd.latest.notes}</pre>{/if}
-              <div class="btns">
+              <p transition:fold>Lightcone Server <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : ', up to date'}.</p>
+              {#if upd.available && upd.latest?.notes}<pre transition:fold class="notes">{upd.latest.notes}</pre>{/if}
+              <div transition:fold class="btns">
                 {#if upd.available && upd.canSelfUpdate}
-                  <button class="btn primary" disabled={updating} onclick={install}>{updating ? 'Installing…' : `Install ${upd.latest?.version}`}</button>
+                  <button transition:fold class="btn primary" disabled={updating} onclick={install}>{updating ? 'Installing…' : `Install ${upd.latest?.version}`}</button>
                 {/if}
                 <button class="btn" onclick={checkNow}>Check now</button>
               </div>
               {#if upd.available && !upd.canSelfUpdate}
-                <p class="dim small">Run <code>sudo lightcone-server update</code> on the server.</p>
+                <p transition:fold class="dim small">Run <code>sudo lightcone-server update</code> on the server.</p>
               {/if}
-              {#if upd.error}<p class="dim small">Last check failed: {upd.error}</p>{/if}
+              {#if upd.error}<p transition:fold class="dim small">Last check failed: {upd.error}</p>{/if}
             {/if}
           </div>
           {#if app.web}
-            <div class="group panel">
+            <div transition:fold class="group panel">
               <Toggle label="Install updates automatically" hint="At night, when nothing is playing." checked={app.web.autoUpdate} onchange={(v) => app.saveWeb({ autoUpdate: v })} />
               <Choice label="Update channel" value={app.web.channel} options={[{ value: 'stable', label: 'Stable' }, { value: 'test', label: 'Test builds' }]} onchange={(v) => app.saveWeb({ channel: v })} />
             </div>
@@ -481,7 +482,7 @@
         {:else if active === 'tv'}
           <TvAppPane />
         {:else if active === 'about'}
-          <div class="group panel padded">
+          <div in:appear class="group panel padded">
             <p><b>Lightcone Server</b> {app.version}</p>
             <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this site is Lightcone for phones, tablets, laptops and desktops. The app is for TV PCs and handhelds.</p>
             <p class="dim small">Away from home? Install Tailscale on the server and your devices. It gives you an https address that works everywhere, with nothing opened on your router.</p>
@@ -491,7 +492,7 @@
             </div>
             <TmdbCredit />
             <p class="dim small">Which titles are anime comes from <a href="https://github.com/Anime-Lists/anime-lists" target="_blank" rel="noopener">Anime-Lists</a>. Story arcs and filler come from <a href="https://skipthefiller.com" target="_blank" rel="noopener">SkipTheFiller</a> (CC BY 4.0).</p>
-            {#if log}<pre class="log">{log}</pre>{/if}
+            {#if log}<pre transition:fold class="log">{log}</pre>{/if}
           </div>
         {/if}
       </section>

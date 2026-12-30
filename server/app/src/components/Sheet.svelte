@@ -3,17 +3,35 @@
   import type { Snippet } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
-  import { fadeIn, fadeOut, growIn, pullDown, sheetIn, sheetOut, shrinkOut } from '../lib/motion';
+  import { fadeIn, fadeOut, grow, growIn, pullDown, sheetIn, sheetOut, shrinkOut, steady, still } from '../lib/motion';
 
   let { open, onclose, title, raw = false, wide = false, children }: { open: boolean; onclose: () => void; title?: string; /** The title is a film's or a person's own name: never translated. */ raw?: boolean; wide?: boolean; children: Snippet } = $props();
   const phone = $derived(app.size === 'compact');
   const enter = (n: HTMLElement) => (phone ? sheetIn(n) : growIn(n, { from: 0.92, duration: 280 }));
   const leave = (n: HTMLElement) => (phone ? sheetOut(n) : shrinkOut(n));
+  let leaving = false;
   // Rendered at the end of <body>: a parent with a transform (the pages' rise-in animation) would
   // otherwise turn position: fixed into "fixed to that parent".
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
-    return { destroy: () => node.remove() };
+    return {
+      destroy: () => {
+        // Closed by taking the whole sheet away: a copy of it leaves the way it would have.
+        const sheet = node.querySelector<HTMLElement>('.sheet');
+        if (sheet && !leaving && !still()) {
+          const copy = node.cloneNode(true) as HTMLElement;
+          const [scrim, box] = [...copy.children] as HTMLElement[];
+          box.removeAttribute('role');
+          copy.inert = true;
+          document.body.appendChild(copy);
+          box.scrollTop = sheet.scrollTop;
+          const o = { duration: 260, easing: 'ease-in-out', fill: 'forwards' } as const;
+          scrim.animate([{ opacity: 1 }, { opacity: 0 }], o);
+          box.animate(phone ? { transform: [getComputedStyle(sheet).transform, 'translateY(105%)'] } : { opacity: [1, 0], transform: ['scale(1)', 'scale(0.9)'] }, o).onfinish = () => copy.remove();
+        }
+        node.remove();
+      },
+    };
   }
 </script>
 
@@ -22,14 +40,17 @@
 
 {#if open}
   <div class="portal" use:portal>
-  <div class="scrim" in:fadeIn|global out:fadeOut onclick={onclose} role="presentation"></div>
+  <div class="scrim" in:fadeIn|global out:fadeOut onintrostart={steady} onoutrostart={steady} onclick={onclose} role="presentation"></div>
   <div
     class="sheet panel"
     class:card={!phone}
     class:wide
     in:enter|global
     out:leave
+    onoutrostart={(e) => { leaving = true; steady(e); }}
+    onintrostart={(e) => { leaving = false; steady(e); }}
     use:pullDown={{ close: onclose, on: phone }}
+    use:grow
     role="dialog"
     aria-label={title}
     data-raw={raw || undefined}

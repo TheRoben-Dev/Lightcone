@@ -1,6 +1,7 @@
 <script lang="ts">
   // Library care for one title on this server (owner and admins): fix a wrong match, edit the
   // details, pick artwork, refresh, split or delete. Edited fields are locked so a refresh keeps them.
+  import { appear, fold } from '../lib/motion';
   import { get, post, put, del, type Item } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Sheet from './Sheet.svelte';
@@ -175,11 +176,11 @@
 <Sheet {open} {onclose} wide title="Edit {item.title}">
   <div class="fx">
     {#if error}
-      <p class="dim">{error}</p>
+      <p in:appear class="dim">{error}</p>
     {:else if !dto}
-      <p class="dim">Loading…</p>
+      <p in:appear class="dim">Loading…</p>
     {:else}
-      <div class="tabs">
+      <div in:appear class="tabs">
         <button class:on={tab === 'match'} onclick={() => (tab = 'match')}><Icon name="wand" size={16} />Fix match</button>
         <button class:on={tab === 'details'} onclick={() => (tab = 'details')}><Icon name="edit" size={16} />Details</button>
         <button class:on={tab === 'art'} onclick={() => (tab = 'art')}><Icon name="image" size={16} />Artwork</button>
@@ -187,30 +188,30 @@
       </div>
 
       {#if tab === 'match'}
-        <p class="dim small">Wrong film or show? Search for the right one; its details, cast and artwork replace these.</p>
-        <form class="line" onsubmit={(e) => { e.preventDefault(); search(); }}>
+        <p in:appear class="dim small">Wrong film or show? Search for the right one; its details, cast and artwork replace these.</p>
+        <form in:appear class="line" onsubmit={(e) => { e.preventDefault(); search(); }}>
           <input class="input" bind:value={qName} placeholder="Title" />
           <input class="input year" bind:value={qYear} placeholder="Year" inputmode="numeric" maxlength="4" />
           <button class="btn" disabled={busy || !qName}><Icon name="search" size={18} /></button>
         </form>
         {#if results}
-          <div class="results">
+          <div transition:fold class="results">
             {#each results as r}
-              <button class="cand" onclick={() => match(r)} disabled={busy}>
-                {#if r.ImageUrl}<img src={r.ImageUrl} alt="" loading="lazy" />{:else}<span class="ph"><Icon name="film" size={20} /></span>{/if}
+              <button transition:fold class="cand" onclick={() => match(r)} disabled={busy}>
+                {#if r.ImageUrl}<img in:appear src={r.ImageUrl} alt="" loading="lazy" />{:else}<span in:appear class="ph"><Icon name="film" size={20} /></span>{/if}
                 <span class="ct">
-                  <b>{r.Name}</b>{#if r.ProductionYear} <span class="dim">({r.ProductionYear})</span>{/if}
-                  {#if r.Overview}<span class="dim ov">{r.Overview}</span>{/if}
+                  <b>{r.Name}</b>{#if r.ProductionYear} <span transition:fold class="dim">({r.ProductionYear})</span>{/if}
+                  {#if r.Overview}<span transition:fold class="dim ov">{r.Overview}</span>{/if}
                   <span class="dim tiny">{r.SearchProviderName}</span>
                 </span>
               </button>
             {:else}
-              <p class="dim small">Nothing found. Try the original title, or without the year.</p>
+              <p in:appear class="dim small">Nothing found. Try the original title, or without the year.</p>
             {/each}
           </div>
         {/if}
       {:else if tab === 'details'}
-        <div class="form">
+        <div in:appear class="form">
           <label class="field"><span class="dim">Title</span><input class="input" bind:value={f.Name} /></label>
           <div class="two">
             <label class="field"><span class="dim">Sort as</span><input class="input" bind:value={f.SortName} /></label>
@@ -227,39 +228,39 @@
             <button class="btn primary" disabled={busy} onclick={saveDetails}>Save</button>
             <button class="btn ghost" onclick={resetForm}>Undo changes</button>
           </div>
-          {#if dto.LockedFields?.length}<p class="dim tiny">Kept on refresh: {dto.LockedFields.join(', ')}</p>{/if}
+          {#if dto.LockedFields?.length}<p transition:fold class="dim tiny">Kept on refresh: {dto.LockedFields.join(', ')}</p>{/if}
         </div>
       {:else if tab === 'art'}
-        <div class="tabs small">
+        <div in:appear class="tabs small">
           {#each ['Primary', 'Backdrop', 'Logo'] as t}
-            <button class:on={artType === t} onclick={() => (artType = t as typeof artType)}>{t === 'Primary' ? 'Poster' : t}</button>
+            <button transition:fold class:on={artType === t} onclick={() => (artType = t as typeof artType)}>{t === 'Primary' ? 'Poster' : t}</button>
           {/each}
         </div>
-        <div class="art" class:wide={artType !== 'Primary'}>
+        <div in:appear class="art" class:wide={artType !== 'Primary'}>
           {#if art === null}
-            <p class="dim small">Looking for artwork…</p>
+            <p in:appear class="dim small">Looking for artwork…</p>
           {:else}
             {#each art.slice(0, 40) as a (a.Url)}
-              <button class="pic" onclick={() => useArt(a.Url)} disabled={busy} title="{a.ProviderName ?? ''} {a.Width ?? ''}×{a.Height ?? ''} {a.Language ?? ''}">
+              <button transition:fold class="pic" onclick={() => useArt(a.Url)} disabled={busy} title="{a.ProviderName ?? ''} {a.Width ?? ''}×{a.Height ?? ''} {a.Language ?? ''}">
                 <img src={a.Url} alt="" loading="lazy" />
               </button>
             {:else}
-              <p class="dim small">No artwork found online.</p>
+              <p in:appear class="dim small">No artwork found online.</p>
             {/each}
           {/if}
         </div>
-        <button class="btn" onclick={() => artFile.click()} disabled={busy}><Icon name="upload" size={18} />Upload your own</button>
-        <input bind:this={artFile} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={(e) => uploadArt((e.target as HTMLInputElement).files?.[0])} />
+        <button in:appear class="btn" onclick={() => artFile.click()} disabled={busy}><Icon name="upload" size={18} />Upload your own</button>
+        <input in:appear bind:this={artFile} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={(e) => uploadArt((e.target as HTMLInputElement).files?.[0])} />
       {:else}
-        <div class="list">
+        <div in:appear class="list">
           <button class="row" onclick={() => refresh(false)}><Icon name="refresh" size={18} /><span><b>Refresh</b><span class="dim small">Fill in missing details and artwork</span></span></button>
           <button class="row" onclick={() => refresh(true)}><Icon name="replay" size={18} /><span><b>Replace all details</b><span class="dim small">Fetch everything again; your edits stay</span></span></button>
           {#if fileCount > 1}
-            <button class="row" onclick={split}><Icon name="collection" size={18} /><span><b>Split versions</b><span class="dim small">{fileCount} files are grouped as one title</span></span></button>
+            <button transition:fold class="row" onclick={split}><Icon name="collection" size={18} /><span><b>Split versions</b><span class="dim small">{fileCount} files are grouped as one title</span></span></button>
           {/if}
         </div>
-        {#if dto.Path}<p class="dim tiny path">{dto.Path}</p>{/if}
-        <div class="danger">
+        {#if dto.Path}<p transition:fold class="dim tiny path">{dto.Path}</p>{/if}
+        <div in:appear class="danger">
           <p class="small"><b>Delete from the server</b>: removes the files from disk.</p>
           <div class="line">
             <input class="input" type="password" bind:value={delPw} placeholder="Your password or PIN" autocomplete="current-password" />

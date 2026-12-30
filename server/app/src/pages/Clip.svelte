@@ -1,5 +1,6 @@
 <script lang="ts">
   // One clip: the player (loop, speed, frame steps, full screen, next and previous) and its details.
+  import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/store.svelte';
@@ -162,9 +163,9 @@
 <div class="top"><button class="btn ghost" onclick={() => { app.back('/clips'); }}><Icon name="back" />Clips</button></div>
 
 {#if error}
-  <div class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>
+  <div in:appear class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>
 {:else}
-  <div class="page">
+  <div in:appear class="page">
     <div class="stage chamfer" class:fs class:idle bind:this={stage} onpointermove={wake} role="group" aria-label="Clip player">
       <div class="screen" class:tall={!!clip && clip.height > clip.width}>
         {#if src && clip}
@@ -185,21 +186,21 @@
               ondblclick={full}
             ></video>
           {/key}
-          {#if bad}<div class="cover"><p>{bad}</p><button class="btn" onclick={() => { bad = ''; video?.load(); }}>Try again</button></div>{/if}
+          {#if bad}<div transition:fold class="cover"><p>{bad}</p><button class="btn" onclick={() => { bad = ''; video?.load(); }}>Try again</button></div>{/if}
         {:else if clip?.state === 'processing'}
-          <div class="cover">
+          <div in:appear class="cover">
             <p>Preparing this clip</p>
             <span class="meter"><i style="width: {Math.round((clip.progress ?? 0) * 100)}%"></i></span>
             <p class="dim small">It plays here as soon as it’s ready.</p>
           </div>
         {:else if clip}
-          <div class="cover"><p>{clip.error ?? 'This clip can’t be played here.'}</p><a class="btn" href="/api/clips/{clip.id}/video?download=true" download>Download the original</a></div>
+          <div in:appear class="cover"><p>{clip.error ?? 'This clip can’t be played here.'}</p><a class="btn" href="/api/clips/{clip.id}/video?download=true" download>Download the original</a></div>
         {:else}
           <div class="skeleton fill"></div>
         {/if}
       </div>
       {#if src}
-        <div class="ctl">
+        <div transition:fold class="ctl">
           <input class="seek" type="range" min="0" max={length || 1} step="0.001" value={time} style="--p: {length ? (time / length) * 100 : 0}%" oninput={(e) => seek(Number(e.currentTarget.value))} aria-label="Position" aria-valuetext={fmtTime(time)} />
           <div class="btns">
             <button class="c" onclick={() => go(prev)} disabled={!prev} aria-label="Previous clip" title="Previous clip (P)"><Icon name="skip-back" size={19} /></button>
@@ -220,27 +221,27 @@
     </div>
 
     {#if clip}
-      <div class="info">
+      <div transition:fold class="info">
         <div class="head">
           <h1 translate="no">{clip.title}</h1>
           <div class="acts">
             <button class="btn" onclick={link}><Icon name="link" size={18} />Copy link</button>
-            {#if !tv.on}<a class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the original" title="Download the original"><Icon name="update" size={19} /></a>{/if}
+            {#if !tv.on}<a transition:fold class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the original" title="Download the original"><Icon name="update" size={19} /></a>{/if}
             {#if clip.canEdit}
-              <button class="btn ghost round" onclick={() => (editing = { title: clip!.named ? clip!.title : '', game: clip!.game ?? '', description: clip!.description ?? '', tags: clip!.tags.join(', ') })} aria-label="Edit" title="Edit"><Icon name="edit" size={19} /></button>
-              <button class="btn ghost round" onclick={remove} aria-label="Delete" title="Delete"><Icon name="trash" size={19} /></button>
+              <button transition:fold class="btn ghost round" onclick={() => (editing = { title: clip!.named ? clip!.title : '', game: clip!.game ?? '', description: clip!.description ?? '', tags: clip!.tags.join(', ') })} aria-label="Edit" title="Edit"><Icon name="edit" size={19} /></button>
+              <button transition:fold class="btn ghost round" onclick={remove} aria-label="Delete" title="Delete"><Icon name="trash" size={19} /></button>
             {/if}
           </div>
         </div>
         <p class="meta">
-          {#if clip.game}<button class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
+          {#if clip.game}<button transition:fold class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
           <span class="dim">Shared by</span> <button class="lnk" onclick={() => { v.by = clip!.by.id; v.game = ''; v.q = ''; app.navigate('/clips'); }}>{clip.by.name}</button>
           <span class="dim">{ago(clip.added)}</span>
         </p>
-        {#if clip.description}<p class="desc">{clip.description}</p>{/if}
-        {#if clip.tags.length}<p class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
+        {#if clip.description}<p transition:fold class="desc">{clip.description}</p>{/if}
+        {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
         <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
-        {#if clip.state === 'processing' && src}<p class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
+        {#if clip.state === 'processing' && src}<p transition:fold class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
       </div>
     {/if}
   </div>
@@ -248,7 +249,7 @@
 
 <Sheet open={!!editing} onclose={() => (editing = null)} title="Edit clip">
   {#if editing}
-    <form class="form" onsubmit={save}>
+    <form transition:fold class="form" onsubmit={save}>
       <label><span class="dim">Title</span><input class="input" maxlength="140" bind:value={editing.title} /></label>
       <label><span class="dim">Game</span><input class="input" maxlength="80" list="edit-games" bind:value={editing.game} /></label>
       <datalist id="edit-games">{#each v.games as g}<option value={g.name}></option>{/each}</datalist>

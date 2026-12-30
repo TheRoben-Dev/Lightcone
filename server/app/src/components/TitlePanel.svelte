@@ -2,7 +2,7 @@
   // A title over the page it was opened from: a large window, or on phones a sheet that is pulled down to
   // close. It has its own address, so links and Back work, and the page behind it stays as it was.
   import { app } from '../lib/store.svelte';
-  import { fadeIn, fadeOut, growIn, pullDown, sheetIn, sheetOut, shrinkOut } from '../lib/motion';
+  import { fadeIn, fadeOut, growIn, pageIn, pullDown, sheetIn, sheetOut, shrinkOut, steady } from '../lib/motion';
   import Item from '../pages/Item.svelte';
   import Icon from './Icon.svelte';
 
@@ -14,24 +14,36 @@
   let scroller = $state<HTMLElement>();
   const close = () => app.closeTitle();
 
+  /** The window has come to rest. The page behind is set aside only then, and until it has closed: doing it during the motion would cost it frames. */
+  let rests = $state(app.titled);
   $effect(() => {
     if (!app.titled) return;
     const from = document.activeElement as HTMLElement | null;
-    // The page behind can't be scrolled by accident. Its scrollbar keeps its room (app.css).
-    document.documentElement.style.overflow = 'hidden';
     if (!from?.matches('input')) panel?.focus({ preventScroll: true });
     return () => {
-      document.documentElement.style.overflow = '';
-      // Not while it is on its way out of a page that is going too.
-      requestAnimationFrame(() => { if (from?.isConnected && document.activeElement === document.body) from.focus({ preventScroll: true }); });
+      requestAnimationFrame(() => { if (from?.isConnected && (document.activeElement === document.body || panel?.contains(document.activeElement))) from.focus({ preventScroll: true }); });
     };
   });
+  $effect(() => {
+    if (!rests) return;
+    // The page behind can't be scrolled by accident. Its scrollbar keeps its room (app.css).
+    const html = document.documentElement, main = document.querySelector('main');
+    html.style.overflow = 'hidden';
+    main?.toggleAttribute('inert', true);
+    return () => {
+      html.style.overflow = '';
+      main?.toggleAttribute('inert', false);
+    };
+  });
+  const noScroll = (n: HTMLElement) => { n.addEventListener('wheel', (e) => e.preventDefault(), { passive: false }); };
 
   /** Each title opens at its top, or where it was when it's come back to. */
   function place(node: HTMLElement) {
     app.titleY = () => scroller?.scrollTop ?? 0;
     const y = app.returningTitle;
     const box = node.parentElement!;
+    // One title after another in the same window.
+    if (rests) pageIn(node);
     box.scrollTop = y;
     if (!y) return;
     const grow = new ResizeObserver(() => { box.scrollTop = y; if (Math.abs(box.scrollTop - y) < 2) stop(); });
@@ -56,10 +68,13 @@
 <svelte:window onkeydown={key} />
 
 {#if app.titled}
-  <div class="scrim" class:phone in:fadeIn out:fadeOut onclick={close} role="presentation"></div>
+  <div class="scrim" class:phone in:fadeIn out:fadeOut onintrostart={steady} onoutrostart={steady} use:noScroll onclick={close} role="presentation"></div>
+  <div class="hold" class:phone>
   <div
     class="title panel" class:phone data-title role="dialog" aria-label="Details" tabindex="-1"
     bind:this={panel} in:enter out:leave
+    onintrostart={steady} onoutrostart={steady}
+    onintroend={() => (rests = app.titled)} onoutroend={() => (rests = false)}
     use:pullDown={{ close, scroller: () => scroller, on: phone }}
   >
     <div class="scroll" bind:this={scroller}>
@@ -81,37 +96,47 @@
     {#if app.titleDepth > 1}<button class="btn round at left" onclick={() => app.back()} aria-label="Back"><Icon name="back" size={20} /></button>{/if}
     <button class="btn round at right" onclick={close} aria-label="Close"><Icon name="x" size={20} /></button>
   </div>
+  </div>
 {/if}
 
 <style>
   /* Under the side menu, which stays usable; over the tab bar of phones. */
-  .scrim { position: fixed; inset: 0; z-index: 44; background: rgba(0, 0, 0, 0.62); }
+  .scrim { position: fixed; inset: 0; z-index: 44; background: rgba(0, 0, 0, 0.62); will-change: opacity; }
   .scrim.phone { z-index: 55; }
-  .title {
-    --gutter: 28px;
+  /* The room beside the side menu, by the window's own width; the title sits in the middle of it. */
+  .hold {
     position: fixed;
     z-index: 60;
     top: max(24px, var(--safe-top));
     bottom: max(24px, var(--safe-bottom));
-    left: calc(var(--rail) + (100% - var(--rail)) / 2);
-    width: min(1060px, calc(100% - var(--rail) - 96px));
-    margin-left: calc(min(1060px, 100% - var(--rail) - 96px) / -2);
+    left: var(--rail);
+    width: calc(100vw - var(--rail));
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .title {
+    --gutter: 28px;
+    position: relative;
+    flex: 0 1 1060px;
+    margin: 0 48px;
+    min-width: 0;
+    height: 100%;
+    pointer-events: auto;
     overflow: hidden;
     background: color-mix(in srgb, var(--panel) 45%, var(--bg));
     border: max(1px, var(--hairline)) solid var(--line);
     border-radius: calc(var(--radius-lg) * 1.2);
     box-shadow: 0 40px 120px rgba(0, 0, 0, 0.7);
     outline: none;
-    will-change: transform;
+    will-change: transform, opacity;
   }
-  :global(.has-mini) .title:not(.phone) { bottom: 92px; }
-  :global(.has-two) .title:not(.phone) { bottom: 162px; }
+  :global(.has-mini) .hold:not(.phone) { bottom: 92px; }
+  :global(.has-two) .hold:not(.phone) { bottom: 162px; }
+  .hold.phone { top: calc(10px + var(--safe-top)); bottom: 0; left: 0; width: 100%; }
   .title.phone {
     --gutter: 18px;
-    top: calc(10px + var(--safe-top));
-    bottom: 0;
-    left: 0;
-    width: 100%;
+    flex: 1 1 100%;
     margin: 0;
     border-width: 1px 0 0;
     border-radius: calc(var(--radius-lg) * 1.2) calc(var(--radius-lg) * 1.2) 0 0;

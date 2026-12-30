@@ -1,6 +1,7 @@
 <script lang="ts">
   // Libraries: Movies, Shows (and Music) and the folders each one reads. Existing media folders and
   // NAS shares can be added directly; nothing is moved or renamed.
+  import { appear, fold } from '../../lib/motion';
   import { get, post, del } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import { fmtBytes } from '../../lib/uploads.svelte';
@@ -81,19 +82,19 @@
 </script>
 
 <div class="sp">
-  {#if error}<p class="err">{error}</p>{/if}
+  {#if error}<p transition:fold class="err">{error}</p>{/if}
   {#each libs ?? [] as lib (lib.name)}
-    <h3>{lib.name}</h3>
-    <div class="group panel">
+    <h3 transition:fold>{lib.name}</h3>
+    <div transition:fold class="group panel">
       {#each lib.paths as p (p.path)}
-        <div class="srow">
+        <div transition:fold class="srow">
           <span class="ico"><Icon name={p.network ? 'wifi' : 'folder'} size={18} /></span>
           <span class="stext">
             <span>{p.path}</span>
-            <span class="dim small">{#if !p.exists}<span class="tag bad">Missing</span> Not reachable right now{:else if p.readable === false}<span class="tag bad">No access</span> Lightcone Server isn’t allowed to read it{:else}{p.network ? 'Network share' : 'On this server'}{p.free ? ` · ${fmtBytes(p.free)} free` : ''}{/if}</span>
+            <span class="dim small">{#if !p.exists}<span in:appear class="tag bad">Missing</span> Not reachable right now{:else if p.readable === false}<span in:appear class="tag bad">No access</span> Lightcone Server isn’t allowed to read it{:else}{p.network ? 'Network share' : 'On this server'}{p.free ? ` · ${fmtBytes(p.free)} free` : ''}{/if}</span>
           </span>
           {#if p.exists && p.readable === false && !p.network}
-            <button class="btn small" disabled={fixing === p.path} onclick={() => fixAccess(p.path)}>{fixing === p.path ? 'Fixing…' : 'Fix access'}</button>
+            <button transition:fold class="btn small" disabled={fixing === p.path} onclick={() => fixAccess(p.path)}>{fixing === p.path ? 'Fixing…' : 'Fix access'}</button>
           {/if}
           <button class="btn ghost small" onclick={() => removePath(lib, p.path)} aria-label="Remove folder"><Icon name="x" size={16} /></button>
         </div>
@@ -104,10 +105,10 @@
   {/each}
 
   {#if missing.length}
-    <h3>Add a library</h3>
-    <div class="group panel">
+    <h3 transition:fold>Add a library</h3>
+    <div transition:fold class="group panel">
       {#each missing as t}
-        <button class="srow" onclick={() => (picking = { type: t })}><span class="ico"><Icon name={icon(t)} size={18} /></span><span class="stext"><span>{typeName[t]}</span><span class="dim small">Pick the folder it reads</span></span><Icon name="plus" size={16} /></button>
+        <button transition:fold class="srow" onclick={() => (picking = { type: t })}><span class="ico"><Icon name={icon(t)} size={18} /></span><span class="stext"><span>{typeName[t]}</span><span class="dim small">Pick the folder it reads</span></span><Icon name="plus" size={16} /></button>
       {/each}
     </div>
   {/if}

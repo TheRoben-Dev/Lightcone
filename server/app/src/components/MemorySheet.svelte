@@ -1,5 +1,6 @@
 <script lang="ts">
   // One remembered film: its ticket, your stars, the day you saw it, and a note to yourself.
+  import { fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
   import { api, elsewhere, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
@@ -88,7 +89,7 @@
     <div class="rate">
       <Stars value={ticket.stars} size={30} onrate={rate} />
       {#if !tv.on}
-        <label class="day dim">Watched on <input type="date" class="date" value={day} max={iso(new Date())} onchange={redate} /></label>
+        <label transition:fold class="day dim">Watched on <input type="date" class="date" value={day} max={iso(new Date())} onchange={redate} /></label>
       {/if}
     </div>
     <div class="note">
@@ -98,13 +99,13 @@
     </div>
     <div class="actions">
       {#if ticket.inLibrary}
-        <button class="btn" onclick={() => { onclose(); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
+        <button transition:fold class="btn" onclick={() => { onclose(); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
       {/if}
       {#if ticket.inLibrary || elsewhere(ticket)}
-        <button class="btn" onclick={() => { onclose(); app.navigate(itemPath(ticket.itemId)); }}>Movie page</button>
+        <button transition:fold class="btn" onclick={() => { onclose(); app.navigate(itemPath(ticket.itemId)); }}>Movie page</button>
       {/if}
       {#if elsewhere(ticket)}
-        <button class="btn ghost" onclick={remove}>{sure ? 'Remove for good?' : 'Remove'}</button>
+        <button transition:fold class="btn ghost" onclick={remove}>{sure ? 'Remove for good?' : 'Remove'}</button>
       {/if}
       <button class="btn primary done" onclick={onclose}>Done</button>
     </div>

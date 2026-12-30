@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { eased } from '../lib/motion';
+  import { flow, fold } from '../lib/motion';
   // One list or genre from the movie database, as a grid that grows.
   import type { DiscoverPage, Item } from '../lib/api';
   import { fresh, paths, peekParts } from '../lib/cache';
@@ -48,17 +48,17 @@
 
 <div class="top"><button class="btn round ghost" onclick={() => { app.back('/search'); }} aria-label="Back"><Icon name="back" /></button><h1 class="label">{list?.title ?? ''}</h1></div>
 {#if list?.both}
-  <div class="kinds">
+  <div transition:fold class="kinds">
     <button class="chip" class:on={kind === 'movie'} aria-pressed={kind === 'movie'} onclick={() => pick('movie')}>Movies</button>
     <button class="chip" class:on={kind === 'tv'} aria-pressed={kind === 'tv'} onclick={() => pick('tv')}>Shows</button>
   </div>
 {/if}
-<div class="grid" use:eased={{ by: kind, list: items }}>
+<div class="grid" use:flow>
   {#each items as item, i (item.id)}<Poster {item} />{/each}
 </div>
-{#if error}<p class="dim msg">{error}</p>{/if}
+{#if error}<p transition:fold class="dim msg">{error}</p>{/if}
 {#if list && list.page < list.pages}
-  <div class="msg"><button class="btn" disabled={busy} onclick={() => load(list!.page + 1)}>{busy ? 'Loading…' : 'Show more'}</button></div>
+  <div transition:fold class="msg"><button class="btn" disabled={busy} onclick={() => load(list!.page + 1)}>{busy ? 'Loading…' : 'Show more'}</button></div>
 {/if}
 
 <style>
