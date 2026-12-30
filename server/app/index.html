@@ -12,8 +12,31 @@
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Lightcone</title>
+    <style>
+      /* Added to the Home Screen, iOS 26 and later blur the top of the page well past the status bar, the
+         title row included, unless a solid fixed element sits along that edge. This one paints nothing
+         (its colour is clipped to text it doesn't have), but WebKit goes by its colour. On top of
+         everything, so the scanlines or a sheet are not looked at instead. */
+      .ios-edge { display: none; }
+      @supports (-webkit-touch-callout: none) {
+        @media (display-mode: standalone), (display-mode: fullscreen) {
+          .ios-edge {
+            display: block;
+            position: fixed;
+            inset: 0 0 auto;
+            height: 12px;
+            z-index: 2147483647;
+            pointer-events: none;
+            background-color: var(--bg, #070608);
+            -webkit-background-clip: text;
+            background-clip: text;
+          }
+        }
+      }
+    </style>
   </head>
   <body>
+    <div class="ios-edge" aria-hidden="true"></div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

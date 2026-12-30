@@ -3,6 +3,7 @@
   // rail in between, and the desktop's full sidebar on iPad.
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
+  import Sheet from './Sheet.svelte';
   import type { Discover } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { fresh, peek } from '../lib/cache';
@@ -25,6 +26,11 @@
     { id: 'memories', path: '/memories', label: 'Memories', icon: 'ticket' },
     ...(app.size === 'compact' || tv.on ? [search] : []),
   ]);
+  // A phone has room for six with their names. The rest are one tap away under More.
+  const FEW = ['home', 'movies', 'shows', 'anime', 'search'];
+  const front = $derived(tabs.filter((t) => FEW.includes(t.id)));
+  const rest = $derived(tabs.filter((t) => !FEW.includes(t.id)));
+  let moreOpen = $state(false);
   const current = $derived(app.route.name === 'item' ? '' : app.route.name === 'clip' ? 'clips' : app.route.name);
 
   function go(path: string, id: string) {
@@ -58,14 +64,27 @@
 </script>
 
 {#if app.size === 'compact'}
-  <nav class="tabbar" class:tight={tabs.length > 6} class:packed={tabs.length > 7} aria-label="Main">
-    {#each tabs as t (t.id)}
+  <nav class="tabbar" aria-label="Main">
+    {#each front as t (t.id)}
       <button class="tab" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label}>
         <Icon name={t.icon} size={23} />
         <span class="label">{t.label}</span>
       </button>
     {/each}
+    <button class="tab" class:on={rest.some((t) => t.id === current)} onclick={() => (moreOpen = true)} aria-label="More" aria-haspopup="dialog">
+      <Icon name="more" size={23} stroke={3.4} />
+      <span class="label">More</span>
+    </button>
   </nav>
+  <Sheet open={moreOpen} onclose={() => (moreOpen = false)} title="More">
+    <div class="rest">
+      {#each rest as t (t.id)}
+        <button class="item" class:on={current === t.id} onclick={() => { moreOpen = false; go(t.path, t.id); }}>
+          <Icon name={t.icon} size={23} /><span class="label">{t.label}</span>
+        </button>
+      {/each}
+    </div>
+  </Sheet>
 {:else}
   <nav class="side" class:rail={app.size === 'medium'} aria-label="Main">
     {#if app.size === 'regular'}
@@ -143,7 +162,7 @@
     z-index: 50;
     display: flex;
     justify-content: space-around;
-    padding: 6px calc(4px + var(--safe-right)) calc(4px + var(--safe-bottom)) calc(4px + var(--safe-left));
+    padding: 6px calc(4px + var(--safe-right)) max(4px, var(--safe-bottom) - 14px) calc(4px + var(--safe-left));
     /* Solid instead of blurred: a blur here is redrawn with every frame of the backdrop. */
     background: var(--bg);
     border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
@@ -154,22 +173,15 @@
     flex-direction: column;
     align-items: center;
     gap: 3px;
-    min-height: 50px;
+    min-width: 0;
+    min-height: 51px;
     padding-top: 4px;
     color: var(--dim);
     font-size: 10.5px;
     font-weight: 600;
   }
-  .tight .tab {
-    font-size: 9.5px;
-  }
-  /* Eight tabs don't fit with names on a phone: only the open one shows its name. */
-  .packed .tab:not(.on) .label {
-    display: none;
-  }
-  .packed .tab {
-    justify-content: center;
-  }
+  .rest { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; }
+  .rest .item { width: 100%; min-height: 52px; font-size: 16px; color: var(--text); }
   .tab:active {
     opacity: 0.6;
   }

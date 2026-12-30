@@ -9,7 +9,7 @@
   // The server counts on this device's clock; end times are counted again every minute.
   import Cover from './Cover.svelte';
   import { untrack } from 'svelte';
-  import { locale } from '../lib/i18n.svelte';
+  import { clock } from '../lib/i18n.svelte';
   import { api, type UsherPick } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { play } from '../lib/actions';
@@ -79,7 +79,7 @@
     void load();
   }
 
-  const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '');
+  const hhmm = (iso: string | null) => (iso ? clock(new Date(iso)) : '');
   const film = $derived(pick?.item);
   const lineup = $derived(pick?.lineup);
   const kicker = $derived(pick?.lateShow ? 'The late show' : pick?.evening ? 'What’s on tonight' : 'Matinee');
@@ -108,8 +108,9 @@
       <div class="text">
         <span class="kicker label">Usher’s pick · {kicker}</span>
         {#if film}<h3 translate="no">{film.title}{film.year ? ` (${film.year})` : ''}</h3>{:else}<h3>Nothing short enough</h3>{/if}
-        <p class="dim"><span>{when}</span>{#if film?.genres.length}<span>{` · ${film.genres.slice(0, 2).join(', ')}`}</span>{/if}</p>
-        <div class="buttons">
+        <p class="dim"><span>{when}</span>{#if film?.genres.length}<span class="genres"><span class="sep">{' · '}</span>{film.genres.slice(0, 2).join(', ')}</span>{/if}</p>
+      </div>
+        <div class="buttons pick">
           {#if film}
             <button class="btn primary" onclick={() => play(film)}><Icon name="play" size={18} />Play</button>
             <button class="btn" onclick={() => { load('pick'); }}>Another pick</button>
@@ -121,9 +122,9 @@
               <option value="any">any time</option>
               {#each pick.times as t (t)}<option value={t}>{hhmm(t)}</option>{/each}
             </select>
+            <span class="chev" aria-hidden="true"><Icon name="down" size={16} /></span>
           </label>
         </div>
-      </div>
     </div>
 
     {#if lineup}
@@ -162,9 +163,13 @@
     transition: opacity 0.2s;
   }
   .one {
-    display: flex;
-    gap: 18px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 18px;
   }
+  .one > .poster { grid-row: 1 / 3; }
+  /* Nothing short enough: no poster beside it. */
+  .one:not(:has(> .poster)) { grid-template-columns: 1fr; }
   .lineup {
     display: flex;
     flex-direction: column;
@@ -247,7 +252,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: flex-end;
     gap: 6px;
   }
   .kicker {
@@ -259,9 +264,12 @@
   h3 {
     margin: 0;
     font-size: clamp(18px, 2.6vw, 24px);
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   p {
     margin: 0;
@@ -274,9 +282,24 @@
     gap: 8px;
     margin-top: 6px;
   }
+  .pick { align-self: start; margin-top: 12px; }
   .ends {
     position: relative;
     gap: 6px;
+  }
+  .chev { display: flex; margin-left: -4px; pointer-events: none; color: var(--dim); }
+  /* Phones: the buttons get the card's whole width, the time a row of its own. */
+  @media (max-width: 599.9px) {
+    .one { column-gap: 14px; }
+    .one > .poster { grid-row: 1; width: 92px; }
+    .text { justify-content: center; }
+    .genres { display: block; }
+    .sep { display: none; }
+    .pick { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
+    .pick > :global(.btn) { padding-inline: 12px; }
+    .ends { grid-column: 1 / -1; justify-content: flex-start; }
+    .ends select { flex: 1; min-width: 0; text-align: right; text-align-last: right; }
+    .chev { margin-left: 0; }
   }
   .ends select {
     appearance: none;

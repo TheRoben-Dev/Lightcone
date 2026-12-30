@@ -5,7 +5,7 @@
   // off along the perforation with a ragged edge, curls over to show the back of the paper and
   // drops away under gravity while the half you keep recoils and floats off.
   import Cover from './Cover.svelte';
-  import { locale } from '../lib/i18n.svelte';
+  import { clock, locale } from '../lib/i18n.svelte';
   import type { Ticket } from '../lib/api';
   import { app } from '../lib/store.svelte';
 
@@ -44,7 +44,7 @@
   const dateText = $derived(
     (ticket.when
       ? when.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
-        (brief || ticket.marked ? '' : '  ·  ' + when.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }))
+        (brief || ticket.marked ? '' : '  ·  ' + clock(when))
       : 'Some other time') + (ticket.runtime ? `  ·  ${fmtRuntime(ticket.runtime)}` : ''),
   );
   const light = $derived(app.theme.light);

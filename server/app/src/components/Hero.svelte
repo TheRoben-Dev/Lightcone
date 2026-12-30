@@ -27,7 +27,7 @@
   {/if}
   <div class="shade"></div>
   <div class="content">
-    {#if item.poster && app.size !== 'compact'}
+    {#if item.poster}
       <div class="poster chamfer"><Cover src={item.poster} /></div>
     {/if}
     <div class="text">
@@ -35,6 +35,13 @@
       <h2 class="label" translate="no">{title}</h2>
       <p class="meta dim">{meta}</p>
       {#if item.overview && app.size !== 'compact'}<p class="ov" translate="no">{item.overview}</p>{/if}
+      {#if app.size !== 'compact'}{@render buttons()}{/if}
+    </div>
+    {#if app.size === 'compact'}{@render buttons()}{/if}
+  </div>
+</section>
+
+{#snippet buttons()}
       <div class="buttons">
         {#if item.playable}
           <button class="btn primary" onclick={() => play(item)}>
@@ -43,9 +50,7 @@
         {/if}
         <button class="btn" onclick={() => app.navigate(itemPath(item.id))}><Icon name="info" size={18} />Details</button>
       </div>
-    </div>
-  </div>
-</section>
+{/snippet}
 
 <style>
   .hero {
@@ -132,5 +137,15 @@
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
+  }
+  /* Phones: the picture beside the title, the buttons under both. */
+  @media (max-width: 599.9px) {
+    .hero { min-height: 0; }
+    .content { flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px; }
+    .poster { width: 112px; }
+    h2 { font-size: 26px; line-height: 1.08; overflow-wrap: anywhere; }
+    .meta { margin: 0; line-height: 1.4; }
+    .buttons { flex: 1 0 100%; }
+    .buttons :global(.btn) { flex: 1 1 auto; padding-inline: 12px; white-space: nowrap; }
   }
 </style>

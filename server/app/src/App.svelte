@@ -226,9 +226,12 @@
   main {
     min-height: 100dvh;
     background: transparent;
+    overflow-x: clip; /* Safari counted a row running off the side as page width: the page slid sideways */
   }
   .size-compact {
-    --tabbar: 58px;
+    /* The bar reaches a little into the home indicator's space, as Apple's own do: together with
+       --safe-bottom this is its height. */
+    --tabbar: calc(58px + max(4px, var(--safe-bottom) - 14px) - var(--safe-bottom));
   }
   .size-compact main {
     padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 16px);
