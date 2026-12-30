@@ -39,6 +39,7 @@
   import MiniPlayer from './components/MiniPlayer.svelte';
   import CastRemote from './components/CastRemote.svelte';
   import { gcast } from './lib/gcast.svelte';
+  import Wordmark from './components/Wordmark.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
   import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
@@ -144,12 +145,12 @@
 
 {#if failed}
   <div class="boot">
-    <div class="word label">{app.theme.wordmark}</div>
+    <Wordmark size={30} />
     <p>{failed}</p>
     <button class="btn" onclick={boot}>Try again</button>
   </div>
 {:else if !hello}
-  <div class="boot"><div class="word label pulse">{app.theme.wordmark}</div></div>
+  <div class="boot"><div class="pulse"><Wordmark size={30} /></div></div>
 {:else if hello.setup || (!hello.paired && !pairedProfiles)}
   <Welcome {hello} ondone={boot} onprofiles={(p) => (pairedProfiles = p)} />
 {:else if !hello.account || pairedProfiles}
@@ -283,12 +284,6 @@
     gap: 18px;
     padding: 24px;
     text-align: center;
-  }
-  .word {
-    font-weight: 800;
-    letter-spacing: 0.32em;
-    font-size: 15px;
-    color: var(--dim);
   }
   .pulse {
     animation: pulse 1.6s var(--ease-in-out) infinite;

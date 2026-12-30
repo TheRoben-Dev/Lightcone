@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import Sheet from './Sheet.svelte';
+  import Wordmark from './Wordmark.svelte';
   import type { Discover } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { fresh, peek } from '../lib/cache';
@@ -90,7 +91,7 @@
   <nav class="side" class:rail={app.size === 'medium'} aria-label="Main">
     {#if app.size === 'regular'}
       <button class="brand" onclick={() => go('/', 'home')} aria-label="Home">
-        <span class="word label">{app.theme.wordmark}</span>
+        <Wordmark size={24} />
       </button>
     {:else}
       <div class="brand-gap"></div>
@@ -285,11 +286,6 @@
     font-size: 12px;
     font-weight: 700;
     text-align: center;
-  }
-  .word {
-    font-weight: 800;
-    letter-spacing: 0.18em;
-    font-size: 14px;
   }
   .items {
     display: flex;

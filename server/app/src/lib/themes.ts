@@ -32,10 +32,9 @@ export interface Theme {
   decor?: Decor;
   glow: number;
   light?: boolean;
-  wordmark: string;
 }
 
-const base = { info: '#5cc8e0', shell: '#2a303c', radius: 10, glow: 0.13, wordmark: 'LIGHTCONE' };
+const base = { info: '#5cc8e0', shell: '#2a303c', radius: 10, glow: 0.13 };
 
 export const themes: Theme[] = [
   { ...base, id: 'lightcone', label: 'Lightcone', blurb: 'The default: a projector beam in a dark auditorium, drifting dust and velvet-red accents.',
@@ -47,14 +46,13 @@ export const themes: Theme[] = [
   { ...base, id: 'nightgrid', label: 'Nightgrid', blurb: 'Void black, dot grid, magenta highlights and chamfered corners.',
     bg: '#07080B', panel: '#0D0F14', panelHi: '#141821', line: '#1F2633', accent: '#FF2A6D', text: '#E6EDF3', dim: '#8B98A9',
     good: '#2BFF88', warn: '#FF9F1C', bad: '#FF003C', info: '#00E5FF', shell: '#151a22', chamfer: true, hairline: 1, font: 'mono', upper: true,
-    decor: 'dots', glow: 0.06, wordmark: 'LIGHT·CONE' },
+    decor: 'dots', glow: 0.06 },
   { ...base, id: 'dossier', label: 'Dossier', blurb: 'Light, on record: ink-black neutrals, hairline frames with crosshairs, serif headlines, mono data and a dot-matrix photon field. Red only where it matters.',
     bg: '#050506', panel: '#0b0b0d', panelHi: '#131316', line: '#3a3a40', accent: '#eceae5', onAccent: '#050506', signal: '#e3263c', text: '#eceae5', dim: '#9a9893',
-    good: '#eceae5', warn: '#e3263c', bad: '#e3263c', info: '#9a9893', shell: '#2a2a2f', radius: 0, hairline: 1, font: 'dossier', glow: 0, wordmark: 'Lightcone' },
+    good: '#eceae5', warn: '#e3263c', bad: '#e3263c', info: '#9a9893', shell: '#2a2a2f', radius: 0, hairline: 1, font: 'dossier', glow: 0 },
   { ...base, id: 'terminal', label: 'Retro terminal', blurb: 'Phosphor green on black with CRT scanlines.',
     bg: '#050806', panel: '#0b120d', panelHi: '#122019', line: '#1d3a28', accent: '#3dff8f', text: '#c9ffdc', dim: '#5f9a76',
-    good: '#3dff8f', warn: '#ffd166', bad: '#ff5f6d', shell: '#0e1912', radius: 3, font: 'mono', upper: true, decor: 'scanlines', glow: 0.07,
-    wordmark: '> LIGHTCONE_' },
+    good: '#3dff8f', warn: '#ffd166', bad: '#ff5f6d', shell: '#0e1912', radius: 3, font: 'mono', upper: true, decor: 'scanlines', glow: 0.07 },
   { ...base, id: 'brick', label: '8-bit brick', blurb: 'Warm grey and black with a red accent, square corners and a chunky pixel font.',
     bg: '#1f1d1b', panel: '#34302c', panelHi: '#464039', line: '#0c0b0a', accent: '#e0353b', text: '#f3eee6', dim: '#a89f94',
     good: '#6cc04a', warn: '#f2b33d', bad: '#ff5a4c', shell: '#595249', radius: 0, hairline: 2, bevel: 4, font: 'pixel', upper: true, glow: 0.05 },
