@@ -19,10 +19,10 @@ let touched = Date.now();
 function busy(leaving: boolean): boolean {
   if (!app.account || !app.settings || app.switching || app.playing || music.current || app.review) return true;
   if ([...uploads.list, ...clipQueue.list].some((u) => ['queued', 'uploading', 'paused'].includes(u.state))) return true;
-  if (document.querySelector('[role=dialog]')) return true;
+  if (document.querySelector('[role=dialog]:not([data-title])')) return true;
   if (document.activeElement?.matches('input, textarea, select, [contenteditable]')) return true;
   // A page with fields may hold choices that aren't saved yet. Leaving it is another matter.
-  return !leaving && (app.route.name === 'add' || !!document.querySelector('main :is(input:not([type=range], [data-search]), textarea)'));
+  return !leaving && (app.here.name === 'add' || !!document.querySelector('main :is(input:not([type=range], [data-search]), textarea)'));
 }
 
 /** Once per build every ten minutes at most: a page that came from the device's own copy is still the old one. */

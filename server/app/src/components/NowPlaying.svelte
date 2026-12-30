@@ -6,6 +6,7 @@
   import { tileColor } from '../lib/themes';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
+  import { sheetIn, sheetOut } from '../lib/motion';
 
   const t = $derived(music.current);
   let showQueue = $state(false);
@@ -18,6 +19,7 @@
   const frac = $derived(music.duration ? Math.min(1, shown / music.duration) : 0);
 
   function close() {
+    setTimeout(() => (drag = 0), 300); // it leaves from where the finger let go
     music.open = false;
     showQueue = false;
   }
@@ -33,7 +35,7 @@
   function up() {
     if (!dragging) return;
     dragging = false;
-    if (drag > 120) close();
+    if (drag > 120) return close();
     drag = 0;
   }
 
@@ -49,7 +51,7 @@
 </script>
 
 {#if music.open && t}
-  <div class="np" role="dialog" aria-modal="true" aria-label="Now playing" style="transform: translateY({drag}px); transition: {drag ? 'none' : ''}">
+  <div class="np" in:sheetIn={{ duration: 420 }} out:sheetOut={{ duration: 280 }} role="dialog" aria-modal="true" aria-label="Now playing" style="transform: translateY({drag}px); transition: {drag ? 'none' : ''}">
     <div class="wash" style="--tile: {tileColor(t.parentTitle ?? t.title, app.theme)}">
       {#if t.poster}<img src={t.poster} alt="" />{/if}
     </div>
@@ -122,11 +124,7 @@
     background: #000;
     color: #fff;
     padding: var(--safe-top) calc(20px + var(--safe-right, 0px)) calc(16px + var(--safe-bottom)) calc(20px + var(--safe-left, 0px));
-    animation: up 0.5s cubic-bezier(0.2, 0.9, 0.2, 1);
     transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.2, 1);
-  }
-  @keyframes up {
-    from { transform: translateY(100%); }
   }
   .wash {
     position: absolute;

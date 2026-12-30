@@ -103,7 +103,8 @@
   .track {
     display: flex;
     gap: 12px;
-    padding: 2px var(--gutter) 6px;
+    margin-top: -12px; /* room for a cover that leans, inside the part that clips */
+    padding: 14px var(--gutter) 6px;
     scroll-snap-type: x proximity;
     scroll-padding: 0 var(--gutter);
   }

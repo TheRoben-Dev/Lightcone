@@ -19,6 +19,7 @@
   import Search from './pages/Search.svelte';
   import Browse from './pages/Browse.svelte';
   import Person from './pages/Person.svelte';
+  import TitlePanel from './components/TitlePanel.svelte';
   import RequestsPanel from './components/RequestsPanel.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
@@ -49,10 +50,11 @@
   let failed = $state('');
   let main = $state<HTMLElement | null>(null);
 
-  const r = $derived(app.route);
-  const playing = $derived(r.name === 'play');
+  const r = $derived(app.here);
+  const playing = $derived(app.route.name === 'play');
+  $effect.pre(() => { app.full = tv.on; });
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -60,7 +62,7 @@
   });
   // Notifications open /requests: Home, with the pop-up over it.
   $effect(() => {
-    if (r.name !== 'requests' || !hello?.account) return;
+    if (app.route.name !== 'requests' || !hello?.account) return;
     // Once this page is drawn: a page can't be swapped in the middle of drawing one.
     queueMicrotask(() => {
       app.navigate('/', true);
@@ -116,7 +118,7 @@
       app.account = null;
     });
     boot();
-    const off = edgeSwipe(() => main, () => app.back(), () => canSwipe);
+    const off = edgeSwipe(() => document.querySelector<HTMLElement>('[data-title]') ?? main, () => app.back(), () => canSwipe);
     return off;
   });
 </script>
@@ -156,15 +158,15 @@
   <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} />
 {:else if app.settings}
   {#if playing}
-    {#key r.params.id}
+    {#key app.route.params.id}
       {#await loadPlayer() then { default: Player }}
-        <Player id={r.params.id} startAt={r.query.has('start') ? Number(r.query.get('start')) : null} shuffle={r.query.get('shuffle')} list={r.query.get('list')} />
+        <Player id={app.route.params.id} startAt={app.route.query.has('start') ? Number(app.route.query.get('start')) : null} shuffle={app.route.query.get('shuffle')} list={app.route.query.get('list')} />
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current}>
+    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current} class:titled={app.titled}>
       <Nav />
-      <main bind:this={main}>
+      <main bind:this={main} inert={app.titled}>
         {#if r.name === 'home'}
           <Home />
         {:else if r.name === 'movies'}
@@ -206,12 +208,13 @@
           </div>
         {/if}
       </main>
+      <TitlePanel />
       <MiniPlayer />
       <CastRemote />
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
-  {#if app.requests && !playing}<RequestsPanel />{/if}
+  {#if !playing}<RequestsPanel />{/if}
   <ItemMenu />
   <CollectSheet />
   <DownloadSheet />
@@ -250,6 +253,11 @@
   }
   .has-two main {
     padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 162px);
+  }
+  /* An open title covers the tab bar of a phone, not what's playing. */
+  .titled.size-compact :global(:is(.mini, .cbar)) {
+    --tabbar: 0px;
+    z-index: 62;
   }
   .size-medium {
     --rail: calc(78px + var(--safe-left));

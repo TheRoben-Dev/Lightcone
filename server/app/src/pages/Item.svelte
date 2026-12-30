@@ -26,6 +26,8 @@
 
   let { id }: { id: string } = $props();
   let page = $state<ItemPage | null>(null);
+  /** Only what the tapped cover knew about the title so far. */
+  let hint = $state(false);
   const trailer = $derived(page?.extras?.find((e) => e.kind === 'Trailer') ?? null);
   function playExtra(key: string) {
     app.navigate(`/play/${encodeURIComponent(key)}?start=0`);
@@ -42,6 +44,7 @@
       return;
     }
     page = p;
+    hint = false;
     if (p.database) about = p.database;
     else if (p.item.kind === 'movie' || p.item.kind === 'show') api.about(current).then((a) => { if (current === id) about = a; }).catch(() => {});
     error = '';
@@ -57,6 +60,8 @@
     const path = `/api/item?id=${encodeURIComponent(current)}`;
     const have = peek<ItemPage>(path);
     if (have && !have.redirect) untrack(() => take(have, current));
+    // Its cover and name are up at once; the rest follows.
+    else untrack(() => { if (!page && app.tapped?.id === current) { page = { item: app.tapped } as ItemPage; hint = true; } });
     fresh<ItemPage>(path).then((r) => {
       if (r && current === id) take(r.data, current);
     }).catch((e) => (error = e.message));
@@ -195,22 +200,22 @@
 </script>
 
 {#if error}
-  <div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>
+  {#if tv.on}<div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>{/if}
   <p class="dim pad">{error}</p>
 {:else if !item}
-  <div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>
+  {#if tv.on}<div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>{/if}
   <div class="loading">
     <div class="skeleton bk"></div>
   </div>
 {:else}
-  <article class="page" class:split={app.size === 'regular' && !!page?.seasons?.length} style="--tile: {tileColor(title, app.theme)}">
+  <article class="page" class:split={app.size === 'regular' && (!!page?.seasons?.length || (hint && item.kind === 'show' && !item.notInLibrary))} style="--tile: {tileColor(title, app.theme)}">
     <div class="backdrop" aria-hidden="true">
       {#if item.source === 'tmdb' && about?.backdrop}<div class="bimg sharp" style="background-image: url({about.backdrop})"></div>
       {:else if item.poster}<div class="bimg"><Cover src={item.poster} /></div>{/if}
     </div>
-    <div class="top">
+    {#if tv.on}<div class="top">
       <button class="btn round glass" onclick={() => { app.back(); }} aria-label="Back"><Icon name="back" /></button>
-    </div>
+    </div>{/if}
 
     <section class="info">
      <div class="stay">
@@ -363,7 +368,7 @@
             <ol class="eps">
               {#each current.episodes as e, i (e.id)}
                 {@const prog = e.position && e.duration ? e.position / e.duration : 0}
-                <li style="animation-delay: {Math.min(i, 10) * 30}ms">
+                <li>
                   <button class="ep" onclick={() => episodeTap(e)} use:longpress={() => menu.open(e)}>
                     <div class="thumb chamfer" style="--tile: {tileColor(e.title, app.theme)}">
                       {#if e.poster && !(spoilers && !e.watched)}<Cover src={e.poster} />{/if}
@@ -470,6 +475,13 @@
 
 <style>
   .plink:hover { text-decoration: underline; }
+  @media (hover: hover) {
+    .ep:hover, .trk:hover { background: rgba(var(--text-rgb), 0.07); }
+    .thumb .playicon, .xthumb .playicon, .face, .thumb :global(img), .xthumb :global(img) { transition: transform 0.35s var(--ease), opacity 0.2s; }
+    .ep:hover .playicon, .extra:hover .playicon { opacity: 1; transform: scale(1.12); }
+    .ep:hover .thumb :global(img), .extra:hover .xthumb :global(img) { transform: scale(1.04); }
+    button.person:hover .face { transform: scale(1.05); }
+  }
   .rename { display: flex; gap: 10px; }
   button.person { text-align: center; }
   .pad { padding: 0 var(--gutter); }
@@ -491,7 +503,7 @@
   .extras { margin-bottom: 26px; }
   .extras h2 { margin: 0 0 10px; padding: 0 var(--gutter); font-size: 19px; }
   .xlist { display: flex; gap: 14px; padding: 0 var(--gutter) 6px; }
-  .extra { flex: none; width: clamp(200px, 30vw, 280px); display: flex; flex-direction: column; gap: 4px; text-align: left; }
+  .extra { flex: none; width: clamp(200px, 30cqw, 280px); display: flex; flex-direction: column; gap: 4px; text-align: left; }
   .xthumb { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; margin-bottom: 4px; background: linear-gradient(150deg, var(--tile), color-mix(in srgb, var(--tile) 40%, #000)); transition: transform 0.25s var(--ease, ease); }
   .extra:active .xthumb { transform: scale(0.97); }
   .xthumb .playicon { position: absolute; left: 10px; bottom: 10px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #fff; }
@@ -504,7 +516,7 @@
   }
   .backdrop {
     position: absolute;
-    inset: 0 0 auto 0;
+    inset: calc(-1 * var(--over, 0px)) 0 auto 0; /* up to the top of a title's window */
     height: min(70vh, 640px);
     overflow: hidden;
     z-index: -1;
@@ -582,19 +594,18 @@
     display: flex;
     gap: 20px;
     align-items: flex-end;
-    animation: rise 0.55s var(--ease) both;
   }
   .poster {
     position: relative;
     flex: none;
-    width: clamp(110px, 22vw, 210px);
+    width: clamp(110px, 22cqw, 210px);
     aspect-ratio: 2/3;
     border-radius: var(--radius);
     overflow: hidden;
     box-shadow: 0 26px 50px -18px rgba(0, 0, 0, 0.85);
     border: var(--hairline) solid var(--line);
   }
-  .poster.cases { width: clamp(150px, 26vw, 250px); aspect-ratio: auto; overflow: visible; clip-path: none; border: 0; box-shadow: none; }
+  .poster.cases { width: clamp(150px, 26cqw, 250px); aspect-ratio: auto; overflow: visible; clip-path: none; border: 0; box-shadow: none; }
   .titles { min-width: 0; padding-bottom: 4px; }
   .kicker {
     display: inline-block;
@@ -607,7 +618,7 @@
   }
   h1 {
     margin: 0;
-    font-size: clamp(26px, 5vw, 46px);
+    font-size: clamp(26px, 5cqw, 46px);
     line-height: 1.05;
     font-weight: 800;
   }
@@ -624,7 +635,6 @@
     gap: 10px;
     margin: 20px 0 6px;
     flex-wrap: wrap;
-    animation: rise 0.55s 0.08s var(--ease) both;
   }
   .btn.big { min-height: 48px; padding: 0 24px; font-size: 16px; }
   .btn.on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
@@ -633,7 +643,7 @@
     line-height: 1.55;
     font-size: 15.5px;
     margin: 14px 0 6px;
-    animation: rise 0.55s 0.14s var(--ease) both;
+    animation: fade 0.25s var(--ease);
   }
   .credit { font-size: 14.5px; margin: 6px 0; }
   .trivia {
@@ -647,7 +657,7 @@
 
   .episodes {
     padding: 22px var(--gutter) 0;
-    animation: rise 0.55s 0.12s var(--ease) both;
+    animation: fade 0.25s var(--ease);
   }
   .seasons {
     display: flex;
@@ -673,8 +683,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    animation: fade 0.22s var(--ease);
   }
-  .eps li { animation: rise 0.45s var(--ease) both; }
   .ep {
     display: flex;
     gap: 14px;
@@ -689,7 +699,7 @@
   .thumb {
     position: relative;
     flex: none;
-    width: clamp(128px, 30vw, 200px);
+    width: clamp(128px, 24cqw, 200px);
     aspect-ratio: 16/9;
     border-radius: calc(var(--radius) * 0.8);
     overflow: hidden;
@@ -758,7 +768,7 @@
   .split .top { grid-area: top; }
   /* The column is as tall as the episodes beside it; its content stays in view inside it and stops at its end. */
   .split .info { grid-area: info; }
-  .split .stay { position: sticky; top: calc(64px + var(--safe-top)); }
+  .split .stay { position: sticky; top: var(--over, calc(64px + var(--safe-top))); }
   .split .head { flex-direction: column; align-items: flex-start; }
   .split .episodes { grid-area: eps; padding-top: 8px; }
   .split .rows { grid-area: rows; }

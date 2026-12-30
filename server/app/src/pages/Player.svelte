@@ -16,6 +16,7 @@
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
+  import { shrinkOut } from '../lib/motion';
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
@@ -1197,7 +1198,7 @@
   </div>
 
   {#if upNext != null && nextEp}
-    <div class="upnext panel">
+    <div class="upnext panel" out:shrinkOut>
       <span class="label kicker">Up next in {upNext}</span>
       <span class="ntitle" translate="no">{nextEp.kind === 'episode' ? `${shuffle ? `S${nextEp.season ?? '?'} ` : ''}E${nextEp.index} · ` : ''}{nextEp.title}</span>
       <div class="nbtns">
@@ -1428,6 +1429,9 @@
   .hide-ui .ui {
     opacity: 0;
   }
+  .topbar, .bottom { transition: transform 0.35s var(--ease); }
+  .hide-ui .topbar { transform: translateY(-14px); }
+  .hide-ui .bottom { transform: translateY(18px); }
   .ui > * {
     pointer-events: auto;
   }

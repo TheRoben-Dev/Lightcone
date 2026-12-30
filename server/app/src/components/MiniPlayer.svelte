@@ -5,6 +5,7 @@
   import { tileColor } from '../lib/themes';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
+  import { fadeOut } from '../lib/motion';
 
   const t = $derived(music.current);
   const frac = $derived(music.duration ? Math.min(1, music.position / music.duration) : 0);
@@ -15,7 +16,7 @@
 </script>
 
 {#if t}
-  <div class="mini glass-bar" role="region" aria-label="Now playing">
+  <div class="mini glass-bar" out:fadeOut role="region" aria-label="Now playing">
     <span class="line" style="transform: scaleX({frac})"></span>
     <button class="hit" onclick={openNow} aria-label="Open Now playing">
       <span class="art" style="--tile: {tileColor(t.parentTitle ?? t.title, app.theme)}">
@@ -47,9 +48,7 @@
     padding: 0 6px 0 8px;
     border-radius: 18px;
     overflow: hidden;
-    background: color-mix(in srgb, var(--panel) 78%, transparent);
-    backdrop-filter: blur(24px) saturate(1.4);
-    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    background: color-mix(in srgb, var(--panel) 96%, transparent);
     border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
     animation: rise 0.45s cubic-bezier(0.2, 0.9, 0.25, 1.05);

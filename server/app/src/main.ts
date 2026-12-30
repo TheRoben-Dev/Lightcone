@@ -8,6 +8,7 @@ import './lib/tv/android';
 import { tv, focus } from './lib/tv';
 import { installTizen } from './lib/tv/tizen';
 import { keepNew } from './lib/renew';
+import { tiltCovers } from './lib/tilt';
 import { shellUpdates } from './lib/tv/update.svelte';
 
 // TV mode (Android TV, Tizen): a shell on window, ?tv=<platform>, or the remembered choice.
@@ -25,6 +26,7 @@ import { music } from './lib/music.svelte';
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true, capture: true });
 history.scrollRestoration = 'manual';
 keepNew();
+if (!tv.on) tiltCovers();
 window.addEventListener('popstate', () => app.onPop());
 const resize = () => {
   // TVs lay the app out on a 1152-wide canvas whatever their CSS size (960 on most Android TV boxes,
@@ -62,4 +64,6 @@ if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__lc = {
 
 const root = mount(App, { target: document.getElementById('app')! });
 app.takePlace();
+// Loading the page again by hand keeps the spot too.
+window.addEventListener('pagehide', (e) => { if (!e.persisted && !app.playing) app.keepPlace(window.scrollY); });
 export default root;

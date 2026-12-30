@@ -1,8 +1,8 @@
 <script lang="ts">
   // Requests as a pop-up: beside its entry in the side menu, a sheet where there is no side menu with names.
-  import { onMount } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
+  import { growIn, shrinkOut } from '../lib/motion';
   import Icon from './Icon.svelte';
   import RequestList from './RequestList.svelte';
   import Sheet from './Sheet.svelte';
@@ -10,31 +10,31 @@
   const beside = $derived(app.size === 'regular' && !tv.on);
   const close = () => (app.requests = false);
   let panel = $state<HTMLElement>();
-  onMount(() => {
+  $effect(() => {
+    if (!app.requests || !beside) return;
     const from = document.activeElement as HTMLElement | null;
     panel?.focus({ preventScroll: true });
-    return () => from?.isConnected && from.focus({ preventScroll: true });
+    return () => { if (from?.isConnected && panel?.contains(document.activeElement)) from.focus({ preventScroll: true }); };
   });
   // The entry itself closes it with its own click.
   const outside = (e: PointerEvent) => {
     const t = e.target as Element | null;
-    if (beside && panel && !panel.contains(t) && !t?.closest('[data-requests]')) close();
+    if (app.requests && beside && panel && !panel.contains(t) && !t?.closest('[data-requests]')) close();
   };
 </script>
 
-<svelte:window onpointerdowncapture={outside} onkeydown={(e) => { if (beside && e.key === 'Escape') close(); }} />
+<svelte:window onpointerdowncapture={outside} onkeydown={(e) => { if (app.requests && beside && e.key === 'Escape') close(); }} />
 
-{#if beside}
-  <div class="pop panel" bind:this={panel} role="dialog" aria-label="Requests" tabindex="-1">
+{#if app.requests && beside}
+  <div class="pop panel" bind:this={panel} in:growIn|global={{ from: 0.94, duration: 260 }} out:shrinkOut={{ duration: 150 }} role="dialog" aria-label="Requests" tabindex="-1">
     <header>
       <h3 class="label">Requests</h3>
       <button class="btn round ghost" onclick={close} aria-label="Close"><Icon name="x" size={18} /></button>
     </header>
     <div class="body"><RequestList /></div>
   </div>
-{:else}
-  <Sheet open onclose={close} title="Requests"><RequestList /></Sheet>
 {/if}
+<Sheet open={app.requests && !beside} onclose={close} title="Requests"><RequestList /></Sheet>
 
 <style>
   .pop {
@@ -50,10 +50,7 @@
     border-radius: var(--radius-lg);
     box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
     outline: none;
-    transform-origin: bottom left;
-    animation: open 0.16s var(--ease);
   }
-  @keyframes open { from { opacity: 0; transform: scale(0.97); } }
   header { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 4px 18px; }
   h3 { margin: 0; font-size: 18px; }
   .body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 14px; }

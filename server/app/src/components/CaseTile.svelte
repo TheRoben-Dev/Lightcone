@@ -6,7 +6,7 @@
 </script>
 
 <button class="tile" onclick={onpress} aria-label={label}>
-  <CaseBundle {covers} label={strip} />
+  <div data-tilt><CaseBundle {covers} label={strip} /></div>
   <span class="cap label">{label}</span>
   <span class="sub">{count === 1 ? '1 title' : `${count} titles`}</span>
 </button>

@@ -3,6 +3,8 @@
   import { locale } from '../lib/i18n.svelte';
   import { api, type MediaRequest } from '../lib/api';
   import { fresh, paths, peek } from '../lib/cache';
+  import { slide } from 'svelte/transition';
+  import { still } from '../lib/motion';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Notifications from './Notifications.svelte';
@@ -30,7 +32,7 @@
 </script>
 
 {#snippet row(r: MediaRequest)}
-  <li class="req">
+  <li class="req" out:slide={{ duration: still() ? 0 : 220 }}>
     <button class="open" onclick={() => { app.requests = false; app.navigate(itemPath(r.itemId)); }}>
       <span class="art">{#if r.poster}<Cover src={r.poster} />{/if}</span>
       <span class="text">

@@ -12,6 +12,7 @@
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
+  import { eased } from '../lib/motion';
   import { app } from '../lib/store.svelte';
   import { fresh, libraryView, paths, peek } from '../lib/cache';
   import { whenNear } from '../lib/more';
@@ -94,7 +95,7 @@
 {:else if items.length === 0}
   <p class="dim empty">Nothing here{filter !== 'All' ? ' with this filter' : ''}.</p>
 {:else}
-  <div class="grid" class:big={app.size === 'regular'}>
+  <div class="grid" class:big={app.size === 'regular'} use:eased={{ by: `${sort} ${desc} ${filter}`, list: items }}>
     {#each items.slice(0, limit) as item (item.id)}
       <Poster {item} />
     {/each}

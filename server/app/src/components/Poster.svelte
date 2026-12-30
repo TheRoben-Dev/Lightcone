@@ -6,7 +6,8 @@
   import CaseBundle from './CaseBundle.svelte';
   import type { Item } from '../lib/api';
   import { seen } from '../lib/covers';
-  import { app, itemPath } from '../lib/store.svelte';
+  import { app } from '../lib/store.svelte';
+  import { openItem } from '../lib/actions';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
@@ -39,7 +40,7 @@
 
   function open() {
     if (onpress) onpress();
-    else app.navigate(itemPath(item.id));
+    else openItem(item);
   }
 </script>
 
@@ -53,7 +54,7 @@
   aria-label={item.title}
   data-raw
 >
-  <div class="art chamfer">
+  <div class="art chamfer" data-tilt>
     {#if bundle}
       <CaseBundle covers={bundle} />
     {:else if item.poster && !failed}
@@ -101,14 +102,14 @@
   .tile:active {
     transform: scale(0.975);
   }
-  /* With a mouse: a thin frame around the art, and nothing moves. */
+  /* With a mouse: a thin frame around the art, which leans towards the cursor (lib/tilt.ts). */
   @media (hover: hover) {
     .art::after {
       content: '';
       position: absolute;
       inset: 0;
       border-radius: inherit;
-      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 80%, transparent);
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 55%, transparent);
       opacity: 0;
       transition: opacity 0.15s;
       pointer-events: none;

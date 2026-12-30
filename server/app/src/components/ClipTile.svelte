@@ -9,7 +9,7 @@
 </script>
 
 <button class="tile" onclick={() => { app.navigate(clip.url); }}>
-  <span class="art chamfer">
+  <span class="art chamfer" data-tilt>
     {#if clip.thumb}
       <span class="blur" style="background-image: url(/api/clips/{clip.id}/thumb)"></span>
       <img src="/api/clips/{clip.id}/thumb" alt="" loading="lazy" />

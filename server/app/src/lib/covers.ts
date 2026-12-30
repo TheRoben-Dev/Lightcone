@@ -38,7 +38,8 @@ function whenClose(el: Element, fn: () => void) {
         fns?.forEach((f) => f());
       }
     },
-    { rootMargin: '1600px 400px' },
+    // The second one is for lists that scroll inside a window of their own (a title's).
+    { rootMargin: '1600px 400px', scrollMargin: '900px 0px' } as IntersectionObserverInit,
   );
   const fns = waiting.get(el) ?? new Set();
   fns.add(fn);

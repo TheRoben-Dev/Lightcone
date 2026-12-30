@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { eased } from '../lib/motion';
   // One list or genre from the movie database, as a grid that grows.
   import type { DiscoverPage, Item } from '../lib/api';
   import { fresh, paths, peekParts } from '../lib/cache';
@@ -52,7 +53,7 @@
     <button class="chip" class:on={kind === 'tv'} aria-pressed={kind === 'tv'} onclick={() => pick('tv')}>Shows</button>
   </div>
 {/if}
-<div class="grid">
+<div class="grid" use:eased={{ by: kind, list: items }}>
   {#each items as item, i (item.id)}<Poster {item} />{/each}
 </div>
 {#if error}<p class="dim msg">{error}</p>{/if}

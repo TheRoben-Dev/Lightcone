@@ -86,6 +86,7 @@
     text-align: left;
     transition: background-color 0.15s;
   }
+  @media (hover: hover) { .row:hover { background: rgba(var(--text-rgb), 0.07); } }
   .row:active {
     background: var(--panel-hi);
   }
