@@ -1,5 +1,6 @@
 <script lang="ts">
   // Your account: name and colour on Who's watching, password, PIN, and signing out.
+  import { dropCovers } from '../../lib/covers';
   import { api, avatarColors } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import Avatar from '../Avatar.svelte';
@@ -49,6 +50,7 @@
   async function signOut(forget: boolean) {
     if (forget && !confirm('Unpair this device? Signing in again needs your password or a pairing code.')) return;
     await api.logout(forget);
+    if (forget) dropCovers(true);
     location.reload();
   }
 </script>

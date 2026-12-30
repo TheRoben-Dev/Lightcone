@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, whenUnpaired, type Account, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
+  import { dropCovers } from './lib/covers';
   import { forgetPages, warmTabs } from './lib/cache';
   import { edgeSwipe } from './lib/gestures';
   import Background from './components/Background.svelte';
@@ -136,7 +137,7 @@
 {:else if hello.setup || (!hello.paired && !pairedProfiles)}
   <Welcome {hello} ondone={boot} onprofiles={(p) => (pairedProfiles = p)} />
 {:else if !hello.account || pairedProfiles}
-  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); pairedProfiles = null; boot(); }} />
+  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); dropCovers(true); pairedProfiles = null; boot(); }} />
 {:else if app.switching}
   <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} />
 {:else if app.settings}

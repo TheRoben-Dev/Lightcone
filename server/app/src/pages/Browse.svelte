@@ -1,26 +1,28 @@
 <script lang="ts">
   // One list or genre from the movie database, as a grid that grows.
-  import { api, type DiscoverPage, type Item } from '../lib/api';
+  import type { DiscoverPage, Item } from '../lib/api';
+  import { fresh, paths, peekParts } from '../lib/cache';
   import Poster from '../components/Poster.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
 
   let { id }: { id: string } = $props();
   let kind = $state(app.route.query.get('kind') === 'tv' ? 'tv' : 'movie');
-  let list = $state<DiscoverPage | null>(null);
-  let items = $state<Item[]>([]);
+  // Every part loaded so far. Coming back starts with all of them, so the page is as long as it was.
+  let parts = $state.raw<DiscoverPage[]>([]);
+  const list = $derived(parts.at(-1) ?? null);
+  const items = $derived([...new Map(parts.flatMap((p) => p.items).map((i): [string, Item] => [i.id, i])).values()]);
   let busy = $state(false);
   let error = $state('');
   let run = 0;
 
-  async function load(page: number) {
+  async function load(page: number, before = parts) {
     const n = ++run;
     busy = true;
     try {
-      const r = await api.discoverList(id, kind, page);
-      if (n !== run) return;
-      list = r;
-      items = page === 1 ? r.items : [...items, ...r.items.filter((i) => !items.some((m) => m.id === i.id))];
+      const r = await fresh<DiscoverPage>(paths.discoverList(id, kind, page));
+      if (n !== run || !r) return;
+      parts = [...before.slice(0, page - 1), r.data, ...before.slice(page)];
       error = '';
     } catch (e) {
       if (n === run) error = (e as Error).message;
@@ -28,11 +30,18 @@
       if (n === run) busy = false;
     }
   }
-  load(1);
+  async function open() {
+    const had = peekParts<DiscoverPage>((p) => paths.discoverList(id, kind, p));
+    if (had.length) parts = had;
+    const mine = kind;
+    for (let p = 1, n = Math.max(1, had.length); p <= n && mine === kind && !error; p++) await load(p, p === 1 ? had : parts);
+  }
+  open();
   function pick(k: string) {
     kind = k;
     history.replaceState(history.state, '', `/browse/${id}?kind=${k}`);
-    load(1);
+    error = '';
+    open();
   }
 </script>
 

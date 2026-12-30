@@ -7,6 +7,7 @@
   // Usher's pick: one film that is over in time. By day any length goes until you choose a time; in
   // the evening the usual end applies. A long window also gets a line-up of films to watch in order.
   // The server counts on this device's clock; end times are counted again every minute.
+  import Cover from './Cover.svelte';
   import { untrack } from 'svelte';
   import { locale } from '../lib/i18n.svelte';
   import { api, type UsherPick } from '../lib/api';
@@ -101,7 +102,7 @@
     <div class="one">
       {#if film}
         <button class="poster chamfer" onclick={() => app.navigate(itemPath(film.id))} aria-label="{film.title}: details">
-          {#if film.poster}<img src={film.poster} alt="" />{:else}<span class="ph" translate="no">{film.title}</span>{/if}
+          {#if film.poster}<Cover src={film.poster} />{:else}<span class="ph" translate="no">{film.title}</span>{/if}
         </button>
       {/if}
       <div class="text">
@@ -134,7 +135,7 @@
           {#each lineup.films as f (f.item.id)}
             <li>
               <button class="slot" onclick={() => app.navigate(itemPath(f.item.id))}>
-                <span class="thumb">{#if f.item.poster}<img src={f.item.poster} alt="" />{/if}</span>
+                <span class="thumb">{#if f.item.poster}<Cover src={f.item.poster} />{/if}</span>
                 <span class="what">
                   <span class="time">{hhmm(f.startsAt)}</span>
                   <span class="name" translate="no">{f.item.title}</span>
@@ -200,11 +201,6 @@
     overflow: hidden;
     background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 35%, var(--panel-hi)), var(--panel-hi));
   }
-  .thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
   .what {
     min-width: 0;
     display: grid;
@@ -246,11 +242,6 @@
     text-align: center;
     color: color-mix(in srgb, var(--text) 75%, transparent);
     background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 35%, var(--panel-hi)), var(--panel-hi));
-  }
-  .poster img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
   .text {
     min-width: 0;

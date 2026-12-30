@@ -1,22 +1,26 @@
 <script lang="ts">
   // An actor or director: who they are, and their films and shows (the best known first).
-  import { api } from '../lib/api';
+  import { untrack } from 'svelte';
+  import type { api } from '../lib/api';
+  import { fresh, paths, peek } from '../lib/cache';
   import Poster from '../components/Poster.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
 
   let { id }: { id: string } = $props();
-  let person = $state<Awaited<ReturnType<typeof api.person>> | null>(null);
+  type Known = Awaited<ReturnType<typeof api.person>>;
+  let person = $state.raw<Known | null>(untrack(() => peek<Known>(paths.person(id)) ?? null));
   let error = $state('');
   let full = $state(false);
   $effect(() => {
     void app.dirty;
-    api.person(id).then((p) => (person = p)).catch((e) => (error = e.message));
+    const path = paths.person(id);
+    fresh<Known>(path).then((r) => { if (r && path === paths.person(id)) { person = r.data; error = ''; } }).catch((e) => (error = e.message));
   });
 </script>
 
 <div class="top"><button class="btn round ghost" onclick={() => { app.back('/search'); }} aria-label="Back"><Icon name="back" /></button></div>
-{#if error}<p class="dim msg">{error}</p>{/if}
+{#if error && !person}<p class="dim msg">{error}</p>{/if}
 {#if person}
   <header>
     {#if person.photo}<img src={person.photo} alt="" />{/if}

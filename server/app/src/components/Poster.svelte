@@ -2,8 +2,10 @@
   // A poster, still or cover. With no artwork it draws the desktop's generated card: the item's own
   // colour, a projector-beam sweep and the title. Watched tick, unwatched count, watchlist ribbon
   // and a progress line along the bottom. A category (genre, decade...) shows a few of its titles.
+  import Cover from './Cover.svelte';
   import CaseBundle from './CaseBundle.svelte';
   import type { Item } from '../lib/api';
+  import { seen } from '../lib/covers';
   import { app, itemPath } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
@@ -16,13 +18,9 @@
     onpress,
   }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void } = $props();
 
-  let loaded = $state(false);
+  // svelte-ignore state_referenced_locally
+  let loaded = $state(seen(item.poster));
   let failed = $state(false);
-  /** Seen before: it shows at once instead of fading in again. */
-  let ready = $state(false);
-  function already(img: HTMLImageElement) {
-    if (img.complete && img.naturalWidth) ready = loaded = true;
-  }
   const color = $derived(tileColor(item.title, app.theme));
   const bundle = $derived(!wide && item.covers && item.covers.length > 1 ? item.covers : null);
   const progress = $derived(item.position && item.duration ? Math.min(1, item.position / item.duration) : 0);
@@ -57,7 +55,7 @@
     {#if bundle}
       <CaseBundle covers={bundle} />
     {:else if item.poster && !failed}
-      <img src={item.poster} alt="" loading="lazy" decoding="async" class:loaded class:ready use:already onload={() => (loaded = true)} onerror={() => (failed = true)} />
+      <Cover src={item.poster} onload={() => (loaded = true)} onerror={() => (failed = true)} />
     {/if}
     {#if !bundle && (!item.poster || failed || !loaded)}
       <div class="gen" class:hide={loaded && !failed}>
@@ -143,20 +141,9 @@
   .wide .art {
     aspect-ratio: 16 / 9;
   }
-  img {
+  .art :global(.cover > img) {
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0;
-    transition: opacity 0.25s;
-  }
-  img.loaded {
-    opacity: 1;
-  }
-  img.ready {
-    transition: none;
   }
   .gen {
     position: absolute;
