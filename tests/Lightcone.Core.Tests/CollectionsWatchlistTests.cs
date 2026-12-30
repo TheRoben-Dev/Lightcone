@@ -120,6 +120,26 @@ public class CollectionsWatchlistTests : IDisposable
     }
 
     [Fact]
+    public void CategoryCoversShowSeveralTitlesAndDifferFromTheirNeighbours()
+    {
+        static MediaItem Art(string id) => new() { Id = id, Title = id, Kind = MediaKind.Show, SourceId = "s", SourceName = "S", PosterUrl = "http://s/" + id };
+        var all = new[] { Art("a"), Art("b"), Art("c"), Art("d"), Art("e"), Art("f"), Art("g") };
+        const string shelf = "collection:auto:shows:genre:";
+        var covers = MediaLibrary.PickCovers(
+        [
+            (shelf + "drama", all), (shelf + "mystery", all[..5]), (shelf + "crime", all[..4]),
+            ("collection:auto:shows:decade:2020", all), ("collection:auto:shows:decade:1990", [all[0]]),
+        ]);
+        Assert.All(new[] { "drama", "mystery", "crime" }, g => Assert.Equal(3, covers[shelf + g].DistinctBy(m => m.Id).Count()));
+        // The smallest picks first, in its own order; no two on the shelf share a front cover.
+        Assert.Equal(["a", "b", "c"], covers[shelf + "crime"].Select(m => m.Id));
+        Assert.Equal(3, new[] { "drama", "mystery", "crime" }.Select(g => covers[shelf + g][0].Id).Distinct().Count());
+        // Titles without artwork are skipped, and one title is still a cover.
+        Assert.Single(covers["collection:auto:shows:decade:1990"]);
+        Assert.Empty(MediaLibrary.PickCovers([(shelf + "x", [all[0] with { PosterUrl = null }])])[shelf + "x"]);
+    }
+
+    [Fact]
     public void ServerCollectionsUseTheServersArtSummaryOrderAndSmartTitles()
     {
         var films = new[]

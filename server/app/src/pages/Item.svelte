@@ -5,6 +5,7 @@
   import { api, fmtTime, type ItemPage, type Item, type Person, type About } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Row from '../components/Row.svelte';
+  import CaseBundle from '../components/CaseBundle.svelte';
   import Poster from '../components/Poster.svelte';
   import { app, itemPath } from '../lib/store.svelte';
   import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList, seenElsewhere } from '../lib/actions';
@@ -178,7 +179,8 @@
      <div class="stay">
       <div class="head">
         <div class="poster chamfer">
-          {#if item.poster}<img src={item.poster} alt="" />{:else}<Poster {item} showTitle={false} />{/if}
+          {#if (item.covers?.length ?? 0) > 1}<CaseBundle covers={item.covers!} />
+          {:else if item.poster}<img src={item.poster} alt="" />{:else}<Poster {item} showTitle={false} />{/if}
         </div>
         <div class="titles">
           {#if item.kind === 'episode' && page?.show}
@@ -528,6 +530,7 @@
     animation: rise 0.55s var(--ease) both;
   }
   .poster {
+    position: relative;
     flex: none;
     width: clamp(110px, 22vw, 210px);
     aspect-ratio: 2/3;

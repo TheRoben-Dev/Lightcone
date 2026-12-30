@@ -15,6 +15,8 @@ export interface Item {
   duration?: number | null;
   durationText?: string | null;
   poster?: string | null;
+  /** Collections without artwork of their own: posters of a few titles in it, front one first. */
+  covers?: string[] | null;
   parentId?: string | null;
   parentTitle?: string | null;
   index?: number | null;

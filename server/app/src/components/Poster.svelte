@@ -1,7 +1,8 @@
 <script lang="ts">
   // A poster, still or cover. With no artwork it draws the desktop's generated card: the item's own
   // colour, a projector-beam sweep and the title. Watched tick, unwatched count, watchlist ribbon
-  // and a progress line along the bottom.
+  // and a progress line along the bottom. A category (genre, decade...) shows a few of its titles.
+  import CaseBundle from './CaseBundle.svelte';
   import type { Item } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
@@ -20,6 +21,7 @@
   let loaded = $state(false);
   let failed = $state(false);
   const color = $derived(tileColor(item.title, app.theme));
+  const bundle = $derived(!wide && item.covers && item.covers.length > 1 ? item.covers : null);
   const progress = $derived(item.position && item.duration ? Math.min(1, item.position / item.duration) : 0);
   const caption = $derived(
     item.kind === 'episode'
@@ -49,10 +51,12 @@
   data-raw
 >
   <div class="art chamfer">
-    {#if item.poster && !failed}
+    {#if bundle}
+      <CaseBundle covers={bundle} />
+    {:else if item.poster && !failed}
       <img src={item.poster} alt="" loading="lazy" decoding="async" class:loaded onload={() => (loaded = true)} onerror={() => (failed = true)} />
     {/if}
-    {#if !item.poster || failed || !loaded}
+    {#if !bundle && (!item.poster || failed || !loaded)}
       <div class="gen" class:hide={loaded && !failed}>
         <div class="beam"></div>
         {#if !item.poster || failed}
