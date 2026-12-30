@@ -288,7 +288,9 @@ app.MapGet("/api/state", () => Results.Ok(new
     libraryVersion = Cur.Host.Library.StateVersion,
 }));
 
-app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows(Cur.Host.Settings.HomeOrder, Cur.Host.Settings.HomeHidden).Select(Cur.Map.Row)));
+// No Ticket box row here: the site keeps the tickets on its Memories page (the native app still shows it).
+app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows(Cur.Host.Settings.HomeOrder, Cur.Host.Settings.HomeHidden)
+    .Where(r => r.Id != "tickets").Select(Cur.Map.Row)));
 
 app.MapGet("/api/library/{kind}", (string kind, string? sort, bool? desc, string? filter) =>
 {

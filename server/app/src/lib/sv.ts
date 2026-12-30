@@ -779,8 +779,6 @@ export const table: Record<string, string> = {
   "The show": "Föreställningen",
   "Pre-show": "Förprogram",
   "Before a movie that starts from the top: trailers of films in your library you haven’t seen, same genre first.": "Före en film som startar från början: trailrar för osedda filmer i ditt bibliotek, samma genre först.",
-  "Feature presentation card": "Skylten före filmen",
-  "A “Feature presentation” card before a film that starts from the top.": "En ”Feature presentation”-skylt före en film som startar från början.",
   "Lights down": "Ljuset ner",
   "The picture and the room ease into darkness as a film starts.": "Bilden och rummet glider in i mörkret när en film börjar.",
   "Fade time": "Toningstid",

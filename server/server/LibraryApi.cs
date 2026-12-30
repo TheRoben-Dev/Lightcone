@@ -36,7 +36,7 @@ internal static class LibraryApi
         app.MapGet("/api/home/sections", () =>
         {
             var rank = MediaLibrary.SectionOrder(Cur.Host.Settings.HomeOrder);
-            return Results.Ok(MediaLibrary.HomeSections.OrderBy(s => rank[s.Id])
+            return Results.Ok(MediaLibrary.HomeSections.Where(s => s.Id != "tickets").OrderBy(s => rank[s.Id])
                 .Select(s => new { id = s.Id, name = s.Name, hidden = Cur.Host.Settings.HomeHidden.Contains(s.Id) }));
         });
 

@@ -17,7 +17,6 @@
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
-  import FeatureCard from '../components/FeatureCard.svelte';
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
   import Toggle from '../components/Toggle.svelte';
@@ -95,14 +94,11 @@
   // The projector intro runs while the stream starts (Settings > Playback; off with reduce motion).
   let intro = $state(app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
   let firstFrame = $state(false);
-  // "Our feature presentation" before a film that starts from the top; the stream loads behind it.
-  let card = $state(false);
-  // The pre-show (desktop PreShow): trailers before a movie from the top, then the card, then the film.
+  // The pre-show (desktop PreShow): trailers before a movie from the top, then the film.
   let trailer = $state<Item | null>(null);
   let trailers = $state<Item[]>([]);
   let preTotal = $state(0);
   let featureStart = 0;
-  let cardAfter = false;
   const playId = $derived(trailer?.id ?? id);
   let vw = $state(0);
   let vh = $state(0);
@@ -132,7 +128,7 @@
   const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
-  $effect(() => sound.setFilmPlaying(!paused || !!card));
+  $effect(() => sound.setFilmPlaying(!paused));
 
   onMount(() => {
     music.pause();
@@ -155,7 +151,7 @@
     }
     if (tv.on) {
       focus.player = {
-        shown: () => (controls && !intro && !card) || !!recap || still,
+        shown: () => (controls && !intro) || !!recap || still,
         show: poke,
         hide: () => { if (!paused) controls = false; },
         toggle,
@@ -277,12 +273,9 @@
         if (!go) return;
       }
       canCast = !!page.canCast && !extra && !native;
-      card = fromTop && app.settings?.featureCard !== false;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
       if (pre.length) {
         featureStart = start;
-        cardAfter = card;
-        card = false;
         preTotal = pre.length;
         trailers = pre.slice(1);
         trailer = pre[0];
@@ -333,12 +326,10 @@
       res = { ...r, offset: 0 };
     }
     applyRate();
-    if (!card) {
-      try {
-        await video.play();
-      } catch {
-        paused = true;
-      }
+    try {
+      await video.play();
+    } catch {
+      paused = true;
     }
     // Subtitles: keep what was picked before a restart, else what's remembered or preferred.
     const pick = subPicked ? (r.subtitles.some((s) => s.index === keepSub) ? keepSub : null) : r.signsOnly ? signs() : r.choice?.subtitlesOff ? null : wantedSub();
@@ -791,7 +782,7 @@
     if (wasPaused) video.pause();
   }
 
-  /** A trailer ended or was skipped: the next one, else the card (or the film). */
+  /** A trailer ended or was skipped: the next one, else the film. */
   async function nextTrailer(all = false) {
     if (!trailer) return;
     if (all) trailers = [];
@@ -804,7 +795,6 @@
     }
     trailer = null;
     res = null;
-    card = cardAfter;
     await startStream(featureStart);
   }
 
@@ -999,7 +989,7 @@
 <div
   class="player"
   class:native
-  class:hide-ui={!controls || intro || card}
+  class:hide-ui={!controls || intro}
   bind:this={stage}
   bind:clientWidth={sw}
   bind:clientHeight={sh}
@@ -1014,7 +1004,6 @@
   <video
     bind:this={video}
     class:fill
-    class:veiled={card}
     playsinline
     {...{ 'x-webkit-airplay': 'allow' }}
     preload="auto"
@@ -1045,12 +1034,8 @@
   {#if matteBar > 0 && matte !== 'black'}
     <div class="matte {matte}" style="--bar: {matteBar * 100}%" aria-hidden="true"><i></i><i></i></div>
   {/if}
-  {#if grain !== 'off' && !intro && !card}
+  {#if grain !== 'off' && !intro}
     <div class="grain {grain}" aria-hidden="true"></div>
-  {/if}
-
-  {#if card && item}
-    <FeatureCard {title} ondone={() => { card = false; video.play().catch(() => (paused = true)); }} />
   {/if}
 
   {#if trailer}
@@ -1063,11 +1048,11 @@
     </div>
   {/if}
 
-  {#if intro && item && !card && !trailer}
+  {#if intro && item && !trailer}
     <ProjectorIntro {video} {title} ready={firstFrame} ondone={() => { intro = false; controls = false; }} />
   {/if}
 
-  {#if loading && !error && !intro && !card}
+  {#if loading && !error && !intro}
     <div class="spinner" aria-label="Loading"><span></span></div>
   {/if}
 
@@ -1348,7 +1333,6 @@
     object-fit: contain;
     transition: object-fit 0.3s, opacity 0.6s;
   }
-  /* Under the Feature presentation card: black, so its fade hands over to the projector, not a raw frame. */
   .preshow {
     position: absolute;
     z-index: 6;
@@ -1364,10 +1348,6 @@
   .preshow .pbtns { display: flex; gap: 8px; }
   .preshow .btn.small { min-height: 38px; padding: 0 14px; font-size: 14px; }
   .preshow.dim-ui { opacity: 0.55; transform: translateY(70px); }
-  video.veiled {
-    opacity: 0;
-    transition: none;
-  }
   video.fill {
     object-fit: cover;
   }
