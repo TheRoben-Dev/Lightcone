@@ -16,7 +16,7 @@
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
-  import { shrinkOut } from '../lib/motion';
+  import { appear, fold, shrinkOut } from '../lib/motion';
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
@@ -1084,10 +1084,10 @@
   {/if}
 
   {#if trailer}
-    <div class="preshow" class:dim-ui={!controls}>
+    <div transition:fold class="preshow" class:dim-ui={!controls}>
       <span class="label">Coming soon{preTotal > 1 ? ` · ${preTotal - trailers.length} of ${preTotal}` : ''}</span>
       <div class="pbtns">
-        {#if trailers.length}<button class="btn glass small" onclick={() => nextTrailer()}>Next trailer</button>{/if}
+        {#if trailers.length}<button transition:fold class="btn glass small" onclick={() => nextTrailer()}>Next trailer</button>{/if}
         <button class="btn glass small" onclick={() => nextTrailer(true)}>Skip pre-show</button>
       </div>
     </div>
@@ -1098,11 +1098,11 @@
   {/if}
 
   {#if loading && !error && !intro}
-    <div class="spinner" aria-label="Loading"><span></span></div>
+    <div transition:fold class="spinner" aria-label="Loading"><span></span></div>
   {/if}
 
   {#if error}
-    <div class="err panel">
+    <div transition:fold class="err panel">
       <p>{error}</p>
       <button class="btn" onclick={close}>Back</button>
     </div>
@@ -1113,11 +1113,11 @@
       <button class="btn round glass" onclick={close} aria-label="Close"><Icon name="back" /></button>
       <div class="ttl">
         <span class="t label" translate="no">{title}</span>
-        {#if subtitle}<span class="s">{subtitle}</span>{/if}
+        {#if subtitle}<span transition:fold class="s">{subtitle}</span>{/if}
       </div>
-      {#if sleepText}<span class="sleep">{sleepText}</span>{/if}
-      {#if airplay}<button class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
-      {#if pipOk}<button class="btn round glass" onclick={pip} aria-label="Picture in Picture"><Icon name="pip" /></button>{/if}
+      {#if sleepText}<span transition:fold class="sleep">{sleepText}</span>{/if}
+      {#if airplay}<button transition:fold class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
+      {#if pipOk}<button transition:fold class="btn round glass" onclick={pip} aria-label="Picture in Picture"><Icon name="pip" /></button>{/if}
     </div>
 
     <div class="center">
@@ -1134,7 +1134,7 @@
 
     <div class="bottom">
       {#if marker && !(marker.kind === 'intro' && skipIntro)}
-        <button class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
+        <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
       <div class="seek">
         <span class="time">{fmtTime(now)}</span>
@@ -1150,7 +1150,7 @@
           <div class="knob" class:big={scrubbing != null} style="left: {progress * 100}%"></div>
           {#if pointAt != null && duration}
             {@const c = chapterAt(pointAt)}
-            <div class="bubble" class:pic={!!frame} style="left: clamp({frame ? 112 : 30}px, {(pointAt / duration) * 100}%, calc(100% - {frame ? 112 : 30}px))">
+            <div transition:fold class="bubble" class:pic={!!frame} style="left: clamp({frame ? 112 : 30}px, {(pointAt / duration) * 100}%, calc(100% - {frame ? 112 : 30}px))">
               {#if frame}
                 {#if frame.width}
                   <span class="shot" style="height: {(200 * frame.height) / frame.width}px"><i style="width: {frame.width}px; height: {frame.height}px; background: url({frame.url}) -{frame.x}px -{frame.y}px; transform: scale({200 / frame.width})"></i></span>
@@ -1158,7 +1158,7 @@
                   <img class="shot" src={frame.url} alt="" />
                 {/if}
               {/if}
-              {#if c >= 0}<span class="chname">{chapterName(c)}</span>{/if}
+              {#if c >= 0}<span transition:fold class="chname">{chapterName(c)}</span>{/if}
               <span>{fmtTime(pointAt)}</span>
             </div>
           {/if}
@@ -1167,31 +1167,31 @@
       </div>
       <div class="tools">
         {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
-          <button class="btn ghost" onclick={() => { sheet = 'audio'; }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
+          <button transition:fold class="btn ghost" onclick={() => { sheet = 'audio'; }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
         {#if (canCast || airplay) && !trailer}
-          <button class="btn ghost" onclick={() => { video.pause(); casting = true; }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
+          <button transition:fold class="btn ghost" onclick={() => { video.pause(); casting = true; }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
         {/if}
         {#if res && !trailer && item && !id.startsWith('extra:')}
-          <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
+          <button transition:fold class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
         {/if}
         {#if chapters.length && !trailer}
-          <button class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
+          <button transition:fold class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
         {/if}
         <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
         {#if !trailer}
-          <button class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
+          <button transition:fold class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
         {/if}
-        {#if res}<span class="mode" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
+        {#if res}<span transition:fold class="mode" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
         <span class="space"></span>
         {#if volumeOk}
-          <div class="vol">
+          <div transition:fold class="vol">
             <button class="btn ghost" onclick={toggleMute} aria-label={session.muted ? 'Unmute' : 'Mute'}><Icon name={session.muted || session.volume === 0 ? 'mute' : 'audio'} size={20} /></button>
             <input type="range" min="0" max="100" value={session.muted ? 0 : Math.round(session.volume * 100)} oninput={(e) => session.setVolume(Number(e.currentTarget.value) / 100)} style="--v: {session.muted ? 0 : session.volume * 100}%" aria-label="Volume" tabindex="-1" />
           </div>
         {/if}
         {#if fsOk}
-          <button class="btn ghost" onclick={toggleFs} aria-label={fs ? 'Leave full screen' : 'Full screen'} title={fs ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name={fs ? 'shrink' : 'expand'} size={20} /></button>
+          <button transition:fold class="btn ghost" onclick={toggleFs} aria-label={fs ? 'Leave full screen' : 'Full screen'} title={fs ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name={fs ? 'shrink' : 'expand'} size={20} /></button>
         {/if}
       </div>
     </div>
@@ -1209,7 +1209,7 @@
   {/if}
 
   {#if still && nextEp}
-    <div class="ask">
+    <div transition:fold class="ask">
       <div class="upnext panel">
         <span class="label kicker">Still watching?</span>
         <span class="ntitle" translate="no">{nextEp.kind === 'episode' ? `E${nextEp.index} · ` : ''}{nextEp.title}</span>
@@ -1223,12 +1223,12 @@
 
   {#if recap && item}
     {@const prev = recap.episode}
-    <div class="ask">
+    <div transition:fold class="ask">
       <div class="upnext recap panel">
         <span class="label kicker">Previously</span>
         <span class="rtitle" translate="no">{item.parentTitle}</span>
         <div class="rrow">
-          {#if prev.poster}<img src={prev.poster} alt="" />{/if}
+          {#if prev.poster}<img transition:fold src={prev.poster} alt="" />{/if}
           <div>
             <span class="ntitle" translate="no">S{prev.season ?? '?'} · E{prev.index ?? '?'} · {prev.title}</span>
             <p class="dim" translate="no">{prev.overview ?? ''}</p>
@@ -1237,7 +1237,7 @@
         <div class="nbtns">
           <button class="btn primary" onclick={() => recapDone?.(true)}><Icon name="play" size={16} />Play S{item.season ?? '?'} E{item.index ?? '?'}</button>
           {#if (prev.duration ?? 0) > 300}
-            <button class="btn" onclick={() => { session.continued = true; app.navigate(`/play/${encodeURIComponent(prev.id)}?start=${Math.round((prev.duration ?? 0) - 210)}`, true); }}>See how it ended first</button>
+            <button transition:fold class="btn" onclick={() => { session.continued = true; app.navigate(`/play/${encodeURIComponent(prev.id)}?start=${Math.round((prev.duration ?? 0) - 210)}`, true); }}>See how it ended first</button>
           {/if}
           <button class="btn ghost" onclick={close}>Back</button>
         </div>
@@ -1286,8 +1286,8 @@
       <Choice label="Quality" value={res.quality} options={qualities} onchange={setQuality} hint="Lower it when the connection can’t keep up. Just for this title." />
     {/if}
   </div>
-  {#if res}<p class="dim small pad">{res.reason}</p>{/if}
-  {#if !tv.on}<button class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
+  {#if res}<p transition:fold class="dim small pad">{res.reason}</p>{/if}
+  {#if !tv.on}<button transition:fold class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
 </Sheet>
 
 <Sheet open={sheet === 'help'} onclose={() => (sheet = '')} title="Keyboard shortcuts">
@@ -1308,17 +1308,17 @@
     <button class="opt find" onclick={searchSubs}><span>Find subtitles online…</span><Icon name="search" size={18} /></button>
   </div>
   {#if subIndex != null}
-    <div class="group panel afx look">
+    <div transition:fold class="group panel afx look">
       {#if !(nv && res?.mode === 'direct')}
         <Stepper label="Subtitle delay" hint="Up if lines come too early, down if they come too late." value={subDelay} step={0.1} min={-30} max={30} format={(v) => (v === 0 ? 'In sync' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} s`)} onchange={setSubDelay} />
       {/if}
       {#if curSub && !curSub.image && !(nv && res?.mode === 'direct' && curSub.index < 1000)}
-        <div class="sync">
+        <div transition:fold class="sync">
           <div class="stext">
             <span class="sl">Match to the sound</span>
             <span class="sh dim">{syncing === curSub.index ? 'Listening to parts of the film. This can take a minute.' : curSub.synced != null ? (Math.abs(curSub.synced) < 0.1 ? 'They match the sound.' : `Moved ${secs(curSub.synced)} to match the voices.`) : 'Finds the right timing by itself. Kept for next time.'}</span>
           </div>
-          {#if curSub.synced != null && syncing == null}<button class="btn small ghost" onclick={() => undoSync(curSub.index)}>Undo</button>{/if}
+          {#if curSub.synced != null && syncing == null}<button transition:fold class="btn small ghost" onclick={() => undoSync(curSub.index)}>Undo</button>{/if}
           <button class="btn small" disabled={syncing != null} onclick={() => autoSync(curSub.index)}>{syncing === curSub.index ? 'Listening…' : curSub.synced != null ? 'Again' : 'Sync'}</button>
         </div>
       {/if}
@@ -1338,12 +1338,12 @@
   </div>
   <div class="opts">
     {#if subFound == null}
-      <p class="dim pad">Searching…</p>
+      <p in:appear class="dim pad">Searching…</p>
     {:else if subErr}
-      <p class="dim pad">{subErr}</p>
-      {#if subSetup && app.isAdmin}<button class="btn small" onclick={() => { sheet = ''; app.navigate('/settings/server'); }}>Open Settings</button>{/if}
+      <p in:appear class="dim pad">{subErr}</p>
+      {#if subSetup && app.isAdmin}<button transition:fold class="btn small" onclick={() => { sheet = ''; app.navigate('/settings/server'); }}>Open Settings</button>{/if}
     {:else if !subFound.length}
-      <p class="dim pad">Nothing found in this language.</p>
+      <p in:appear class="dim pad">Nothing found in this language.</p>
     {/if}
     {#each subFound ?? [] as r (r.id)}
       <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
@@ -1351,7 +1351,7 @@
           <span class="stitle" translate="no">{r.title}</span>
           <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
         </span>
-        {#if subBusy === r.id}<span class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
+        {#if subBusy === r.id}<span in:appear class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
       </button>
     {/each}
   </div>

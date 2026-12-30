@@ -1,5 +1,6 @@
 <script lang="ts">
   // A titled horizontal shelf: swipe on touch, arrows with a mouse. Only what's near is drawn.
+  import { flow } from '../lib/motion';
   import type { Item } from '../lib/api';
   import Icon from './Icon.svelte';
   import Poster from './Poster.svelte';
@@ -42,7 +43,7 @@
       {#if onmore}<button class="more label" onclick={onmore}>See all</button>{/if}
     </header>
     <div class="rail">
-      <div class="scroll-x track" bind:this={scroller} {onscroll}>
+      <div class="scroll-x track" use:flow bind:this={scroller} {onscroll}>
         {#each items.slice(0, limit) as item (item.id)}
           <div class="cell"><Poster {item} {wide} /></div>
         {/each}

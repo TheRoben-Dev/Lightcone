@@ -1,6 +1,7 @@
 <script lang="ts">
   // "I've seen it", for a film Lightcone doesn't have (at the cinema, at a friend's place): pick the
   // day, and its ticket prints and asks for stars as if it had been watched here.
+  import { fold } from '../lib/motion';
   import { api, type About } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { locale } from '../lib/i18n.svelte';
@@ -51,7 +52,7 @@
 
 <Sheet open={!!item} onclose={() => (app.seeing = null)} title="When did you see it?">
   {#if item}
-    <div class="days">
+    <div transition:fold class="days">
       {#each days as d (d.label)}
         <button class="row" disabled={busy} onclick={() => { void save(d.day); }}>
           <Icon name="ticket" /><span>{d.label}</span><span class="dim" translate="no">{show(d.day)}</span>
@@ -59,7 +60,7 @@
       {/each}
     </div>
     {#if !tv.on}
-      <form class="other" onsubmit={(e) => { e.preventDefault(); void save(picked); }}>
+      <form transition:fold class="other" onsubmit={(e) => { e.preventDefault(); void save(picked); }}>
         <label class="dim">Another day <input type="date" class="date" bind:value={picked} max={ago(0)} required /></label>
         <button class="btn primary" disabled={busy || !picked}>Save</button>
       </form>

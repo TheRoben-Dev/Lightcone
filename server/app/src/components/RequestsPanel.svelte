@@ -2,7 +2,7 @@
   // Requests as a pop-up: beside its entry in the side menu, a sheet where there is no side menu with names.
   import { app } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
-  import { growIn, shrinkOut } from '../lib/motion';
+  import { growIn, shrinkOut, steady } from '../lib/motion';
   import Icon from './Icon.svelte';
   import RequestList from './RequestList.svelte';
   import Sheet from './Sheet.svelte';
@@ -26,7 +26,7 @@
 <svelte:window onpointerdowncapture={outside} onkeydown={(e) => { if (app.requests && beside && e.key === 'Escape') close(); }} />
 
 {#if app.requests && beside}
-  <div class="pop panel" bind:this={panel} in:growIn|global={{ from: 0.94, duration: 260 }} out:shrinkOut={{ duration: 150 }} role="dialog" aria-label="Requests" tabindex="-1">
+  <div class="pop panel" bind:this={panel} in:growIn|global={{ from: 0.94, duration: 260 }} out:shrinkOut={{ duration: 220 }} onintrostart={steady} onoutrostart={steady} role="dialog" aria-label="Requests" tabindex="-1">
     <header>
       <h3 class="label">Requests</h3>
       <button class="btn round ghost" onclick={close} aria-label="Close"><Icon name="x" size={18} /></button>

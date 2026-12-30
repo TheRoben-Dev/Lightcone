@@ -1,6 +1,7 @@
 <script lang="ts">
   // Memories: a scrapbook of every movie you've watched. One film from the past in the lamplight, the
   // ones you loved, then an album page for each month with its tickets taped in, and the numbers.
+  import { appear, flow, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import { type Item, type Memories, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
@@ -171,11 +172,11 @@
 
 <PageHeader title="Memories" />
 {#if error && !data}
-  <p class="lead dim">{error}</p>
+  <p in:appear class="lead dim">{error}</p>
 {:else if !data}
   <div class="skeleton wait chamfer"></div>
 {:else if !tickets.length && !data.undated.length}
-  <div class="empty panel">
+  <div in:appear class="empty panel">
     <h2 class="label">Your first memory is one movie away</h2>
     <p class="dim">Watch a movie, or mark one you’ve already seen, and it’s kept here with its ticket, your stars and a note if you like.</p>
     <button class="btn primary" onclick={() => app.navigate('/movies')}>Browse movies</button>
@@ -183,22 +184,22 @@
   </div>
 {:else}
   {#if memory}
-    <section class="lamp panel" aria-label="Look back">
-      {#if memory.t.poster}<img class="wash" src={memory.t.poster} alt="" aria-hidden="true" />{/if}
+    <section transition:fold class="lamp panel" aria-label="Look back">
+      {#if memory.t.poster}<img transition:fold class="wash" src={memory.t.poster} alt="" aria-hidden="true" />{/if}
       {#key key(memory.t)}
-        <button class="stubwrap" onclick={() => look(memory.t)} aria-label="Open {memory.t.title}"><TicketStub ticket={memory.t} small brief={app.size === 'compact'} /></button>
-        <div class="words">
+        <button in:appear class="stubwrap" onclick={() => look(memory.t)} aria-label="Open {memory.t.title}"><TicketStub ticket={memory.t} small brief={app.size === 'compact'} /></button>
+        <div in:appear class="words">
           <p class="eyebrow hand">{eyebrow}</p>
           <h2 class="label" translate="no">{memory.t.title}</h2>
           {#if memory.t.note}
-            <p class="said hand" translate="no">{memory.t.note}</p>
+            <p in:appear class="said hand" translate="no">{memory.t.note}</p>
           {:else}
-            <p class="dim">{lines[memory.t.stars] || 'You haven’t rated this one yet. How was it?'}</p>
+            <p in:appear class="dim">{lines[memory.t.stars] || 'You haven’t rated this one yet. How was it?'}</p>
           {/if}
           <div class="actions">
             <button class="btn" onclick={() => look(memory.t)}>{memory.t.note ? 'Open' : 'Add a note'}</button>
             {#if lookBack.length > 1}
-              <button class="btn ghost" onclick={() => { turn++; }}><Icon name="shuffle" size={18} />Another one</button>
+              <button transition:fold class="btn ghost" onclick={() => { turn++; }}><Icon name="shuffle" size={18} />Another one</button>
             {/if}
           </div>
         </div>
@@ -207,13 +208,13 @@
   {/if}
 
   {#if years.length > 1}
-    <div class="years scroll-x" role="group" aria-label="Year">
+    <div transition:fold class="years scroll-x" role="group" aria-label="Year">
       <button class="chip" class:on={year === null} aria-pressed={year === null} onclick={() => pickYear(null)}>All years</button>
       {#each years as y (y)}<button class="chip" class:on={year === y} aria-pressed={year === y} onclick={() => pickYear(y)}>{y}</button>{/each}
     </div>
   {/if}
   {#if shown.length}
-    <div class="line">
+    <div transition:fold class="line">
     <p class="lead">
       {`${shown.length} ${shown.length === 1 ? 'movie' : 'movies'}${hours >= 1 ? `, ${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'} in the dark` : ''}.`}
     </p>
@@ -221,15 +222,15 @@
     </div>
   {/if}
 
-  <div class="ruler" bind:clientWidth={room}></div>
+  <div in:appear class="ruler" bind:clientWidth={room}></div>
   {#if loved.length && shown.length > loved.length}
-    <section>
+    <section transition:fold>
       <h2 class="head hand">The ones you loved</h2>
       <div class="shelf scroll-x" style="--w: {Math.min(380, Math.floor(cell * 0.94))}px">{#each loved.slice(0, 20) as t (key(t))}<div class="cell"><ScrapTicket ticket={t} note={false} loose={0.7} onclick={() => look(t)} /></div>{/each}</div>
     </section>
   {/if}
 
-  <div class="diary" class:zigzag={across === 1 && app.size !== 'compact'} style="--w: {cell}px">
+  <div in:appear class="diary" use:flow class:zigzag={across === 1 && app.size !== 'compact'} style="--w: {cell}px">
     {#each diary.slice(0, months) as g (g.id)}
       <section class="page">
         <h2 class="hand">{g.title}</h2>
@@ -238,20 +239,20 @@
     {/each}
   </div>
   {#if diary.length > months}
-    <div class="older"><button class="btn" onclick={() => (months += 12)}>Further back</button></div>
+    <div transition:fold class="older"><button class="btn" onclick={() => (months += 12)}>Further back</button></div>
   {/if}
   {#if year === null && data.undated.length}
-    <section class="page alone">
+    <section transition:fold class="page alone">
       <h2 class="hand">Some other time</h2>
       <div class="films" style="--w: {cell}px">
         {#each data.undated.slice(0, undated) as i (i.id)}<div class="cell"><ScrapTicket ticket={blank(i)} onclick={() => { app.navigate(itemPath(i.id)); }} /></div>{/each}
       </div>
-      {#if data.undated.length > undated}<div class="older more"><button class="btn" onclick={() => (undated += 48)}>Show more</button></div>{/if}
+      {#if data.undated.length > undated}<div transition:fold class="older more"><button class="btn" onclick={() => (undated += 48)}>Show more</button></div>{/if}
     </section>
   {/if}
 
   {#if tickets.length}
-    <section class="numbers">
+    <section transition:fold class="numbers">
       <h2 class="head hand">{year === null ? 'Looking back' : `Your ${year}`}</h2>
       <div class="cols">
         <figure class="panel block">
@@ -267,19 +268,19 @@
           </div>
         </figure>
         {#if genres.length || directors.length}
-          <div class="panel block">
+          <div transition:fold class="panel block">
             {#if genres.length}
-              <h3>What you reach for</h3>
-              <ul>{#each genres as [name, n] (name)}<li><span>{name}</span><span class="dim">{n}</span></li>{/each}</ul>
+              <h3 transition:fold>What you reach for</h3>
+              <ul transition:fold>{#each genres as [name, n] (name)}<li><span>{name}</span><span class="dim">{n}</span></li>{/each}</ul>
             {/if}
             {#if directors.length}
-              <h3>Directors you came back to</h3>
-              <ul translate="no">{#each directors as [name, n] (name)}<li><span>{name}</span><span class="dim">{n}</span></li>{/each}</ul>
+              <h3 transition:fold>Directors you came back to</h3>
+              <ul transition:fold translate="no">{#each directors as [name, n] (name)}<li><span>{name}</span><span class="dim">{n}</span></li>{/each}</ul>
             {/if}
           </div>
         {/if}
         {#if year === null && data.shows.top.length}
-          <div class="panel block">
+          <div transition:fold class="panel block">
             <h3>Shows you spent time with</h3>
             <ul>
               {#each data.shows.top as s (s.itemId ?? s.title)}
@@ -289,7 +290,7 @@
           </div>
         {/if}
         {#if facts.length}
-          <dl class="panel block">
+          <dl transition:fold class="panel block">
             {#each facts as [big, small] (small)}<div><dt>{big}</dt><dd class="dim">{small}</dd></div>{/each}
           </dl>
         {/if}
@@ -410,7 +411,7 @@
   .bars { display: flex; align-items: flex-end; gap: 2px; }
   .col { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
   .n { height: 18px; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .bar { width: min(18px, 70%); border-radius: min(4px, var(--radius)) min(4px, var(--radius)) 0 0; background: var(--accent); }
+  .bar { transition: height 0.4s var(--ease); width: min(18px, 70%); border-radius: min(4px, var(--radius)) min(4px, var(--radius)) 0 0; background: var(--accent); }
   .m { width: 100%; margin-top: 0; padding-top: 6px; border-top: 1px solid var(--line); text-align: center; font-size: 12px; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; font-variant-numeric: tabular-nums; }

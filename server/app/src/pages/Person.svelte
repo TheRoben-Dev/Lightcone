@@ -1,5 +1,6 @@
 <script lang="ts">
   // An actor or director: who they are, and their films and shows (the best known first).
+  import { flow, fold, grow } from '../lib/motion';
   import { untrack } from 'svelte';
   import type { api } from '../lib/api';
   import { fresh, paths, peek } from '../lib/cache';
@@ -20,19 +21,19 @@
 </script>
 
 <div class="top"><button class="btn round ghost" onclick={() => { app.back('/search'); }} aria-label="Back"><Icon name="back" /></button></div>
-{#if error && !person}<p class="dim msg">{error}</p>{/if}
+{#if error && !person}<p transition:fold class="dim msg">{error}</p>{/if}
 {#if person}
-  <header>
-    {#if person.photo}<img src={person.photo} alt="" />{/if}
+  <header transition:fold>
+    {#if person.photo}<img transition:fold src={person.photo} alt="" />{/if}
     <div>
       <h1 class="label" translate="no">{person.name}</h1>
       {#if person.bio}
-        <p class="bio" class:full>{person.bio}</p>
-        {#if person.bio.length > 260}<button class="more" onclick={() => (full = !full)}>{full ? 'Less' : 'More'}</button>{/if}
+        <p transition:fold class="bio" class:full use:grow>{person.bio}</p>
+        {#if person.bio.length > 260}<button transition:fold class="more" onclick={() => (full = !full)}>{full ? 'Less' : 'More'}</button>{/if}
       {/if}
     </div>
   </header>
-  <div class="grid">
+  <div transition:fold class="grid" use:flow>
     {#each person.items as item, i (item.id)}<Poster {item} />{/each}
   </div>
 {/if}

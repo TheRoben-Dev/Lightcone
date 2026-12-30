@@ -1,5 +1,6 @@
 <script lang="ts">
   // Settings › Server: the one OpenSubtitles account behind "Find subtitles online".
+  import { appear, fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
   import { api, type SubAccount } from '../lib/api';
   import { app } from '../lib/store.svelte';
@@ -57,24 +58,24 @@
 <h3>Online subtitles</h3>
 <div class="group panel">
   {#if status?.state === 'ready'}
-    <div class="srow">
+    <div in:appear class="srow">
       <span class="ico ok"><Icon name="check" size={18} /></span>
       <span class="stext"><span>OpenSubtitles connected</span><span class="dim small">Signed in as {status.username}.</span></span>
       <button class="btn ghost small" onclick={remove}>Disconnect</button>
     </div>
   {:else if status?.state === 'working'}
-    <div class="srow">
+    <div in:appear class="srow">
       <span class="ico"><Icon name="refresh" size={18} /></span>
       <span class="stext"><span>{status.step}</span></span>
     </div>
   {:else if status}
-    <form onsubmit={save}>
+    <form in:appear onsubmit={save}>
       <p>Connect an OpenSubtitles account and everyone can find subtitles while watching.</p>
       <ol class="dim">
         <li><span>Make a free account at</span> <a href="https://www.opensubtitles.com/users/sign_up" target="_blank" rel="noopener" translate="no">opensubtitles.com</a></li>
         <li>Sign in with its user name and password here.</li>
       </ol>
-      {#if status.error}<p class="err" role="alert">{status.error}</p>{/if}
+      {#if status.error}<p transition:fold class="err" role="alert">{status.error}</p>{/if}
       <input class="input" bind:value={username} placeholder="OpenSubtitles user name" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="OpenSubtitles user name" />
       <input class="input" type="password" bind:value={password} placeholder="OpenSubtitles password" autocomplete="off" aria-label="OpenSubtitles password" />
       <button class="btn primary" disabled={busy || !username.trim() || !password}>Connect</button>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
   // info; on phones everything stacks.
+  import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import Cover from '../components/Cover.svelte';
   import { untrack } from 'svelte';
@@ -200,20 +201,20 @@
 </script>
 
 {#if error}
-  {#if tv.on}<div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>{/if}
-  <p class="dim pad">{error}</p>
+  {#if tv.on}<div transition:fold class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>{/if}
+  <p in:appear class="dim pad">{error}</p>
 {:else if !item}
-  {#if tv.on}<div class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>{/if}
-  <div class="loading">
+  {#if tv.on}<div transition:fold class="top"><button class="btn round ghost" onclick={() => app.back()} aria-label="Back"><Icon name="back" /></button></div>{/if}
+  <div in:appear class="loading">
     <div class="skeleton bk"></div>
   </div>
 {:else}
-  <article class="page" class:split={app.size === 'regular' && (!!page?.seasons?.length || (hint && item.kind === 'show' && !item.notInLibrary))} style="--tile: {tileColor(title, app.theme)}">
+  <article in:appear class="page" class:split={app.size === 'regular' && (!!page?.seasons?.length || (hint && item.kind === 'show' && !item.notInLibrary))} style="--tile: {tileColor(title, app.theme)}">
     <div class="backdrop" aria-hidden="true">
-      {#if item.source === 'tmdb' && about?.backdrop}<div class="bimg sharp" style="background-image: url({about.backdrop})"></div>
-      {:else if item.poster}<div class="bimg"><Cover src={item.poster} /></div>{/if}
+      {#if item.source === 'tmdb' && about?.backdrop}<div in:appear class="bimg sharp" style="background-image: url({about.backdrop})"></div>
+      {:else if item.poster}<div in:appear class="bimg"><Cover src={item.poster} /></div>{/if}
     </div>
-    {#if tv.on}<div class="top">
+    {#if tv.on}<div transition:fold class="top">
       <button class="btn round glass" onclick={() => { app.back(); }} aria-label="Back"><Icon name="back" /></button>
     </div>{/if}
 
@@ -226,21 +227,21 @@
         </div>
         <div class="titles">
           {#if item.kind === 'episode' && page?.show}
-            <button class="kicker label" translate="no" onclick={() => app.navigate(itemPath(page!.show!.id))}>{page.show.title} ›</button>
+            <button in:appear class="kicker label" translate="no" onclick={() => app.navigate(itemPath(page!.show!.id))}>{page.show.title} ›</button>
           {:else if item.kind === 'collection'}
-            <span class="kicker label">Collection</span>
+            <span in:appear class="kicker label">Collection</span>
           {/if}
           <h1 class="label" translate="no">{title}</h1>
-          {#if otherName && otherName !== title}<p class="other" translate="no" lang={otherName === guide?.japanese ? 'ja' : undefined}>{otherName}</p>{/if}
-          <p class="meta dim">{meta}{#if guide?.studio}<span translate="no">{` · ${guide.studio}`}</span>{/if}</p>
-          {#if item.source === 'tmdb'}<p class="where">{outDate ? `Out ${outDate}` : 'Not in Lightcone'}</p>{/if}
-          {#if item.genres?.length}<p class="genres dim">{item.genres.slice(0, 4).join(' · ')}</p>{/if}
+          {#if otherName && otherName !== title}<p transition:fold class="other" translate="no" lang={otherName === guide?.japanese ? 'ja' : undefined}>{otherName}</p>{/if}
+          <p class="meta dim">{meta}{#if guide?.studio}<span transition:fold translate="no">{` · ${guide.studio}`}</span>{/if}</p>
+          {#if item.source === 'tmdb'}<p transition:fold class="where">{outDate ? `Out ${outDate}` : 'Not in Lightcone'}</p>{/if}
+          {#if item.genres?.length}<p transition:fold class="genres dim">{item.genres.slice(0, 4).join(' · ')}</p>{/if}
         </div>
       </div>
 
       <div class="actions">
         {#if target && !item.notInLibrary}
-          <button class="btn primary big" onclick={playMain}>
+          <button transition:fold class="btn primary big" onclick={playMain}>
             <Icon name="play" size={18} />
             {#if item.kind === 'show' || item.kind === 'collection'}
               {resumable ? 'Resume' : 'Play'} {target.kind === 'episode' ? `S${target.season ?? '?'} E${target.index ?? '?'}` : ''}
@@ -249,68 +250,68 @@
             {/if}
           </button>
           {#if tracks.length > 1}
-            <button class="btn" onclick={() => item && music.play(tracks, 0, true, item)} aria-label="Shuffle"><Icon name="shuffle" size={18} />{#if app.size !== 'compact'}Shuffle{/if}</button>
+            <button transition:fold class="btn" onclick={() => item && music.play(tracks, 0, true, item)} aria-label="Shuffle"><Icon name="shuffle" size={18} />{#if app.size !== 'compact'}Shuffle{/if}</button>
           {/if}
           {#if resumable && !tracks.length && item.kind !== 'track'}
-            <button class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
+            <button transition:fold class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
           {/if}
         {/if}
         {#if item.kind === 'show' && page?.seasons?.length}
-          <button class="btn round" onclick={() => item && shuffleShow(item)} aria-label="Shuffle episodes" title="Shuffle episodes"><Icon name="shuffle" size={19} /></button>
+          <button transition:fold class="btn round" onclick={() => item && shuffleShow(item)} aria-label="Shuffle episodes" title="Shuffle episodes"><Icon name="shuffle" size={19} /></button>
         {/if}
         {#if page?.canCast && target}
-          <button class="btn round" onclick={() => { casting = true; }} aria-label="Play on another screen"><Icon name="tv" size={19} /></button>
+          <button transition:fold class="btn round" onclick={() => { casting = true; }} aria-label="Play on another screen"><Icon name="tv" size={19} /></button>
         {/if}
         {#if trailer}
-          <button class="btn" onclick={() => playExtra(trailer!.key)} aria-label="Trailer"><Icon name="trailer" size={18} />{#if app.size !== 'compact'}Trailer{/if}</button>
+          <button transition:fold class="btn" onclick={() => playExtra(trailer!.key)} aria-label="Trailer"><Icon name="trailer" size={18} />{#if app.size !== 'compact'}Trailer{/if}</button>
         {/if}
         {#if item.source === 'tmdb' && about}
           {#if asked?.mine}
-            <button class="btn big on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={18} />Requested</button>
+            <button in:appear class="btn big on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={18} />Requested</button>
           {:else}
-            <button class="btn primary big" disabled={asking} onclick={() => ask()}><Icon name="bell" size={18} />{asked ? 'Request it too' : 'Request'}</button>
+            <button in:appear class="btn primary big" disabled={asking} onclick={() => ask()}><Icon name="bell" size={18} />{asked ? 'Request it too' : 'Request'}</button>
           {/if}
         {/if}
         {#if canHaveSeen}
-          <button class="btn" class:on={item.watched} onclick={() => item && seenElsewhere(item)} title={item.watched ? 'Your ticket, stars and note' : 'Seen at the cinema or somewhere else'}><Icon name={item.watched ? 'ticket' : 'check'} size={18} />{item.watched ? 'Seen' : 'I’ve seen it'}</button>
+          <button transition:fold class="btn" class:on={item.watched} onclick={() => item && seenElsewhere(item)} title={item.watched ? 'Your ticket, stars and note' : 'Seen at the cinema or somewhere else'}><Icon name={item.watched ? 'ticket' : 'check'} size={18} />{item.watched ? 'Seen' : 'I’ve seen it'}</button>
         {/if}
         {#if about?.trailer && !trailer && !tv.on}
-          <a class="btn" href={about.trailer} target="_blank" rel="noopener"><Icon name="trailer" size={18} />Trailer</a>
+          <a transition:fold class="btn" href={about.trailer} target="_blank" rel="noopener"><Icon name="trailer" size={18} />Trailer</a>
         {/if}
         {#if item.kind === 'movie' || item.kind === 'show'}
-          <button class="btn round" class:on={item.onWatchlist} onclick={watchlist} aria-label={item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}>
+          <button transition:fold class="btn round" class:on={item.onWatchlist} onclick={watchlist} aria-label={item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}>
             <Icon name={item.onWatchlist ? 'bookmark-fill' : 'bookmark'} size={20} />
           </button>
         {/if}
         {#if item.kind !== 'collection' && !item.notInLibrary}
-          <button class="btn round" class:on={item.watched} onclick={watched} aria-label={item.watched ? 'Mark unwatched' : 'Mark watched'}>
+          <button transition:fold class="btn round" class:on={item.watched} onclick={watched} aria-label={item.watched ? 'Mark unwatched' : 'Mark watched'}>
             <Icon name="check" size={20} />
           </button>
         {/if}
         {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
-          <button class="btn round" onclick={() => { app.collecting = item!; }} aria-label="Your collections" title="Your collections"><Icon name="collection" size={19} /></button>
+          <button transition:fold class="btn round" onclick={() => { app.collecting = item!; }} aria-label="Your collections" title="Your collections"><Icon name="collection" size={19} /></button>
         {/if}
         {#if page?.canDownload && !tv.on}
-          <button class="btn round" onclick={() => { app.downloading = item!; }} aria-label="Download" title="Download to this device"><Icon name="download" size={19} /></button>
+          <button transition:fold class="btn round" onclick={() => { app.downloading = item!; }} aria-label="Download" title="Download to this device"><Icon name="download" size={19} /></button>
         {/if}
         {#if mine}
-          <button class="btn" onclick={() => { newName = title; naming = true; }}><Icon name="edit" size={18} />Rename</button>
-          <button class="btn" onclick={removeCollection}><Icon name="x" size={18} />Delete</button>
+          <button transition:fold class="btn" onclick={() => { newName = title; naming = true; }}><Icon name="edit" size={18} />Rename</button>
+          <button transition:fold class="btn" onclick={removeCollection}><Icon name="x" size={18} />Delete</button>
         {/if}
         {#if app.isAdmin && item.sourceName === 'Lightcone Server' && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
-          <button class="btn round" onclick={() => { fixing = true; }} aria-label="Edit" title="Fix match, details, artwork">
+          <button transition:fold class="btn round" onclick={() => { fixing = true; }} aria-label="Edit" title="Fix match, details, artwork">
             <Icon name="edit" size={19} />
           </button>
         {/if}
       </div>
-      {#if about?.request?.status === 'declined' && item.source === 'tmdb'}<p class="dim credit">An earlier request for this was declined.</p>{/if}
+      {#if about?.request?.status === 'declined' && item.source === 'tmdb'}<p transition:fold class="dim credit">An earlier request for this was declined.</p>{/if}
       {#if missing.length && !guide?.order.some((s) => s.kind === 'season' && !s.owned)}
-        <div class="missing panel">
+        <div transition:fold class="missing panel">
           <span>Lightcone is missing {seasonList(missing)}.</span>
           {#if askedMissing && asked?.mine}
-            <button class="btn on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={16} />Requested</button>
+            <button in:appear class="btn on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={16} />Requested</button>
           {:else}
-            <button class="btn" disabled={asking} onclick={() => ask(missing)}><Icon name="bell" size={16} />Request {missing.length === 1 ? 'it' : 'them'}</button>
+            <button in:appear class="btn" disabled={asking} onclick={() => ask(missing)}><Icon name="bell" size={16} />Request {missing.length === 1 ? 'it' : 'them'}</button>
           {/if}
         </div>
       {/if}
@@ -322,13 +323,13 @@
       {#if fixing}<FixSheet {item} open={fixing} onclose={() => (fixing = false)} />{/if}
 
       {#if item.overview && !(spoilers && item.kind === 'episode' && !item.watched)}
-        <p class="overview" translate="no">{item.overview}</p>
+        <p transition:fold class="overview" translate="no">{item.overview}</p>
       {/if}
-      {#if directors.length}<p class="credit"><span class="dim">Directed by</span> {#each directors as d, i}{i ? ', ' : ''}<button class="plink" translate="no" onclick={() => openPerson(d)}>{d.name}</button>{/each}</p>{/if}
-      {#if creator}<p class="credit"><span class="dim">Created by</span> {creator}</p>{/if}
+      {#if directors.length}<p transition:fold class="credit"><span class="dim">Directed by</span> {#each directors as d, i}{i ? ', ' : ''}<button class="plink" translate="no" onclick={() => openPerson(d)}>{d.name}</button>{/each}</p>{/if}
+      {#if creator}<p transition:fold class="credit"><span class="dim">Created by</span> {creator}</p>{/if}
 
       {#if guide && item.kind !== 'episode'}
-        <div class="rem">
+        <div transition:fold class="rem">
           <button onclick={() => choose({ audio: guide?.audio === 'sub' ? 'dub' : 'sub' })}>
             <span class="dim">Audio and subtitles</span>
             <b>{guide.audio === 'sub' ? 'Japanese, with subtitles' : guide.audio === 'dub' ? (guide.dubbed === false ? 'Dubbed, but this has no dub' : guide.partlyDubbed ? 'Dubbed, where there is a dub' : 'Dubbed') : 'As in Settings'}</b>
@@ -341,7 +342,7 @@
       {/if}
 
       {#if trivia}
-        <aside class="trivia panel">
+        <aside transition:fold class="trivia panel">
           <span class="label kicker">Did you know?</span>
           <p translate="no">{trivia.text}</p>
           <a class="dim src" href={trivia.url} target="_blank" rel="noopener">{trivia.source}</a>
@@ -351,13 +352,13 @@
     </section>
 
     {#if page?.seasons?.length}
-      <section class="episodes">
+      <section transition:fold class="episodes">
         {#if guide}
           <AnimeGuide id={item.id} {title} {guide} nextId={page.next?.id} onseason={toSeason} />
-          <h2 class="label epshead" bind:this={episodesAt}>Episodes</h2>
+          <h2 transition:fold class="label epshead" bind:this={episodesAt}>Episodes</h2>
         {/if}
         {#if page.seasons.length > 1}
-          <div class="scroll-x seasons">
+          <div transition:fold class="scroll-x seasons">
             {#each page.seasons as s (s.key)}
               <button class="chip" class:on={s.key === season} onclick={() => pickSeason(s.key)}>{s.title}</button>
             {/each}
@@ -365,7 +366,7 @@
         {/if}
         {#if current}
           {#key current.key}
-            <ol class="eps">
+            <ol in:appear class="eps">
               {#each current.episodes as e, i (e.id)}
                 {@const prog = e.position && e.duration ? e.position / e.duration : 0}
                 <li>
@@ -373,12 +374,12 @@
                     <div class="thumb chamfer" style="--tile: {tileColor(e.title, app.theme)}">
                       {#if e.poster && !(spoilers && !e.watched)}<Cover src={e.poster} />{/if}
                       <span class="playicon"><Icon name="play" size={18} /></span>
-                      {#if prog > 0.01 && !e.watched}<span class="bar"><span style="width: {prog * 100}%"></span></span>{/if}
+                      {#if prog > 0.01 && !e.watched}<span transition:fold class="bar"><span style="width: {prog * 100}%"></span></span>{/if}
                     </div>
                     <div class="eptext">
                       <span class="eptitle" translate="no"><span class="num">{e.index ?? i + 1}</span>{e.title}</span>
-                      <span class="dim epmeta">{e.durationText ?? ''}{#if e.watched} · <span class="tick">✓ Watched</span>{/if}</span>
-                      {#if e.overview && !(spoilers && !e.watched) && app.size !== 'compact'}<span class="epov dim" translate="no">{e.overview}</span>{/if}
+                      <span class="dim epmeta">{e.durationText ?? ''}{#if e.watched} · <span transition:fold class="tick">✓ Watched</span>{/if}</span>
+                      {#if e.overview && !(spoilers && !e.watched) && app.size !== 'compact'}<span transition:fold class="epov dim" translate="no">{e.overview}</span>{/if}
                     </div>
                   </button>
                 </li>
@@ -390,20 +391,20 @@
     {/if}
 
     <div class="rows">
-      {#if guide && item.kind === 'movie'}<div class="inrows"><AnimeGuide id={item.id} {title} {guide} /></div>{/if}
+      {#if guide && item.kind === 'movie'}<div transition:fold class="inrows"><AnimeGuide id={item.id} {title} {guide} /></div>{/if}
       {#if tracks.length}
-        <ol class="tracks panel">
+        <ol in:appear class="tracks panel">
           {#each tracks as t, i (t.id)}
             {@const now = music.current?.id === t.id}
-            {#if discs && (i === 0 || (tracks[i - 1].season ?? 1) !== (t.season ?? 1))}<li class="disc label dim">Disc {t.season ?? 1}</li>{/if}
+            {#if discs && (i === 0 || (tracks[i - 1].season ?? 1) !== (t.season ?? 1))}<li transition:fold class="disc label dim">Disc {t.season ?? 1}</li>{/if}
             <li>
               <button class="trk" class:now onclick={() => item && music.play(tracks, i, false, item)}>
                 <span class="tn">
-                  {#if now && music.playing}<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>{:else}{t.index ?? i + 1}{/if}
+                  {#if now && music.playing}<span in:appear class="eq" aria-label="Playing"><i></i><i></i><i></i></span>{:else}{t.index ?? i + 1}{/if}
                 </span>
                 <span class="tt">
                   <span class="ttl1" translate="no">{t.title}</span>
-                  {#if t.subtitle && t.subtitle !== item?.subtitle}<span class="dim small" translate="no">{t.subtitle}</span>{/if}
+                  {#if t.subtitle && t.subtitle !== item?.subtitle}<span transition:fold class="dim small" translate="no">{t.subtitle}</span>{/if}
                 </span>
                 <span class="td dim">{t.duration ? fmtTime(t.duration) : ''}</span>
               </button>
@@ -411,18 +412,18 @@
           {/each}
         </ol>
       {:else if page?.children?.length}
-        <div class="grid">
+        <div in:appear class="grid">
           {#each page.children as c, i (c.id)}<Poster item={c} />{/each}
         </div>
       {/if}
       {#if item.source === 'tmdb' && item.kind === 'show' && about?.seasons.length}
-        <section class="cast">
+        <section transition:fold class="cast">
           <h2 class="label">Seasons</h2>
           <div class="scroll-x people">
             {#each about.seasons as s, i (i)}
               <div class="season">
                 <div class="sposter" style="--tile: {tileColor(s.title, app.theme)}">
-                  {#if s.poster}<Cover src={s.poster} />{:else}<span>{s.number}</span>{/if}
+                  {#if s.poster}<Cover src={s.poster} />{:else}<span in:appear>{s.number}</span>{/if}
                 </div>
                 <span class="pname" translate="no">{s.title}</span>
                 <span class="prole dim">{[s.year, `${s.episodes} episode${s.episodes === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
@@ -432,13 +433,13 @@
         </section>
       {/if}
       {#if cast.length}
-        <section class="cast">
+        <section transition:fold class="cast">
           <h2 class="label">Cast</h2>
           <div class="scroll-x people">
             {#each cast.slice(0, 20) as p, i (i)}
               <button class="person" onclick={() => openPerson(p)}>
                 <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
-                  {#if p.photo}<Cover src={p.photo} />{:else}<span translate="no">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
+                  {#if p.photo}<Cover src={p.photo} />{:else}<span in:appear translate="no">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
                 </div>
                 <span class="pname" translate="no">{p.name}</span>
                 <span class="prole dim" translate="no">{p.role ?? ''}</span>
@@ -448,7 +449,7 @@
         </section>
       {/if}
       {#if page?.extras?.length}
-        <section class="extras">
+        <section transition:fold class="extras">
           <h2 class="label">Extras</h2>
           <div class="scroll-x xlist">
             {#each page.extras as x (x.key)}
@@ -456,7 +457,7 @@
                 <span class="xthumb" style="--tile: {tileColor(x.title, app.theme)}">
                   {#if x.thumb}<Cover src={x.thumb} />{/if}
                   <span class="playicon"><Icon name="play" size={18} /></span>
-                  {#if x.duration}<span class="xdur">{fmtTime(x.duration)}</span>{/if}
+                  {#if x.duration}<span transition:fold class="xdur">{fmtTime(x.duration)}</span>{/if}
                 </span>
                 <span class="pname" translate="no">{x.title}</span>
                 <span class="prole dim">{x.kind}</span>
@@ -526,21 +527,30 @@
   }
   .bimg {
     position: absolute;
-    inset: -10%;
-    filter: blur(34px) saturate(1.3) brightness(0.55);
+    /* Drawn at a quarter of the size and scaled up: the same soft picture for a fraction of the work. */
+    left: -10%;
+    top: -10%;
+    width: 30%;
+    height: 30%;
+    transform: scale(4);
+    transform-origin: 0 0;
+    filter: blur(8.5px) saturate(1.3) brightness(0.55);
   }
   .bimg :global(img) {
     object-position: center 25%;
   }
   .bimg.sharp {
     inset: 0;
+    width: auto;
+    height: auto;
+    transform: none;
     background-size: cover;
     background-position: center 20%;
     filter: saturate(1.1) brightness(0.42);
   }
   /* A light theme has dark words: its backdrop is a tint, not a dark picture. */
   :global(html[data-light='1']) .backdrop { opacity: 0.32; }
-  :global(html[data-light='1']) .bimg { filter: blur(34px) saturate(1.2) brightness(1.15); }
+  :global(html[data-light='1']) .bimg { filter: blur(8.5px) saturate(1.2) brightness(1.15); }
   .where {
     display: inline-block;
     margin: 10px 0 0;

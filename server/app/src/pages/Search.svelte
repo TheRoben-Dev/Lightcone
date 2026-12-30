@@ -1,6 +1,7 @@
 <script lang="ts">
   // One search for everything: what's in Lightcone first, then every other movie, show and anime
   // (TMDB). Before typing, rows and genres to browse.
+  import { appear, flow, fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
   import { type Discover, type DiscoverSearch, type Item, type Person, type Row as RowData } from '../lib/api';
   import Poster from '../components/Poster.svelte';
@@ -123,56 +124,56 @@
 <PageHeader title="Search">
   {#snippet actions()}
     {#if info?.ready && !boxed}
-      <button class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} aria-haspopup="dialog" onclick={() => (app.requests = true)} aria-label="Requests">
-        <Icon name="bell" size={20} />{#if app.size !== 'compact'}<span>Requests</span>{/if}{#if info.openRequests}<span class="count">{info.openRequests}</span>{/if}
+      <button transition:fold class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} aria-haspopup="dialog" onclick={() => (app.requests = true)} aria-label="Requests">
+        <Icon name="bell" size={20} />{#if app.size !== 'compact'}<span transition:fold>Requests</span>{/if}{#if info.openRequests}<span transition:fold class="count">{info.openRequests}</span>{/if}
       </button>
     {/if}
   {/snippet}
 </PageHeader>
 {#if !boxed}
-<div class="box">
+<div transition:fold class="box">
   <span class="icon"><Icon name="search" size={20} /></span>
   <input bind:this={input} class="input" data-search type="search" placeholder={info?.ready ? (app.size === 'compact' ? 'Any movie, show or anime' : 'Any movie, show, anime or person') : 'Movies, shows, people…'} aria-label="Search" bind:value={app.search} enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
-  {#if q}<button class="clear" onclick={() => (app.search = '')} aria-label="Clear"><Icon name="x" size={18} /></button>{/if}
+  {#if q}<button transition:fold class="clear" onclick={() => (app.search = '')} aria-label="Clear"><Icon name="x" size={18} /></button>{/if}
 </div>
 {/if}
 
 {#if q.trim()}
   {#if owned.length}
-    {#if info?.ready}<h2 class="label">In Lightcone</h2>{/if}
-    <div class="grid">
+    {#if info?.ready}<h2 transition:fold class="label">In Lightcone</h2>{/if}
+    <div transition:fold class="grid" use:flow>
       {#each owned as item, i (item.id)}<Poster {item} />{/each}
     </div>
   {/if}
   {#if others.length}
-    <h2 class="label">Everything else</h2>
-    <div class="grid">
+    <h2 transition:fold class="label">Everything else</h2>
+    <div transition:fold class="grid" use:flow>
       {#each others as item, i (item.id)}<Poster {item} />{/each}
     </div>
   {/if}
   {#if people.length}<PersonRow title="People" {people} />{/if}
   {#if trouble}
-    <p class="dim msg">{trouble}</p>
+    <p in:appear class="dim msg">{trouble}</p>
   {:else if looking && !others.length}
-    <p class="dim msg">Searching…</p>
+    <p in:appear class="dim msg">Searching…</p>
   {:else if !looking && searched === q.trim() && !owned.length && !others.length && !people.length}
-    <p class="dim msg">Nothing matches “{q.trim()}”.</p>
+    <p in:appear class="dim msg">Nothing matches “{q.trim()}”.</p>
   {/if}
   {#if others.length && page < pages}
-    <div class="msg"><button class="btn" disabled={looking} onclick={next}>{looking ? 'Loading…' : 'Show more'}</button></div>
+    <div transition:fold class="msg"><button class="btn" disabled={looking} onclick={next}>{looking ? 'Loading…' : 'Show more'}</button></div>
   {/if}
 {:else if info?.ready}
-  <div class="scroll-x genres">
+  <div in:appear class="scroll-x genres">
     <button class="chip" onclick={() => browse('anime')}>Anime</button>
     {#each info.genres as g (g.id)}<button class="chip" onclick={() => browse(g.id)}>{g.name}</button>{/each}
   </div>
-  {#if trouble}<p class="dim msg">{trouble}</p>{/if}
+  {#if trouble}<p transition:fold class="dim msg">{trouble}</p>{/if}
   {#each rows ?? [] as r (r.id)}<Row title={r.title} items={r.items} onmore={() => browse(r.id)} />{/each}
   {#if !rows}
-    <div class="wait">{#each { length: 8 } as _}<div class="skeleton"></div>{/each}</div>
+    <div transition:fold class="wait">{#each { length: 8 } as _}<div class="skeleton"></div>{/each}</div>
   {/if}
 {:else if info && app.isAdmin}
-  <div class="empty panel">
+  <div in:appear class="empty panel">
     <h2 class="label">Search any movie, show or anime</h2>
     <p class="dim">Search only covers this library for now. Connect the free movie database and it finds everything, with Play on what you have and a Request button for the rest.</p>
     <button class="btn primary" onclick={() => app.navigate('/settings/server')}>Connect it</button>

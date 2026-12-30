@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { appear, fold } from '../lib/motion';
   /** The last card, so Home opens with it in place. The page asks again right away. */
   let last: { account?: string; pick: import('../lib/api').UsherPick | null } | null = null;
 </script>
@@ -98,22 +99,22 @@
 </script>
 
 {#if pick}
-  <section class="usher panel" class:busy>
+  <section transition:fold class="usher panel" class:busy>
     <div class="one">
       {#if film}
-        <button class="poster chamfer" onclick={() => app.navigate(itemPath(film.id))} aria-label="{film.title}: details">
-          {#if film.poster}<Cover src={film.poster} />{:else}<span class="ph" translate="no">{film.title}</span>{/if}
+        <button transition:fold class="poster chamfer" onclick={() => app.navigate(itemPath(film.id))} aria-label="{film.title}: details">
+          {#if film.poster}<Cover src={film.poster} />{:else}<span in:appear class="ph" translate="no">{film.title}</span>{/if}
         </button>
       {/if}
       <div class="text">
         <span class="kicker label">Usher’s pick · {kicker}</span>
-        {#if film}<h3 translate="no">{film.title}{film.year ? ` (${film.year})` : ''}</h3>{:else}<h3>Nothing short enough</h3>{/if}
-        <p class="dim"><span>{when}</span>{#if film?.genres.length}<span class="genres"><span class="sep">{' · '}</span>{film.genres.slice(0, 2).join(', ')}</span>{/if}</p>
+        {#if film}<h3 in:appear translate="no">{film.title}{film.year ? ` (${film.year})` : ''}</h3>{:else}<h3 in:appear>Nothing short enough</h3>{/if}
+        <p class="dim"><span>{when}</span>{#if film?.genres.length}<span transition:fold class="genres"><span class="sep">{' · '}</span>{film.genres.slice(0, 2).join(', ')}</span>{/if}</p>
       </div>
         <div class="buttons pick">
           {#if film}
-            <button class="btn primary" onclick={() => play(film)}><Icon name="play" size={18} />Play</button>
-            <button class="btn" onclick={() => { load('pick'); }}>Another pick</button>
+            <button transition:fold class="btn primary" onclick={() => play(film)}><Icon name="play" size={18} />Play</button>
+            <button transition:fold class="btn" onclick={() => { load('pick'); }}>Another pick</button>
           {/if}
           <label class="ends btn">
             <span>Ends by</span>
@@ -128,7 +129,7 @@
     </div>
 
     {#if lineup}
-      <div class="lineup">
+      <div transition:fold class="lineup">
         <span class="kicker label">Or fill the time until {hhmm(pick.by)}</span>
         <h3>{lineup.title}</h3>
         <p class="dim"><span>{lineup.why}</span> <span>Ends around {hhmm(lineup.endsAt)}, with 10-minute breaks.</span></p>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Storage: NAS shares (mounted on the server by its host helper, then usable as library folders),
   // the Inbox network share for copying files in, and folders the sorter watches.
+  import { appear, fold } from '../../lib/motion';
   import { get, post, put, del } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import { fmtBytes } from '../../lib/uploads.svelte';
@@ -103,16 +104,16 @@
 
 <div class="sp">
   {#if helperError}
-    <div class="group panel padded"><p class="err">{helperError}</p><p class="dim small">NAS shares and the Inbox share need the host helper that install.sh sets up. Check it with <code>lightcone-server status</code>.</p></div>
+    <div transition:fold class="group panel padded"><p class="err">{helperError}</p><p class="dim small">NAS shares and the Inbox share need the host helper that install.sh sets up. Check it with <code>lightcone-server status</code>.</p></div>
   {/if}
 
   <h3>NAS and network shares</h3>
   <div class="group panel">
     {#each mounts ?? [] as m (m.name)}
-      <div class="srow">
+      <div transition:fold class="srow">
         <span class="ico"><Icon name="wifi" size={18} /></span>
         <span class="stext">
-          <span>{m.name} {#if m.state !== 'active'}<span class="tag bad">{m.state}</span>{/if}{#if m.readOnly}<span class="tag">Read only</span>{/if}</span>
+          <span>{m.name} {#if m.state !== 'active'}<span transition:fold class="tag bad">{m.state}</span>{/if}{#if m.readOnly}<span transition:fold class="tag">Read only</span>{/if}</span>
           <span class="dim small">{m.kind === 'smb' ? `\\\\${m.server}\\${m.share}` : `${m.server}:${m.share}`} → {m.path}{m.free ? ` · ${fmtBytes(m.free)} free` : ''}</span>
         </span>
         <button class="btn ghost small" onclick={() => removeMount(m)}>Disconnect</button>
@@ -124,13 +125,13 @@
   </div>
 
   {#if folders.length}
-    <h3>Other folders on this server</h3>
-    <div class="group panel">
+    <h3 transition:fold>Other folders on this server</h3>
+    <div transition:fold class="group panel">
       {#each folders as f (f.path)}
-        <div class="srow">
+        <div transition:fold class="srow">
           <span class="ico"><Icon name="folder" size={18} /></span>
           <span class="stext">
-            <span>{f.path} {#if !f.exists}<span class="tag bad">Missing</span>{:else if !f.readable}<span class="tag bad">No access</span>{/if}</span>
+            <span>{f.path} {#if !f.exists}<span in:appear class="tag bad">Missing</span>{:else if !f.readable}<span in:appear class="tag bad">No access</span>{/if}</span>
             <span class="dim small">Shared with Jellyfin and Lightcone Server (added from Libraries)</span>
           </span>
           <button class="btn ghost small" onclick={() => removeFolder(f.path)}>Stop sharing</button>
@@ -142,11 +143,11 @@
   <h3>Inbox share</h3>
   <div class="group panel padded">
     {#if samba?.enabled}
-      <p>On: copy files to <b>\\&lt;this server&gt;\{samba.share}</b> (user <code>{samba.user}</code>) and they’re sorted into the library.</p>
-      <button class="btn" disabled={sharing} onclick={() => setShare(false)}>Turn off</button>
+      <p in:appear>On: copy files to <b>\\&lt;this server&gt;\{samba.share}</b> (user <code>{samba.user}</code>) and they’re sorted into the library.</p>
+      <button in:appear class="btn" disabled={sharing} onclick={() => setShare(false)}>Turn off</button>
     {:else}
-      <p class="dim">A network folder on this server for copying files in from a PC or Mac. Everything dropped in is sorted like an upload.</p>
-      <div class="pw">
+      <p in:appear class="dim">A network folder on this server for copying files in from a PC or Mac. Everything dropped in is sorted like an upload.</p>
+      <div in:appear class="pw">
         <input class="input" type="password" bind:value={sharePw} placeholder="Share password (8+ characters)" autocomplete="new-password" />
         <button class="btn primary" disabled={sharing || sharePw.length < 8 || !!helperError} onclick={() => setShare(true)}>{sharing ? 'Turning on…' : 'Turn on'}</button>
       </div>
@@ -156,7 +157,7 @@
   <h3>Watched folders</h3>
   <div class="group panel">
     {#each watched as w (w)}
-      <div class="srow">
+      <div transition:fold class="srow">
         <span class="ico"><Icon name="eye" size={18} /></span>
         <span class="stext"><span>{w}</span><span class="dim small">New files here are sorted into the library (moved out of this folder)</span></span>
         <button class="btn ghost small" onclick={() => saveWatched(watched.filter((x) => x !== w))} aria-label="Stop watching"><Icon name="x" size={16} /></button>
@@ -169,7 +170,7 @@
 
 <Sheet open={!!form} onclose={() => (form = null)} wide title="Connect a NAS share">
   {#if form}
-    <form class="sp sheet" onsubmit={addMount}>
+    <form transition:fold class="sp sheet" onsubmit={addMount}>
       <div class="seg">
         <button type="button" class:on={form.kind === 'smb'} onclick={() => (form!.kind = 'smb')}>SMB (Windows share)</button>
         <button type="button" class:on={form.kind === 'nfs'} onclick={() => (form!.kind = 'nfs')}>NFS</button>
@@ -179,7 +180,7 @@
         <label class="field"><span class="dim">{form.kind === 'smb' ? 'Share' : 'Export path'}</span><input class="input" bind:value={form.share} onblur={suggestName} placeholder={form.kind === 'smb' ? 'Media' : '/volume1/media'} autocapitalize="off" spellcheck="false" required /></label>
       </div>
       {#if form.kind === 'smb'}
-        <div class="row2">
+        <div transition:fold class="row2">
           <label class="field"><span class="dim">NAS user</span><input class="input" bind:value={form.username} autocapitalize="off" autocomplete="off" placeholder="Empty for guest" /></label>
           <label class="field"><span class="dim">Password</span><input class="input" type="password" bind:value={form.password} autocomplete="off" /></label>
         </div>

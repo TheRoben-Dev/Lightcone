@@ -2,6 +2,7 @@
   // A poster, still or cover. With no artwork it draws the desktop's generated card: the item's own
   // colour, a projector-beam sweep and the title. Watched tick, unwatched count, watchlist ribbon
   // and a progress line along the bottom. A category (genre, decade...) shows a few of its titles.
+  import { appear, fold } from '../lib/motion';
   import Cover from './Cover.svelte';
   import CaseBundle from './CaseBundle.svelte';
   import type { Item } from '../lib/api';
@@ -63,30 +64,30 @@
     {#if !bundle && (!item.poster || failed || !loaded)}
       <div class="gen" class:hide={loaded && !failed}>
         {#if !item.poster || failed}
-          <div class="beam"></div>
-          <span class="gen-title label">{item.kind === 'episode' ? item.parentTitle ?? item.title : item.title}</span>
+          <div transition:fold class="beam"></div>
+          <span transition:fold class="gen-title label">{item.kind === 'episode' ? item.parentTitle ?? item.title : item.title}</span>
         {/if}
       </div>
     {/if}
     {#if item.onWatchlist}
-      <span class="ribbon" aria-label="On watchlist"></span>
+      <span transition:fold class="ribbon" aria-label="On watchlist"></span>
     {/if}
     {#if item.watched && item.kind !== 'show'}
-      <span class="badge tick" aria-label="Watched">✓</span>
+      <span in:appear class="badge tick" aria-label="Watched">✓</span>
     {:else if item.unwatched}
-      <span class="badge">{item.unwatched}</span>
+      <span in:appear class="badge">{item.unwatched}</span>
     {/if}
-    {#if flag}<span class="flag">{flag}</span>{/if}
+    {#if flag}<span transition:fold class="flag">{flag}</span>{/if}
     {#if item.request === 'open'}
-      <span class="asked">Requested</span>
+      <span transition:fold class="asked">Requested</span>
     {/if}
     {#if progress > 0.01 && !item.watched}
-      <span class="progress"><span style="width: {progress * 100}%"></span></span>
+      <span transition:fold class="progress"><span style="width: {progress * 100}%"></span></span>
     {/if}
   </div>
   {#if showTitle}
-    <span class="cap label">{caption}</span>
-    {#if sub}<span class="sub">{sub}</span>{/if}
+    <span transition:fold class="cap label">{caption}</span>
+    {#if sub}<span transition:fold class="sub">{sub}</span>{/if}
   {/if}
 </button>
 

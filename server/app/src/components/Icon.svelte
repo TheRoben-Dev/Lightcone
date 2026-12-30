@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { still } from '../lib/motion';
   let { name, size = 22, stroke = 2 }: { name: string; size?: number; stroke?: number } = $props();
 
   const paths: Record<string, string> = {
@@ -74,10 +75,18 @@
     'frame-fwd': 'M9 6l6 6-6 6M5 6v12',
     ticket: 'M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM9 5v14',
   };
+  let svg = $state<SVGSVGElement>();
+  let was = '';
+  // One icon turning into another (play and pause, a filled bookmark) does it with a small pop.
+  $effect(() => {
+    if (was && was !== name && !still()) svg?.animate([{ opacity: 0.2, scale: 0.7 }, { opacity: 1, scale: 1 }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    was = name;
+  });
   const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd', 'prev', 'next']);
 </script>
 
 <svg
+  bind:this={svg}
   width={size}
   height={size}
   viewBox="0 0 24 24"

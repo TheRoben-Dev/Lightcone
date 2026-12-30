@@ -5,6 +5,7 @@
   import { dropCovers } from './lib/covers';
   import { forgetPages, warmTabs } from './lib/cache';
   import { edgeSwipe } from './lib/gestures';
+  import { pageIn } from './lib/motion';
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
   import ItemMenu from './components/ItemMenu.svelte';
@@ -54,6 +55,13 @@
   const r = $derived(app.here);
   const playing = $derived(app.route.name === 'play');
   $effect.pre(() => { app.full = tv.on; });
+  // Another page eases in. Settings moves only its own pane.
+  const pageKey = $derived(r.name + (r.name === 'settings' && app.size === 'regular' ? '' : JSON.stringify(r.params)));
+  let shown = '';
+  $effect(() => {
+    if (shown && shown !== pageKey) pageIn(main);
+    shown = pageKey;
+  });
   // Pages that are a level down from a tab get the edge swipe back.
   const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
@@ -167,7 +175,7 @@
   {:else}
     <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current} class:titled={app.titled}>
       <Nav />
-      <main bind:this={main} inert={app.titled}>
+      <main bind:this={main}>
         {#if r.name === 'home'}
           <Home />
         {:else if r.name === 'movies'}
@@ -273,6 +281,7 @@
     margin-left: var(--rail);
     padding-bottom: calc(var(--safe-bottom) + 24px);
   }
+  .shell, .boot { animation: fade 0.24s ease-out; }
   .boot {
     position: relative;
     z-index: 1;

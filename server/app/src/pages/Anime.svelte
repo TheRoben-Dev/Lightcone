@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { appear, flow, fold } from '../lib/motion';
   /** How far down each list was drawn when it was left. */
   const drawn = new Map<string, number>();
 </script>
@@ -132,7 +133,7 @@
 </script>
 
 {#snippet grid(of: Anime[])}
-  <div class="grid" class:big={app.size === 'regular'}>
+  <div class="grid" class:big={app.size === 'regular'} use:flow>
     {#each of.slice(0, limit) as a (a.item.id)}
       <Poster item={named(a)} note={under(a)} flag={a.airing ? 'Airing' : undefined} />
     {/each}
@@ -141,18 +142,18 @@
 {/snippet}
 
 {#snippet left()}
-  {#if unsaid && !answer?.filling}<p class="dim unsaid">{unsaid === 1 ? '1 title is left out because its file doesn’t say what language it’s in.' : `${unsaid} titles are left out because their files don’t say what language they’re in.`}</p>{/if}
+  {#if unsaid && !answer?.filling}<p transition:fold class="dim unsaid">{unsaid === 1 ? '1 title is left out because its file doesn’t say what language it’s in.' : `${unsaid} titles are left out because their files don’t say what language they’re in.`}</p>{/if}
 {/snippet}
 
 {#if pick}
-  <header class="picked">
+  <header in:appear class="picked">
     <button class="btn round ghost" onclick={() => app.back('/anime')} aria-label="Back"><Icon name="back" /></button>
     <h1 class="label" translate={section === 'studio' ? 'no' : undefined}>{groupLabel(section, pick)}</h1>
-    {#if answer}<span class="n">{list.length.toLocaleString(locale())}</span>{/if}
+    {#if answer}<span transition:fold class="n">{list.length.toLocaleString(locale())}</span>{/if}
   </header>
 {:else}
   <PageHeader title="Anime" />
-  <div class="controls">
+  <div in:appear class="controls">
     <div class="seg" role="group" aria-label="Section">
       {#each sections as [id, label] (id)}
         <button class:on={section === id} aria-pressed={section === id} onclick={() => go(id)}>{label}</button>
@@ -182,33 +183,33 @@
 {/if}
 
 {#if !answer}
-  {#if error}<p class="dim empty">{error}</p>
-  {:else}<div class="grid">{#each Array(12) as _}<div class="skeleton ph chamfer"></div>{/each}</div>{/if}
+  {#if error}<p in:appear class="dim empty">{error}</p>
+  {:else}<div in:appear class="grid">{#each Array(12) as _}<div class="skeleton ph chamfer"></div>{/each}</div>{/if}
 {:else if !every.length}
-  <p class="dim empty">{answer.filling ? 'Looking for anime in your library…' : 'No anime yet. Series and movies from Japan show up here by themselves when they’re added.'}</p>
+  <p in:appear class="dim empty">{answer.filling ? 'Looking for anime in your library…' : 'No anime yet. Series and movies from Japan show up here by themselves when they’re added.'}</p>
 {:else if !all.length}
-  <div class="empty dim">
-    {#if answer.filling}<p>Looking at which languages your anime has…</p>
+  <div in:appear class="empty dim">
+    {#if answer.filling}<p in:appear>Looking at which languages your anime has…</p>
     {:else}
-      <p>{audio === 'sub' ? 'Nothing here in Japanese with subtitles.' : 'Nothing here is dubbed.'}</p>
+      <p in:appear>{audio === 'sub' ? 'Nothing here in Japanese with subtitles.' : 'Nothing here is dubbed.'}</p>
       {@render left()}
-      <button class="chip tall" onclick={() => app.save({ animeAudio: '' })}>Show all anime</button>
+      <button in:appear class="chip tall" onclick={() => app.save({ animeAudio: '' })}>Show all anime</button>
     {/if}
   </div>
 {:else if pick}
-  {#if list.length}{@render grid(list)}{:else}<p class="dim empty">Nothing here.</p>{/if}
+  {#if list.length}{@render grid(list)}{:else}<p in:appear class="dim empty">Nothing here.</p>{/if}
 {:else if section === 'series'}
-  <div class="bar">
+  <div in:appear class="bar">
     <h2 class="label">{on === 'All' ? 'All series' : on}<span class="n">{list.length.toLocaleString(locale())}</span></h2>
     <div class="scroll-x filters" role="group" aria-label="Show">
       {#each shown as f (f)}<button class="chip" class:on={on === f} aria-pressed={on === f} onclick={() => { filter = f; limit = PART; }}>{f}</button>{/each}
     </div>
     <button class="chip sort" onclick={() => (sheet = true)} aria-label="Sort by"><Icon name="sort" size={17} /><span>{sorts[sort] ?? sort}</span><span class="dim">{desc ? '↓' : '↑'}</span></button>
   </div>
-  {#if list.length}{@render grid(list)}{:else}<p class="dim empty">Nothing here with this filter.</p>{/if}
+  {#if list.length}{@render grid(list)}{:else}<p in:appear class="dim empty">Nothing here with this filter.</p>{/if}
 {:else if section === 'movies'}
   {#if tied.length}
-    <section class="shelf">
+    <section transition:fold class="shelf">
       <h2 class="label">Part of a series</h2>
       <p class="lead dim">Where each one fits, and whether you’re there yet.</p>
       <div class="films">
@@ -220,14 +221,14 @@
             <span class="ftext">
               <strong translate="no">{animeName(a)}</strong>
               <span class="when">
-                {#if fit.after != null}<span>Watch after season {fit.after} of</span> <span translate="no">{show}</span>
-                {:else if fit.episode}<span>Came out around episode {fit.episode} of</span> <span translate="no">{show}</span>
-                {:else}<span>Goes with</span> <span translate="no">{show}</span>{/if}
+                {#if fit.after != null}<span in:appear>Watch after season {fit.after} of</span> <span in:appear translate="no">{show}</span>
+                {:else if fit.episode}<span in:appear>Came out around episode {fit.episode} of</span> <span in:appear translate="no">{show}</span>
+                {:else}<span in:appear>Goes with</span> <span in:appear translate="no">{show}</span>{/if}
               </span>
-              {#if a.item.watched}<span class="wait">✓ Watched</span>
-              {:else if fit.after == null && !fit.episode}<span class="ok">Watch any time</span>
-              {:else if fit.left === 0}<span class="ok">You’re ready for it</span>
-              {:else}<span class="wait">{fit.left === 1 ? '1 episode to go' : `${fit.left} episodes to go`}</span>{/if}
+              {#if a.item.watched}<span in:appear class="wait">✓ Watched</span>
+              {:else if fit.after == null && !fit.episode}<span in:appear class="ok">Watch any time</span>
+              {:else if fit.left === 0}<span in:appear class="ok">You’re ready for it</span>
+              {:else}<span in:appear class="wait">{fit.left === 1 ? '1 episode to go' : `${fit.left} episodes to go`}</span>{/if}
             </span>
           </button>
         {/each}
@@ -235,23 +236,23 @@
     </section>
   {/if}
   {#if alone.length}
-    <section class="shelf">
+    <section transition:fold class="shelf">
       <h2 class="label">{tied.length ? 'Stand-alone movies' : 'All movies'}<span class="n">{alone.length.toLocaleString(locale())}</span></h2>
       {@render grid(alone)}
     </section>
   {/if}
-  {#if !movies.length}<p class="dim empty">No anime movies yet.</p>{/if}
+  {#if !movies.length}<p transition:fold class="dim empty">No anime movies yet.</p>{/if}
 {:else}
   {#if resume.length}<Hero item={resume[0]} resume />{/if}
   <Row title="Up next" items={upNext} wide />
 
   {#if airs}
-    <section class="shelf">
+    <section transition:fold class="shelf">
       <h2 class="label">Airing this week</h2>
       <div class="week scroll-x">
         {#each week as d (d.day)}
           <div class="day" class:none={!d.shows.length} class:now={d.day === today}>
-            <b><span class="wd" translate="no">{d.name}</span>{#if d.day === today}<span class="tag">Today</span>{/if}</b>
+            <b><span class="wd" translate="no">{d.name}</span>{#if d.day === today}<span transition:fold class="tag">Today</span>{/if}</b>
             {#each d.shows as { a, x } (a.item.id + x.episode)}
               <button onclick={() => app.navigate(itemPath(a.item.id))}>
                 <span class="dposter" style="--tile: {tileColor(a.item.title, app.theme)}">{#if a.item.poster}<Cover src={a.item.poster} />{/if}</span>
@@ -266,7 +267,7 @@
 
   {#each [['Seasons', seasons], ['Genres', genres]] as const as [title, of] (title)}
     {#if of.length}
-      <section class="shelf">
+      <section transition:fold class="shelf">
         <h2 class="label">{title}</h2>
         <div class="track scroll-x">
           {#each of as g (g.id)}
@@ -278,32 +279,32 @@
   {/each}
 
   {#if studios.length}
-    <section class="shelf">
+    <section transition:fold class="shelf">
       <h2 class="label">Studios</h2>
       <div class="studios">
         {#each allStudios ? studios : studios.slice(0, app.size === 'compact' ? 6 : 16) as s (s.id)}
-          <button class="studio" onclick={() => open('studio', s.id)}>
+          <button transition:fold class="studio" onclick={() => open('studio', s.id)}>
             <span><strong translate="no">{s.label}</strong><span class="dsub">{s.items.length === 1 ? '1 title' : `${s.items.length} titles`}</span></span>
             <span class="fan" aria-hidden="true">{#each s.covers as c (c)}<span><Cover src={c} /></span>{/each}</span>
           </button>
         {/each}
       </div>
-      {#if !allStudios && studios.length > (app.size === 'compact' ? 6 : 16)}<button class="chip more" onclick={() => (allStudios = true)}>All studios</button>{/if}
+      {#if !allStudios && studios.length > (app.size === 'compact' ? 6 : 16)}<button transition:fold class="chip more" onclick={() => (allStudios = true)}>All studios</button>{/if}
     </section>
   {/if}
 
   <Row title="Collections" items={answer.collections} />
   {#if !answer.database}
-    <p class="dim foot">{app.isAdmin ? 'Seasons, studios and what airs this week come from the movie database. Connect it in Settings › Server.' : 'Seasons, studios and what airs this week show once the movie database is connected.'}</p>
+    <p transition:fold class="dim foot">{app.isAdmin ? 'Seasons, studios and what airs this week come from the movie database. Connect it in Settings › Server.' : 'Seasons, studios and what airs this week show once the movie database is connected.'}</p>
   {/if}
 {/if}
 
-{#if answer && all.length && !pick}<div class="foot">{@render left()}</div>{/if}
+{#if answer && all.length && !pick}<div transition:fold class="foot">{@render left()}</div>{/if}
 
 <Sheet open={sheet} onclose={() => (sheet = false)} title="Sort by">
   <div class="sorts">
     {#each Object.keys(sorts) as s (s)}
-      <button class="chip" class:on={sort === s} onclick={() => pickSort(s)}>{sorts[s]}{#if sort === s}<span>&nbsp;{desc ? '↓' : '↑'}</span>{/if}</button>
+      <button class="chip" class:on={sort === s} onclick={() => pickSort(s)}>{sorts[s]}{#if sort === s}<span transition:fold>&nbsp;{desc ? '↓' : '↑'}</span>{/if}</button>
     {/each}
   </div>
 </Sheet>
