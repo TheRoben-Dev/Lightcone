@@ -9,7 +9,7 @@ namespace Lightcone.Web;
 /// URL (which carries its token). Keys map to source URLs (or local files) in memory and in
 /// images.json; fetched images are cached on disk.
 /// </summary>
-public sealed class Images
+public sealed partial class Images
 {
     private readonly ConcurrentDictionary<string, string> _urls = new();
     private readonly string _dir;
@@ -47,13 +47,34 @@ public sealed class Images
         {
             return null;
         }
-        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url)))[..20].ToLowerInvariant();
-        if (_urls.TryAdd(key, url))
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(Identity(url))))[..20].ToLowerInvariant();
+        if (!_urls.TryGetValue(key, out var known) || known != url)
         {
+            _urls[key] = url; // the newest way to reach it
             Interlocked.Exchange(ref _dirty, 1);
         }
         return "/api/img/" + key;
     }
+
+    /// <summary>
+    /// What makes a picture the same picture. A Plex server is reached at several addresses, with
+    /// tokens that change; its artwork path carries the item and the time the artwork last changed, so
+    /// that alone names it, and devices keep their copy when only the way there differs.
+    /// </summary>
+    internal static string Identity(string url)
+    {
+        var at = url.IndexOf("/photo/:/transcode?", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return url;
+        }
+        var token = url.IndexOf("&X-Plex-Token=", at, StringComparison.Ordinal);
+        // Without a time in it the path could stand for something else later, or on another server.
+        return token > 0 && PlexArt().IsMatch(url[at..token]) ? "plex:" + url[at..token] : url;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"&url=%2Flibrary%2F.+%2F\d{9,}$")]
+    private static partial System.Text.RegularExpressions.Regex PlexArt();
 
     /// <summary>The image file for a key (fetched on first use), or null.</summary>
     public async Task<(string Path, string Type)?> GetAsync(string key, CancellationToken ct)

@@ -2,15 +2,16 @@
   // The picture of a category (a genre, a decade, a director...): a few of its titles as DVD cases
   // fanned out, the first one in front. No card behind them. A case is one flat box: slim,
   // rounded black plastic with the sleeve inside it. No 3D layers, blur or movement, so a shelf of them stays cheap on a phone.
+  import Cover from './Cover.svelte';
   let { covers }: { covers: string[] } = $props();
   // Back to front, so the front case paints last.
   const cases = $derived(covers.slice(0, 3).map((src, i) => ({ src, i })).reverse());
-  const hide = (e: Event) => ((e.currentTarget as HTMLImageElement).hidden = true);
+  let broken = $state<Record<string, boolean>>({});
 </script>
 
 <div class="bundle" class:two={cases.length === 2} aria-hidden="true">
   {#each cases as c (c.i)}
-    <span class="case c{c.i}"><img src={c.src} alt="" loading="lazy" decoding="async" onerror={hide} /></span>
+    <span class="case c{c.i}">{#if !broken[c.src]}<Cover src={c.src} onerror={() => (broken[c.src] = true)} />{/if}</span>
   {/each}
 </div>
 
@@ -35,7 +36,7 @@
   .two .c0 { left: 9%; transform: rotate(-3deg); }
   .two .c1 { left: 32%; transform: rotate(7deg); }
   /* The sleeve, with the black frame of the case showing all round. */
-  img {
+  .case :global(.cover > img) {
     position: absolute;
     left: 5%;
     top: 2.4%;

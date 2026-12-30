@@ -1,18 +1,19 @@
 <script lang="ts">
   // The Ticket box (desktop TicketBoxPage): every finished movie as a stub, newest first, flipped
   // through by swiping. Tap a stub for the film's page.
-  import { api, type Ticket } from '../lib/api';
+  import type { Ticket } from '../lib/api';
+  import { fresh, paths, peek } from '../lib/cache';
   import { app, itemPath } from '../lib/store.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import TicketStub from '../components/TicketStub.svelte';
   import Icon from '../components/Icon.svelte';
 
-  let tickets = $state<Ticket[] | null>(null);
+  let tickets = $state.raw<Ticket[] | null>(peek<Ticket[]>(paths.tickets) ?? null);
   let at = $state(0);
   let strip: HTMLDivElement;
 
   $effect(() => {
-    api.tickets().then((t) => (tickets = t)).catch(() => (tickets = []));
+    fresh<Ticket[]>(paths.tickets).then((r) => { if (r) tickets = r.data; }).catch(() => { tickets ??= []; });
   });
 
   function onScroll() {
