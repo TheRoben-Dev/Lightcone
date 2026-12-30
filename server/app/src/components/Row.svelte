@@ -1,6 +1,7 @@
 <script lang="ts">
-  // A titled horizontal shelf with momentum scrolling, snap and soft edge fades.
+  // A titled horizontal shelf: swipe on touch, arrows with a mouse. Only what's near is drawn.
   import type { Item } from '../lib/api';
+  import Icon from './Icon.svelte';
   import Poster from './Poster.svelte';
   import { app } from '../lib/store.svelte';
 
@@ -11,27 +12,41 @@
     if (wide) return s === 'compact' ? 260 : s === 'medium' ? 280 : 320;
     return s === 'compact' ? 118 : s === 'medium' ? 132 : 158;
   });
-  let scroller: HTMLDivElement;
+  let scroller = $state<HTMLDivElement>(null!);
   let atStart = $state(true);
-  let atEnd = $state(false);
+  let atEnd = $state(true);
+  const PART = 14;
+  let limit = $state(PART);
+  $effect(() => {
+    void items;
+    void app.width;
+    if (scroller) onscroll();
+  });
+  function page(way: number) {
+    limit += PART;
+    requestAnimationFrame(() => scroller.scrollBy({ left: way * scroller.clientWidth * 0.85, behavior: 'smooth' }));
+  }
   function onscroll() {
+    if (scroller.scrollLeft + scroller.clientWidth * 3 > scroller.scrollWidth && limit < items.length) limit += PART;
     atStart = scroller.scrollLeft < 8;
     atEnd = scroller.scrollLeft + scroller.clientWidth > scroller.scrollWidth - 8;
   }
 </script>
 
 {#if items.length}
-  <section class="shelf">
+  <section class="shelf" style="--w: {width}px" class:wide>
     <header>
       <h2 class="label">{title}</h2>
       {#if onmore}<button class="more label" onclick={onmore}>See all</button>{/if}
     </header>
-    <div class="fade" class:start={atStart} class:end={atEnd}>
-      <div class="scroll-x track" bind:this={scroller} {onscroll} style="--w: {width}px">
-        {#each items as item, i (item.id)}
-          <div class="cell"><Poster {item} {wide} delay={Math.min(i, 8) * 35} /></div>
+    <div class="rail">
+      <div class="scroll-x track" bind:this={scroller} {onscroll}>
+        {#each items.slice(0, limit) as item (item.id)}
+          <div class="cell"><Poster {item} {wide} /></div>
         {/each}
       </div>
+      {#if !atStart}<button class="arrow left" onclick={() => page(-1)} tabindex="-1" aria-hidden="true"><Icon name="back" size={20} /></button>{/if}
+      {#if !atEnd}<button class="arrow right" onclick={() => page(1)} tabindex="-1" aria-hidden="true"><Icon name="forward" size={20} /></button>{/if}
     </div>
   </section>
 {/if}
@@ -58,14 +73,30 @@
     font-weight: 600;
     min-height: 32px;
   }
-  .fade {
-    --l: 0px;
-    --r: 28px;
-    mask-image: linear-gradient(to right, transparent 0, #000 var(--l), #000 calc(100% - var(--r)), transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--l), #000 calc(100% - var(--r)), transparent 100%);
+  .rail { position: relative; }
+  .arrow { display: none; }
+  @media (hover: hover) {
+    :global(html:not(.tv)) .arrow {
+      position: absolute;
+      top: calc(var(--w) * 0.75 - 20px);
+      z-index: 3;
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      background: var(--panel-hi);
+      border: 1px solid var(--line);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transition: opacity 0.15s, background-color 0.15s;
+    }
+    :global(html:not(.tv)) .wide .arrow { top: calc(var(--w) * 0.28 - 20px); }
+    .left { left: calc(var(--gutter) - 21px); }
+    .right { right: calc(var(--gutter) - 21px); }
+    .rail:hover .arrow { opacity: 1; }
+    .arrow:hover { background: var(--line); }
   }
-  .fade:not(.start) { --l: 28px; }
-  .fade.end { --r: 0px; }
   .track {
     display: flex;
     gap: 12px;

@@ -2,14 +2,13 @@
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
   import { ago, sourceOf, type Clip } from '../lib/clips.svelte';
-  import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
 
-  let { clip, delay = 0 }: { clip: Clip; delay?: number } = $props();
+  let { clip }: { clip: Clip } = $props();
   const waiting = $derived(clip.state === 'processing' && !sourceOf(clip));
 </script>
 
-<button class="tile" style="animation-delay: {delay}ms" onclick={() => { sound.play('confirm'); app.navigate(clip.url); }}>
+<button class="tile" onclick={() => { app.navigate(clip.url); }}>
   <span class="art chamfer">
     {#if clip.thumb}
       <span class="blur" style="background-image: url(/api/clips/{clip.id}/thumb)"></span>
@@ -34,7 +33,6 @@
     flex-direction: column;
     text-align: left;
     min-width: 0;
-    animation: rise 0.45s var(--ease) both;
   }
   .art {
     position: relative;

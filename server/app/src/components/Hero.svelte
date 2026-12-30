@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The film up front on Home: the poster blown up into a soft, slowly drifting backdrop with the
+  // The film up front on Home: the poster blown up into a soft backdrop with the
   // sharp poster, title and a Play button over it.
   import type { Item } from '../lib/api';
   import Icon from './Icon.svelte';
@@ -50,7 +50,7 @@
   .hero {
     position: relative;
     margin: 0 var(--gutter) 28px;
-    min-height: clamp(300px, 46vh, 440px);
+    min-height: clamp(280px, 42vh, 420px);
     border-radius: var(--radius-lg);
     overflow: hidden;
     background: radial-gradient(120% 120% at 70% 0%, color-mix(in srgb, var(--tile) 80%, white 10%), var(--tile) 50%, var(--bg));
@@ -58,7 +58,6 @@
     box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.8), 0 var(--bevel) 0 rgba(0, 0, 0, 0.5);
     display: flex;
     align-items: flex-end;
-    animation: rise 0.6s var(--ease) both;
     isolation: isolate;
   }
   .back {
@@ -68,12 +67,7 @@
     background-position: center 30%;
     filter: blur(28px) saturate(1.35) brightness(0.75);
     transform: scale(1.1);
-    animation: drift 28s ease-in-out infinite alternate, fade 0.9s var(--ease);
     z-index: -2;
-  }
-  @keyframes drift {
-    from { transform: scale(1.1) translate3d(-2%, -1%, 0); }
-    to { transform: scale(1.18) translate3d(2%, 1.5%, 0); }
   }
   .shade {
     position: absolute;
@@ -96,12 +90,10 @@
     object-fit: cover;
     border-radius: var(--radius);
     box-shadow: 0 24px 50px -16px rgba(0, 0, 0, 0.9);
-    animation: rise 0.7s 0.1s var(--ease) both;
   }
   .text {
     flex: 1;
     min-width: 0;
-    animation: rise 0.7s 0.15s var(--ease) both;
   }
   .kicker {
     font-size: 12px;

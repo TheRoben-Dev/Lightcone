@@ -1,21 +1,24 @@
 <script lang="ts">
-  import { api, type Item } from '../lib/api';
+  import { type Item } from '../lib/api';
   import Poster from '../components/Poster.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Row from '../components/Row.svelte';
   import { app } from '../lib/store.svelte';
+  import { fresh, paths, peek } from '../lib/cache';
 
-  let items = $state<Item[] | null>(null);
-  let off = $state<Item[]>([]);
-  let saved = $state<Item[]>([]);
+  type Lists = { items: Item[]; offServer: Item[]; saved: Item[] };
+  let lists = $state.raw<Lists | null>(peek<Lists>(paths.watchlist) ?? null);
+  let error = $state('');
   $effect(() => {
     void app.dirty;
-    api.watchlist().then((w) => {
-      items = w.items;
-      off = w.offServer;
-      saved = w.saved;
-    });
+    fresh<Lists>(paths.watchlist).then((r) => {
+      if (r) lists = r.data;
+      error = '';
+    }).catch((e) => (error = e.message));
   });
+  const items = $derived(lists?.items ?? null);
+  const off = $derived(lists?.offServer ?? []);
+  const saved = $derived(lists?.saved ?? []);
 </script>
 
 <PageHeader title="Watchlist" />
@@ -26,13 +29,19 @@
   </div>
 {:else if items}
   <div class="grid">
-    {#each items as item, i (item.id)}<Poster {item} delay={Math.min(i, 16) * 22} />{/each}
+    {#each items as item (item.id)}<Poster {item} />{/each}
   </div>
   {#if saved.length}<Row title="Not in Lightcone yet" items={saved} />{/if}
   {#if off.length}<Row title="On your Plex watchlist, not on your server" items={off} />{/if}
+{:else if error}
+  <p class="dim msg">{error}</p>
+{:else}
+  <div class="grid">{#each { length: 12 } as _}<div class="skeleton ph chamfer"></div>{/each}</div>
 {/if}
 
 <style>
+  .ph { aspect-ratio: 2/3; border-radius: var(--radius); }
+  .msg { padding: 0 var(--gutter); }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(calc(110px * var(--poster, 1)), 1fr));

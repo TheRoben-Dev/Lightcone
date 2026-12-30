@@ -6,7 +6,6 @@
   import { fmtTime } from '../lib/api';
   import { clipView as v, clipsApi, sourceOf, copyText, ago, type Clip } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
-  import { sound } from '../lib/sound';
   import { tv } from '../lib/tv';
   import { music } from '../lib/music.svelte';
   import Icon from '../components/Icon.svelte';
@@ -92,7 +91,7 @@
     video.pause();
     seek(video.currentTime + dir / (clip?.fps || 30));
   }
-  function setLoop() { loop = !loop; keep('loop', loop ? '1' : '0'); sound.play('toggle'); }
+  function setLoop() { loop = !loop; keep('loop', loop ? '1' : '0'); }
   function setVolume(x: number) { volume = x; muted = x === 0; keep('volume', String(x)); }
   function faster(dir: 1 | -1) { rate = rates[Math.min(rates.length - 1, Math.max(0, rates.indexOf(rate) + dir))]; }
   function full() {
@@ -139,7 +138,6 @@
       clip = await clipsApi.edit(id, { title: editing.title, game: { name: editing.game }, description: editing.description, tags: editing.tags.split(',') });
       v.put(clip);
       editing = null;
-      sound.play('success');
     } catch (err) {
       app.notify((err as Error).message, 'error');
     }
@@ -161,7 +159,7 @@
 <svelte:window onkeydown={key} />
 <svelte:document onfullscreenchange={() => (fs = !!document.fullscreenElement)} />
 
-<div class="top"><button class="btn ghost" onclick={() => { sound.play('back'); app.back('/clips'); }}><Icon name="back" />Clips</button></div>
+<div class="top"><button class="btn ghost" onclick={() => { app.back('/clips'); }}><Icon name="back" />Clips</button></div>
 
 {#if error}
   <div class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>

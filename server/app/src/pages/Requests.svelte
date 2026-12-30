@@ -6,7 +6,6 @@
   import Notifications from '../components/Notifications.svelte';
   import { app, itemPath } from '../lib/store.svelte';
   import { seasonList, withdrawRequest } from '../lib/actions';
-  import { sound } from '../lib/sound';
 
   let all = $state<MediaRequest[] | null>(null);
   let error = $state('');
@@ -21,7 +20,6 @@
   async function close(r: MediaRequest, status: 'declined' | 'available' | 'removed') {
     try {
       await api.closeRequest(r.id, status);
-      sound.play('toggle');
       app.dirty++;
     } catch (e) {
       app.notify((e as Error).message, 'error');
@@ -31,7 +29,7 @@
 
 {#snippet row(r: MediaRequest)}
   <li class="req">
-    <button class="open" onclick={() => { sound.play('confirm'); app.navigate(itemPath(r.itemId)); }}>
+    <button class="open" onclick={() => { app.navigate(itemPath(r.itemId)); }}>
       <span class="art">{#if r.poster}<img src={r.poster} alt="" loading="lazy" />{/if}</span>
       <span class="text">
         <span class="name" translate="no">{r.title}{#if r.year}<span class="dim">{' '}({r.year})</span>{/if}</span>
@@ -53,7 +51,7 @@
   </li>
 {/snippet}
 
-<div class="top"><button class="btn round ghost" onclick={() => { sound.play('back'); app.back('/search'); }} aria-label="Back"><Icon name="back" /></button><h1 class="label">Requests</h1></div>
+<div class="top"><button class="btn round ghost" onclick={() => { app.back('/search'); }} aria-label="Back"><Icon name="back" /></button><h1 class="label">Requests</h1></div>
 <div class="wrap">
   <Notifications />
   {#if error}<p class="dim">{error}</p>{/if}

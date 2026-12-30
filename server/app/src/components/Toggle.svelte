@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { sound } from '../lib/sound';
   let { label, hint, checked, onchange }: { label: string; hint?: string; checked: boolean; onchange: (v: boolean) => void } = $props();
 </script>
 
-<button class="row" role="switch" aria-checked={checked} onclick={() => { sound.play('toggle'); onchange(!checked); }}>
+<button class="row" role="switch" aria-checked={checked} onclick={() => { onchange(!checked); }}>
   <span class="text">
     <span class="l">{label}</span>
     {#if hint}<span class="h dim">{hint}</span>{/if}

@@ -2,7 +2,6 @@
   // A setting with a few values: a row that opens a small sheet of options.
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
-  import { sound } from '../lib/sound';
 
   let { label, hint, value, options, onchange }: {
     label: string;
@@ -15,7 +14,7 @@
   const current = $derived(options.find((o) => o.value === value)?.label ?? String(value));
 </script>
 
-<button class="row" onclick={() => { sound.play('confirm'); open = true; }}>
+<button class="row" onclick={() => { open = true; }}>
   <span class="text">
     <span class="l">{label}</span>
     {#if hint}<span class="h dim">{hint}</span>{/if}
@@ -26,7 +25,7 @@
 <Sheet {open} onclose={() => (open = false)} title={label}>
   <div class="opts">
     {#each options as o}
-      <button class="opt" class:on={o.value === value} onclick={() => { sound.play('toggle'); onchange(o.value); open = false; }}>
+      <button class="opt" class:on={o.value === value} onclick={() => { onchange(o.value); open = false; }}>
         <span>{o.label}</span>
         {#if o.value === value}<Icon name="check" size={18} />{/if}
       </button>

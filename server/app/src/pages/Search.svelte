@@ -8,7 +8,7 @@
   import Row from '../components/Row.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
+  import { fresh, peek } from '../lib/cache';
   import { tv } from '../lib/tv';
 
   let q = $state(app.route.query.get('q') ?? '');
@@ -20,19 +20,21 @@
   let searched = $state(''); // the words the library's results are for
   let looking = $state(false);
   let trouble = $state('');
-  let info = $state<Discover | null>(null);
-  let rows = $state<RowData[] | null>(null);
+  let info = $state.raw<Discover | null>(peek<Discover>('/api/discover') ?? null);
+  let rows = $state.raw<RowData[] | null>(peek<RowData[]>('/api/discover/home') ?? null);
   let timer = 0;
   let run = 0;
   let input: HTMLInputElement;
 
   $effect(() => {
     void app.dirty;
-    api.discover().then((d) => {
+    fresh<Discover>('/api/discover').then((r) => {
+      if (!r) return;
+      const d = r.data;
       info = d;
       // With nothing to browse the keyboard may as well be up; otherwise leave the rows in view.
       if (!tv.on && (!d.ready || matchMedia('(pointer: fine)').matches)) input?.focus({ preventScroll: true });
-      if (d.ready) api.discoverHome().then((r) => { rows = r; trouble = ''; }).catch((e) => { rows = []; trouble = e.message; });
+      if (d.ready) fresh<RowData[]>('/api/discover/home').then((r) => { if (r) rows = r.data; trouble = ''; }).catch((e) => { rows ??= []; trouble = e.message; });
     }).catch(() => {});
   });
 
@@ -98,7 +100,6 @@
     }
   }
   function browse(id: string) {
-    sound.play('confirm');
     app.navigate('/browse/' + id);
   }
 </script>
@@ -122,13 +123,13 @@
   {#if owned.length}
     {#if info?.ready}<h2 class="label">In Lightcone</h2>{/if}
     <div class="grid">
-      {#each owned as item, i (item.id)}<Poster {item} delay={Math.min(i, 12) * 20} />{/each}
+      {#each owned as item, i (item.id)}<Poster {item} />{/each}
     </div>
   {/if}
   {#if others.length}
     <h2 class="label">Everything else</h2>
     <div class="grid">
-      {#each others as item, i (item.id)}<Poster {item} delay={Math.min(i, 12) * 20} />{/each}
+      {#each others as item, i (item.id)}<Poster {item} />{/each}
     </div>
   {/if}
   {#if people.length}<PersonRow title="People" {people} />{/if}

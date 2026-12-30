@@ -1,7 +1,7 @@
 <script lang="ts">
   // The cover of a category (a genre, a decade, a director...): a few of its titles as DVD cases,
   // fanned out on the category's own colour. The first one stands in front. Drawn with plain
-  // boxes and gradients, no blur or running animation, so a shelf of them stays cheap on a phone.
+  // boxes and gradients, no blur or movement, so a shelf of them stays cheap on a phone.
   let { covers }: { covers: string[] } = $props();
   // Back to front, so the front case paints last.
   const cases = $derived(covers.slice(0, 3).map((src, i) => ({ src, i })).reverse());
@@ -34,7 +34,6 @@
     /* The plastic: a dark shell, lit along the spine. */
     background: linear-gradient(to right, #0b0c0f 0, #3b3e46 2.5%, #17181c 5%, #1b1c21 100%);
     box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 5px 12px rgba(0, 0, 0, 0.55);
-    transition: transform 0.35s var(--ease);
   }
   img {
     position: absolute;
@@ -59,9 +58,4 @@
   .c2 { transform: translate(18%, -18%) rotate(7deg) scale(0.93); }
   .two .c0 { transform: translate(-9%, 1%) rotate(-3deg); }
   .two .c1 { transform: translate(14%, -17%) rotate(6deg) scale(0.95); }
-  @media (hover: hover) {
-    :global(.tile:hover) .c1 { transform: translate(-19%, -23%) rotate(-8deg) scale(0.93); }
-    :global(.tile:hover) .c2 { transform: translate(19%, -23%) rotate(8deg) scale(0.93); }
-    :global(.tile:hover) .two .c1 { transform: translate(15%, -22%) rotate(8deg) scale(0.95); }
-  }
 </style>

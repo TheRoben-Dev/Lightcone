@@ -1,14 +1,12 @@
 <script lang="ts">
   // A setting that goes up and down in steps, with the value between the buttons.
   import Icon from './Icon.svelte';
-  import { sound } from '../lib/sound';
   let { label, hint, value, step, min, max, format, onchange }: {
     label: string; hint?: string; value: number; step: number; min: number; max: number; format: (v: number) => string; onchange: (v: number) => void;
   } = $props();
   function go(by: number) {
     const v = Math.round(Math.min(max, Math.max(min, value + by)) * 100) / 100;
     if (v === value) return;
-    sound.play('move');
     onchange(v);
   }
 </script>

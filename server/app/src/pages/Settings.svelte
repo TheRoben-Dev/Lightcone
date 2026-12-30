@@ -4,7 +4,6 @@
   import { api, get, post, del, type UpdateInfo } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { themes, swatchesFor, findTheme, withSwatch } from '../lib/themes';
-  import { sound } from '../lib/sound';
   import Toggle from '../components/Toggle.svelte';
   import Choice from '../components/Choice.svelte';
   import Icon from '../components/Icon.svelte';
@@ -49,7 +48,6 @@
   const s = $derived(app.settings);
 
   function open(id: string) {
-    sound.play('confirm');
     app.navigate(`/settings/${id}`, app.size === 'regular');
   }
 
@@ -83,7 +81,6 @@
         plexStatus = st.status;
         if (st.status === 'waiting' || st.status === 'linked') setTimeout(poll, 2000);
         if (st.status === 'done') {
-          sound.play('success');
           app.notify('Plex is connected. Loading your library…', 'good');
           plexPin = null;
           loadState();
@@ -129,7 +126,6 @@
     busy = true;
     try {
       await post('/api/jellyfin/login', { url: jfFound!.url, user: jfUser, password: jfPass });
-      sound.play('success');
       app.notify(`Connected to ${jfFound!.name}`, 'good');
       jfFound = null;
       jfPass = '';
@@ -150,7 +146,6 @@
       else {
         jfCode = '';
         if (st.status === 'done') {
-          sound.play('success');
           app.notify(`Connected to ${jfFound!.name}`, 'good');
           jfFound = null;
           loadState();
@@ -169,7 +164,6 @@
   });
   async function makeCode() {
     newCode = (await api.pairCode()).code;
-    sound.play('success');
   }
   async function revoke(id: string, name: string, current: boolean) {
     if (!confirm(current ? 'Unpair this device? You’ll need a new code to use it again.' : `Unpair ${name}?`)) return;
@@ -240,7 +234,7 @@
 
 {#if app.size !== 'regular' && active}
   <div class="back">
-    <button class="btn ghost" onclick={() => { sound.play('back'); app.back('/settings'); }}><Icon name="back" />Settings</button>
+    <button class="btn ghost" onclick={() => { app.back('/settings'); }}><Icon name="back" />Settings</button>
   </div>
 {:else}
   <PageHeader title="Settings" />
@@ -289,7 +283,7 @@
                 class="theme"
                 class:on={s.theme === t.id}
                 style="--tb: {look.bg}; --tp: {look.panel}; --ta: {look.accent}; --tt: {look.text}; --tl: {look.line}; --tr: {Math.min(t.radius, 12)}px"
-                onclick={() => { sound.play('confirm'); app.save({ theme: t.id }); }}
+                onclick={() => { app.save({ theme: t.id }); }}
               >
                 <span class="sw">
                   <span class="bar"></span>
@@ -309,11 +303,9 @@
           </div>
           <div class="group panel">
             <Toggle label="Animated background" hint="The theme’s slow backdrop behind the menus." checked={s.animatedBackground} onchange={(v) => app.save({ animatedBackground: v })} />
-            <Choice label="Ambient mode" value={s.ambientMinutes ?? 5} options={[0, 2, 5, 10, 20].map((v) => ({ value: v, label: v ? `After ${v} minutes` : 'Off' }))} onchange={(v) => app.save({ ambientMinutes: v })} hint="Idle on the menus: a slow slideshow of your library with a clock. Any touch brings the menus back." />
             <Choice label="Poster size" value={s.posterSize ?? 100} options={[{ value: 80, label: 'Small' }, { value: 100, label: 'Normal' }, { value: 125, label: 'Large' }, { value: 150, label: 'Extra large' }]} onchange={(v) => app.save({ posterSize: v })} />
             <Choice label="CRT screen" value={s.crt ? (s.crtLevel ?? 2) : 0} options={[{ value: 0, label: 'Off' }, { value: 1, label: 'Subtle' }, { value: 2, label: 'Medium' }, { value: 3, label: 'Strong' }]} onchange={(v) => app.save(v ? { crt: true, crtLevel: v } : { crt: false })} hint="Scanlines and a curved-glass shade over the menus. Films stay clean." />
             <Toggle label="Reduce motion" hint="Turns off transitions and animations." checked={s.reduceMotion} onchange={(v) => app.save({ reduceMotion: v })} />
-            <Choice label="Menu sounds" value={s.soundVolume} options={[{ value: 0, label: 'Off' }, { value: 25, label: 'Quiet' }, { value: 50, label: 'Medium' }, { value: 75, label: 'Loud' }, { value: 100, label: 'Full' }]} onchange={(v) => app.save({ soundVolume: v })} />
           </div>
         {:else if active === 'playback'}
           <div class="group panel">
@@ -376,7 +368,8 @@
           <div class="group panel">
             <Choice label="Film grain" value={s.filmGrain ?? 'off'} options={[{ value: 'off', label: 'Off' }, { value: 'subtle', label: 'Subtle' }, { value: 'film', label: 'Film' }]} onchange={(v) => app.save({ filmGrain: v })} hint="A fine, moving grain over the picture, like a print." />
             <Choice label="Scope matte" value={s.scopeMatte ?? 'black'} options={[{ value: 'black', label: 'Black bars' }, { value: 'curtain', label: 'Velvet curtain' }, { value: 'vignette', label: 'Soft vignette' }]} onchange={(v) => app.save({ scopeMatte: v })} hint="What fills the bars above and below wide films." />
-            <Toggle label="Projector hum" hint="A soft hum in the menus and while paused, at the menu-sound volume." checked={!!s.projectorHum} onchange={(v) => app.save({ projectorHum: v })} />
+            <Choice label="Projector volume" value={s.soundVolume} options={[{ value: 0, label: 'Off' }, { value: 25, label: 'Quiet' }, { value: 50, label: 'Medium' }, { value: 75, label: 'Loud' }, { value: 100, label: 'Full' }]} onchange={(v) => app.save({ soundVolume: v })} hint="The projector starting up before a film, and its hum." />
+            <Toggle label="Projector hum" hint="A soft hum in the menus and while paused." checked={!!s.projectorHum} onchange={(v) => app.save({ projectorHum: v })} />
           </div>
         {:else if active === 'library'}
           <h3 class="label dim">Home rows</h3>

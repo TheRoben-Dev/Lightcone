@@ -3,7 +3,6 @@
 // controls through the Media Session API, and progress reports so Plex / Jellyfin count plays.
 import { api, deviceCaps, type Item, type PlayResponse } from './api';
 import { app } from './store.svelte';
-import { sound } from './sound';
 import type HlsType from 'hls.js';
 
 export type Repeat = 'off' | 'all' | 'one';
@@ -72,7 +71,6 @@ class Music {
     this.queue = list;
     this.shuffle = shuffle;
     this.makeOrder(shuffle ? -1 : from);
-    sound.play('launch');
     await this.start(shuffle ? this.order[0] : Math.max(0, list.findIndex((t) => t.id === tracks[from]?.id)));
   }
 
@@ -112,12 +110,10 @@ class Music {
   toggleShuffle() {
     this.shuffle = !this.shuffle;
     this.makeOrder(this.index);
-    sound.play('toggle');
   }
 
   cycleRepeat() {
     this.repeat = this.repeat === 'off' ? 'all' : this.repeat === 'all' ? 'one' : 'off';
-    sound.play('toggle');
   }
 
   private async start(index: number, at = 0) {
@@ -151,7 +147,6 @@ class Music {
       }
       if (r.mode === 'direct' && at > 0) a.addEventListener('loadedmetadata', () => (a.currentTime = at), { once: true });
       await a.play();
-      sound.duck = 1;
       clearInterval(this.reportTimer);
       this.reportTimer = window.setInterval(() => this.playing && this.report('playing'), 15000);
     } catch (e) {
@@ -184,7 +179,6 @@ class Music {
         to = this.order[0];
       } else {
         this.stopTimers();
-        sound.duck = 0;
         this.syncSession();
         return;
       }
@@ -238,7 +232,6 @@ class Music {
     this.index = -1;
     this.playing = false;
     this.open = false;
-    sound.duck = 0;
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   }
 

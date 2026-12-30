@@ -2,7 +2,6 @@
   // Which rows Home shows, and in what order.
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Icon from './Icon.svelte';
 
   let rows = $state<{ id: string; name: string; hidden: boolean }[]>([]);
@@ -16,12 +15,10 @@
     const next = [...rows];
     [next[i], next[to]] = [next[to], next[i]];
     rows = next;
-    sound.play('move');
     keep();
   }
   function toggle(i: number) {
     rows = rows.map((r, k) => (k === i ? { ...r, hidden: !r.hidden } : r));
-    sound.play('toggle');
     keep();
   }
 </script>

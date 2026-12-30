@@ -3,7 +3,6 @@
   // the Inbox network share for copying files in, and folders the sorter watches.
   import { get, post, put, del } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
-  import { sound } from '../../lib/sound';
   import { fmtBytes } from '../../lib/uploads.svelte';
   import Icon from '../Icon.svelte';
   import Sheet from '../Sheet.svelte';
@@ -49,7 +48,6 @@
     adding = true;
     try {
       const r = await post<{ path: string }>('/api/admin/mounts', form);
-      sound.play('success');
       app.notify(`Connected. It’s at ${r.path}; add it to a library under Libraries.`, 'good');
       form = null;
       load();

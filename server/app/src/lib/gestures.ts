@@ -1,5 +1,4 @@
 // Touch gestures: long press (the context menu) and the left-edge swipe back.
-import { sound } from './sound';
 
 /** Svelte action: calls `fn` after a 450 ms press that didn't move; the following click is swallowed. */
 export function longpress(node: HTMLElement, fn: (() => void) | undefined) {
@@ -15,7 +14,6 @@ export function longpress(node: HTMLElement, fn: (() => void) | undefined) {
     timer = window.setTimeout(() => {
       fired = true;
       node.classList.add('pressed-long');
-      sound.play('confirm');
       navigator.vibrate?.(8);
       handler?.();
       setTimeout(() => node.classList.remove('pressed-long'), 300);
@@ -109,12 +107,24 @@ export function edgeSwipe(target: () => HTMLElement | null, onBack: () => void, 
     if (el) {
       el.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
       el.style.transform = go ? `translateX(${window.innerWidth}px)` : '';
-      setTimeout(() => {
+      const clear = () => {
         el.style.transition = '';
         el.style.transform = '';
         el.style.boxShadow = '';
-        if (go) onBack();
-      }, go ? 220 : 280);
+      };
+      if (!go) setTimeout(clear, 280);
+      else
+        setTimeout(() => {
+          // The page stays off screen until the one under it is there, so it doesn't flash back.
+          const done = () => {
+            clearTimeout(late);
+            window.removeEventListener('popstate', done);
+            clear();
+          };
+          const late = setTimeout(done, 300);
+          window.addEventListener('popstate', done);
+          onBack();
+        }, 220);
     }
   };
   window.addEventListener('touchstart', start, { passive: true });

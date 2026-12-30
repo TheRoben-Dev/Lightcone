@@ -4,7 +4,6 @@
   import { app } from '../lib/store.svelte';
   import { clipView as v, clipQueue, clipsApi, ago, type Clip, type ClipSend } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
-  import { sound } from '../lib/sound';
   import ClipTile from '../components/ClipTile.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
@@ -71,7 +70,6 @@
     e.preventDefault();
     clipQueue.add(adding.map((a) => ({ ...a, game })));
     adding = [];
-    sound.play('success');
   }
   const pct = (s: ClipSend) => Math.round((s.sent / Math.max(1, s.file.size)) * 100);
 
@@ -107,7 +105,7 @@
 <PageHeader title="Clips">
   {#snippet actions()}
     {#if v.all}
-      <button class="btn ghost" onclick={() => { sound.play('confirm'); sheet = true; }} aria-label="Sort and filter">
+      <button class="btn ghost" onclick={() => { sheet = true; }} aria-label="Sort and filter">
         <Icon name="sort" size={20} />{#if app.size !== 'compact'}<span>{sorts[v.sort]}</span>{/if}
       </button>
     {/if}
@@ -140,9 +138,9 @@
     <label class="find"><Icon name="search" size={18} /><input class="input" type="search" placeholder="Search clips" aria-label="Search clips" bind:value={v.q} /></label>
     {#if v.games.length > 1 || v.game}
       <div class="chips scroll-x">
-        <button class="chip" class:on={!v.game} onclick={() => { sound.play('toggle'); v.game = ''; }}>All games</button>
+        <button class="chip" class:on={!v.game} onclick={() => { v.game = ''; }}>All games</button>
         {#each v.games as g (g.id)}
-          <button class="chip" class:on={v.game === g.id} onclick={() => { sound.play('toggle'); v.game = v.game === g.id ? '' : g.id; }}>{g.name}<span class="n">{g.n}</span></button>
+          <button class="chip" class:on={v.game === g.id} onclick={() => { v.game = v.game === g.id ? '' : g.id; }}>{g.name}<span class="n">{g.n}</span></button>
         {/each}
       </div>
     {/if}
@@ -181,7 +179,7 @@
   </div>
 {:else}
   <div class="grid">
-    {#each shown.slice(0, limit) as c, i (c.id)}<ClipTile clip={c} delay={Math.min(i, 12) * 25} />{/each}
+    {#each shown.slice(0, limit) as c, i (c.id)}<ClipTile clip={c} />{/each}
   </div>
   {#if shown.length > limit}<div bind:this={more} class="more"></div>{/if}
 {/if}
@@ -192,14 +190,14 @@
   <h4 class="label dim">Sort by</h4>
   <div class="wrap">
     {#each Object.entries(sorts) as [id, label]}
-      <button class="chip" class:on={v.sort === id} onclick={() => { sound.play('toggle'); v.sort = id as keyof typeof sorts; }}>{label}</button>
+      <button class="chip" class:on={v.sort === id} onclick={() => { v.sort = id as keyof typeof sorts; }}>{label}</button>
     {/each}
   </div>
   <h4 class="label dim">Shared by</h4>
   <div class="wrap">
-    <button class="chip" class:on={!v.by} onclick={() => { sound.play('toggle'); v.by = ''; }}>Everyone</button>
+    <button class="chip" class:on={!v.by} onclick={() => { v.by = ''; }}>Everyone</button>
     {#each v.people as p (p.id)}
-      <button class="chip" class:on={v.by === p.id} onclick={() => { sound.play('toggle'); v.by = p.id; }}>{p.name}<span class="n">{p.n}</span></button>
+      <button class="chip" class:on={v.by === p.id} onclick={() => { v.by = p.id; }}>{p.name}<span class="n">{p.n}</span></button>
     {/each}
   </div>
   {#if v.info?.mayShare}

@@ -3,7 +3,6 @@
   import { api, type Item } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
-  import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
   import Poster from '../components/Poster.svelte';
 
@@ -19,7 +18,7 @@
 </script>
 
 <div class="top">
-  <button class="btn round ghost" onclick={() => { sound.play('back'); app.back(); }} aria-label="Back"><Icon name="back" /></button>
+  <button class="btn round ghost" onclick={() => { app.back(); }} aria-label="Back"><Icon name="back" /></button>
 </div>
 <header>
   <div class="face" style="--tile: {tileColor(name, app.theme)}">
@@ -35,7 +34,7 @@
 {:else if !items}
   <div class="grid">{#each Array(6) as _}<div class="skeleton ph chamfer"></div>{/each}</div>
 {:else}
-  <div class="grid">{#each items as item, i (item.id)}<Poster {item} delay={Math.min(i, 16) * 22} />{/each}</div>
+  <div class="grid">{#each items as item, i (item.id)}<Poster {item} />{/each}</div>
 {/if}
 
 <style>

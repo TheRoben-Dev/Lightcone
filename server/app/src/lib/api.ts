@@ -180,7 +180,19 @@ export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
   onUnpaired = fn;
 }
 
+/** The answer as text, for the page cache (cache.ts), which compares it with what it already has. */
+export const getText = (path: string) => send('GET', path);
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const text = await send(method, path, body);
+  try {
+    return (text ? JSON.parse(text) : null) as T;
+  } catch {
+    return null as T;
+  }
+}
+
+async function send(method: string, path: string, body?: unknown): Promise<string> {
   const res = await fetch(path, {
     method,
     credentials: 'same-origin',
@@ -188,6 +200,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
+  if (res.ok) return text;
   let data: any = null;
   try {
     data = text ? JSON.parse(text) : null;
@@ -199,10 +212,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     onUnpaired?.(why);
     throw new ApiError(401, why === 'no-account' ? 'Pick who’s watching first.' : 'This device isn’t paired.');
   }
-  if (!res.ok) {
-    throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
-  }
-  return data as T;
+  throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
 }
 
 export const get = <T>(path: string) => call<T>('GET', path);
@@ -225,14 +235,9 @@ export const api = {
   setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),
   setPin: (pin: string) => post('/api/me/pin', { pin }),
   state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; music: boolean; libraryVersion: number }>('/api/state'),
-  home: () => get<Row[]>('/api/home'),
-  library: (kind: string, sort = 'Title', desc = false, filter = 'All') =>
-    get<{ items: Item[]; shelves: Row[]; sorts: string[]; filters: string[] }>(`/api/library/${kind}?sort=${sort}&desc=${desc}&filter=${filter}`),
   item: (id: string) => get<ItemPage>(`/api/item?id=${encodeURIComponent(id)}`),
-  search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
-  watchlist: () => get<{ items: Item[]; offServer: Item[]; saved: Item[] }>('/api/watchlist'),
   discover: () => get<Discover>('/api/discover'),
-  discoverHome: () => get<Row[]>('/api/discover/home'),
+  search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
   discoverList: (id: string, kind = '', page = 1) => get<DiscoverPage>(`/api/discover/list/${encodeURIComponent(id)}?kind=${kind}&page=${page}`),
   discoverSearch: (q: string, page = 1) => get<DiscoverSearch>(`/api/discover/search?q=${encodeURIComponent(q)}&page=${page}`),
   person: (id: string) => get<{ name: string; photo?: string | null; bio?: string | null; known?: string | null; items: Item[] }>(`/api/discover/person/${encodeURIComponent(id)}`),
@@ -261,7 +266,6 @@ export const api = {
   gcastForget: (key: string) => del<void>(`/api/admin/gcast/devices/${encodeURIComponent(key)}`),
   castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
   preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
-  memories: () => get<Memories>('/api/memories'),
   saveMemory: (b: { id: string; number: number; stars?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
   tickets: () => get<Ticket[]>('/api/tickets'),
   rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),

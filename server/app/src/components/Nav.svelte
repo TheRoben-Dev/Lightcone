@@ -4,7 +4,6 @@
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
 
   const tabs = $derived([
     { id: 'home', path: '/', label: 'Home', icon: 'home' },
@@ -23,7 +22,6 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    sound.play('tab');
     app.navigate(path);
   }
 </script>
@@ -49,7 +47,6 @@
     <div class="items">
       {#each tabs as t (t.id)}
         <button class="item" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label} title={t.label}>
-          <span class="glow"></span>
           <Icon name={t.icon} />
           {#if app.size === 'regular'}<span class="label">{t.label}</span>{/if}
         </button>
@@ -57,13 +54,11 @@
     </div>
     {#if app.account?.mayUpload}
       <button class="item" class:on={current === 'add'} onclick={() => go('/add', 'add')} aria-label="Add media" title="Add media">
-        <span class="glow"></span>
         <Icon name="upload" />
         {#if app.size === 'regular'}<span class="label">Add media</span>{/if}
       </button>
     {/if}
     <button class="item" class:on={current === 'settings'} onclick={() => go('/settings', 'settings')} aria-label="Settings" title="Settings">
-      <span class="glow"></span>
       <Icon name="settings" />
       {#if app.size === 'regular'}<span class="label">Settings</span>{/if}
     </button>
@@ -86,9 +81,8 @@
     display: flex;
     justify-content: space-around;
     padding: 6px calc(4px + var(--safe-right)) calc(4px + var(--safe-bottom)) calc(4px + var(--safe-left));
-    background: color-mix(in srgb, var(--bg) 72%, transparent);
-    backdrop-filter: blur(24px) saturate(1.5);
-    -webkit-backdrop-filter: blur(24px) saturate(1.5);
+    /* Solid instead of blurred: a blur here is redrawn with every frame of the backdrop. */
+    background: var(--bg);
     border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   }
   .tab {
@@ -102,7 +96,6 @@
     color: var(--dim);
     font-size: 10.5px;
     font-weight: 600;
-    transition: color 0.2s, transform 0.2s var(--ease);
   }
   .tight .tab {
     font-size: 9.5px;
@@ -115,13 +108,10 @@
     justify-content: center;
   }
   .tab:active {
-    transform: scale(0.9);
+    opacity: 0.6;
   }
   .tab.on {
     color: var(--accent-text);
-  }
-  .tab.on :global(svg) {
-    filter: drop-shadow(0 0 8px rgba(var(--accent-rgb), 0.55));
   }
 
   .side {
@@ -134,10 +124,10 @@
     padding: calc(18px + var(--safe-top)) 14px calc(18px + var(--safe-bottom)) calc(14px + var(--safe-left));
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    background: color-mix(in srgb, var(--panel) 55%, transparent);
-    backdrop-filter: blur(28px) saturate(1.3);
-    -webkit-backdrop-filter: blur(28px) saturate(1.3);
+    gap: 3px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    overflow-y: auto;
+    scrollbar-width: none;
     border-right: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   }
   .side.rail {
@@ -161,46 +151,39 @@
   .items {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    flex: 1;
+    gap: 3px;
+    flex: 1 0 auto;
   }
   .item {
     position: relative;
     display: flex;
     align-items: center;
     gap: 14px;
-    min-height: 46px;
-    padding: 0 14px;
+    flex: none;
+    min-height: 42px;
+    padding: 0 12px;
     border-radius: var(--radius);
     color: var(--dim);
-    font-weight: 600;
-    font-size: 15px;
-    transition: color 0.2s, background-color 0.2s;
+    font-weight: 500;
+    font-size: 14.5px;
   }
   .rail .item {
     padding: 0;
     width: 52px;
     justify-content: center;
   }
-  .item:hover {
-    color: var(--text);
+  @media (hover: hover) {
+    .item:hover {
+      color: var(--text);
+      background: rgba(var(--text-rgb), 0.06);
+    }
   }
   .item.on {
     color: var(--bright);
+    font-weight: 600;
+    background: rgba(var(--accent-rgb), 0.2);
   }
-  .glow {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.28), rgba(var(--accent-rgb), 0.08));
-    box-shadow: inset 3px 0 0 var(--accent);
-    opacity: 0;
-    transform: scaleX(0.92);
-    transition: opacity 0.25s var(--ease), transform 0.35s var(--ease);
-    z-index: -1;
-  }
-  .item.on .glow {
-    opacity: 1;
-    transform: none;
+  .item.on :global(svg) {
+    color: var(--accent-text);
   }
 </style>

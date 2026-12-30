@@ -22,6 +22,7 @@ import { music } from './lib/music.svelte';
 
 // iOS only lets audio start inside a user gesture: unlock the sound engine on the first touch.
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true, capture: true });
+history.scrollRestoration = 'manual';
 window.addEventListener('popstate', () => app.onPop());
 const resize = () => {
   // TVs lay the app out on a 1152-wide canvas whatever their CSS size (960 on most Android TV boxes,

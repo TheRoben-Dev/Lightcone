@@ -36,12 +36,15 @@
     margin: 0;
     font-size: clamp(28px, 4.2vw, 38px);
     font-weight: 800;
-    letter-spacing: -0.01em;
-    animation: rise 0.5s var(--ease) both;
+    letter-spacing: -0.02em;
   }
   :global(html[data-theme='nightgrid']) h1,
   :global(html[data-theme='terminal']) h1 {
     letter-spacing: 0.06em;
+  }
+  @media (min-width: 900px) {
+    .ph { padding-top: calc(26px + var(--safe-top)); padding-bottom: 18px; }
+    h1 { font-size: 34px; }
   }
   .act {
     display: flex;

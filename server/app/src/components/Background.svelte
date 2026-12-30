@@ -1,6 +1,6 @@
 <script lang="ts">
   // The theme's slow animated backdrop, as on desktop: one fragment shader for most themes, flat-shaded
-  // spinning solids for CD era and 32-bit 3D. 30 fps, paused while hidden or while a film plays, and a
+  // spinning solids for CD era and 32-bit 3D. Drawn small and seldom enough to go unnoticed, paused while hidden or while a film plays, and a
   // still frame when animations are off.
   import { onMount } from 'svelte';
   import { common, bodies } from '../lib/shaders';
@@ -10,6 +10,25 @@
   let { theme, animate = true, paused = false }: { theme: Theme; animate?: boolean; paused?: boolean } = $props();
 
   const STILL = 41;
+  // How sharp each backdrop has to be, in canvas pixels per CSS pixel, and how often it is drawn.
+  // Soft light and smoke look the same drawn small and scaled up; blocks are drawn one pixel per
+  // half block and scaled without smoothing. Themes with fine dots or lines keep full sharpness.
+  const LOOK: Record<string, { scale: number; fps: number }> = {
+    lightcone: { scale: 0.75, fps: 24 },
+    dark: { scale: 0.25, fps: 15 },
+    brick: { scale: 0.5, fps: 15 },
+    pocket: { scale: 0.5, fps: 15 },
+    nightgrid: { scale: 1, fps: 30 },
+    terminal: { scale: 1, fps: 20 },
+    sixteen: { scale: 0.75, fps: 30 },
+    cdera: { scale: 1, fps: 24 },
+    polygon: { scale: 0.4, fps: 24 },
+    dossier: { scale: 1, fps: 10 },
+  };
+  // svelte-ignore state_referenced_locally
+  const look = LOOK[theme.id] ?? { scale: 1, fps: 30 };
+  // svelte-ignore state_referenced_locally
+  const blocky = ['brick', 'pocket', 'polygon'].includes(theme.id);
   let canvas: HTMLCanvasElement;
   let canvas2d: HTMLCanvasElement;
 
@@ -73,8 +92,7 @@
       const uT = u('t'), uSize = u('size'), uRes = u('res');
       const draw = () => {
         const w = canvas.clientWidth, h = canvas.clientHeight;
-        // CSS pixels keep the dust and dot sizes as designed; a 1.25x cap keeps phones cool.
-        const scale = Math.min(window.devicePixelRatio || 1, 1.25);
+        const scale = look.scale;
         const pw = Math.max(1, Math.round(w * scale)), ph = Math.max(1, Math.round(h * scale));
         if (canvas.width !== pw || canvas.height !== ph) {
           canvas.width = pw;
@@ -104,10 +122,9 @@
             { solid: octa, c: [0.33, 0.28], r: 0.06, spin: [0.25, 0.14, -0.08], color: theme.warn },
           ];
       const draw = () => {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = canvas2d.clientWidth, h = canvas2d.clientHeight;
         // 32-bit 3D renders at a low resolution and scales up without smoothing, like the era.
-        const lowRes = theme.id === 'polygon' ? 0.4 : dpr;
+        const lowRes = look.scale;
         const pw = Math.round(w * lowRes), ph = Math.round(h * lowRes);
         if (canvas2d.width !== pw || canvas2d.height !== ph) {
           canvas2d.width = pw;
@@ -173,7 +190,8 @@
           }
           return;
         }
-        if (now - last < 1000 / 30) return;
+        // Half a screen frame of slack, so 30 a second doesn't fall to 20 on a 60 Hz screen.
+        if (now - last < 1000 / look.fps - 8) return;
         last = now;
         t = STILL + (now - start) / 1000;
         draw();
@@ -239,9 +257,9 @@
 </script>
 
 {#if solid}
-  <canvas class="bg" class:pixelated={theme.id === 'polygon'} bind:this={canvas2d} aria-hidden="true"></canvas>
+  <canvas class="bg" class:pixelated={blocky} bind:this={canvas2d} aria-hidden="true"></canvas>
 {:else}
-  <canvas class="bg" bind:this={canvas} aria-hidden="true"></canvas>
+  <canvas class="bg" class:pixelated={blocky} bind:this={canvas} aria-hidden="true"></canvas>
 {/if}
 <div class="decor" aria-hidden="true"></div>
 

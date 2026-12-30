@@ -4,7 +4,6 @@
   import Poster from '../components/Poster.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
 
   let { id }: { id: string } = $props();
   let kind = $state(app.route.query.get('kind') === 'tv' ? 'tv' : 'movie');
@@ -31,14 +30,13 @@
   }
   load(1);
   function pick(k: string) {
-    sound.play('toggle');
     kind = k;
     history.replaceState(history.state, '', `/browse/${id}?kind=${k}`);
     load(1);
   }
 </script>
 
-<div class="top"><button class="btn round ghost" onclick={() => { sound.play('back'); app.back('/search'); }} aria-label="Back"><Icon name="back" /></button><h1 class="label">{list?.title ?? ''}</h1></div>
+<div class="top"><button class="btn round ghost" onclick={() => { app.back('/search'); }} aria-label="Back"><Icon name="back" /></button><h1 class="label">{list?.title ?? ''}</h1></div>
 {#if list?.both}
   <div class="kinds">
     <button class="chip" class:on={kind === 'movie'} aria-pressed={kind === 'movie'} onclick={() => pick('movie')}>Movies</button>
@@ -46,7 +44,7 @@
   </div>
 {/if}
 <div class="grid">
-  {#each items as item, i (item.id)}<Poster {item} delay={Math.min(i % 20, 12) * 20} />{/each}
+  {#each items as item, i (item.id)}<Poster {item} />{/each}
 </div>
 {#if error}<p class="dim msg">{error}</p>{/if}
 {#if list && list.page < list.pages}

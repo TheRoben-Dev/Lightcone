@@ -4,7 +4,6 @@
   import { app } from '../../lib/store.svelte';
   import { clipsApi, clipView, copyText, ago, type ClipAdmin, type ClipKey } from '../../lib/clips.svelte';
   import { fmtBytes } from '../../lib/uploads.svelte';
-  import { sound } from '../../lib/sound';
   import Icon from '../Icon.svelte';
   import Toggle from '../Toggle.svelte';
   import Choice from '../Choice.svelte';
@@ -46,7 +45,6 @@
     picking = false;
     if (await save({ enabled: true, folder })) {
       choosing = false;
-      sound.play('success');
     }
   }
 
@@ -68,7 +66,6 @@
     if (fresh) {
       connected = `${fresh.app} on ${fresh.device} is connected.`;
       code = null;
-      sound.play('success');
     }
   }, 2500);
   onDestroy(() => clearInterval(timer));

@@ -2,7 +2,6 @@
   // Collections of your own: tick the ones a title belongs in, or start a new one with it.
   import { api, type MyCollection } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
 
@@ -22,7 +21,6 @@
     busy = true;
     try {
       await api.setInCollection(c.id, item.id, !c.has);
-      sound.play('toggle');
       mine = mine!.map((x) => (x.id === c.id ? { ...x, has: !c.has, count: x.count + (c.has ? -1 : 1) } : x));
       app.dirty++;
     } catch (e) {
@@ -37,7 +35,6 @@
     busy = true;
     try {
       const c = await api.createCollection(name, item.id);
-      sound.play('success');
       mine = [...(mine ?? []), { ...c, count: 1, has: true }];
       name = '';
       app.dirty++;

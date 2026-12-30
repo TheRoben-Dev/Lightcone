@@ -2,16 +2,16 @@
   // Memories: a scrapbook of every movie you've watched. One film from the past in the lamplight, the
   // ones you loved, then an album page for each month with its tickets taped in, and the numbers.
   import { locale } from '../lib/i18n.svelte';
-  import { api, type Item, type Memories, type Ticket } from '../lib/api';
+  import { type Item, type Memories, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
+  import { fresh, paths, peek } from '../lib/cache';
   import Icon from '../components/Icon.svelte';
   import MemorySheet from '../components/MemorySheet.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import ScrapTicket from '../components/ScrapTicket.svelte';
   import TicketStub from '../components/TicketStub.svelte';
 
-  let data = $state<Memories | null>(null);
+  let data = $state.raw<Memories | null>(peek<Memories>(paths.memories) ?? null);
   let error = $state('');
   let year = $state<number | null>(null);
   let openKey = $state<string | null>(null);
@@ -25,7 +25,8 @@
   });
   async function load() {
     try {
-      data = await api.memories();
+      const r = await fresh<Memories>(paths.memories);
+      if (r) data = r.data;
       error = '';
     } catch (e) {
       error = (e as Error).message;
@@ -157,21 +158,19 @@
   const cell = $derived(room ? Math.min(460, Math.floor((room - GAP * (across - 1) - EDGE * across) / across)) : 300);
 
   function look(t: Ticket) {
-    sound.play('confirm');
     openKey = key(t);
   }
   function saved(t: Ticket) {
-    if (data) data.tickets = data.tickets.map((x) => (key(x) === key(t) ? t : x));
+    if (data) data = { ...data, tickets: data.tickets.map((x) => (key(x) === key(t) ? t : x)) };
   }
   function pickYear(y: number | null) {
-    sound.play('toggle');
     year = y;
     months = 6;
   }
 </script>
 
 <PageHeader title="Memories" />
-{#if error}
+{#if error && !data}
   <p class="lead dim">{error}</p>
 {:else if !data}
   <div class="skeleton wait chamfer"></div>
@@ -199,7 +198,7 @@
           <div class="actions">
             <button class="btn" onclick={() => look(memory.t)}>{memory.t.note ? 'Open' : 'Add a note'}</button>
             {#if lookBack.length > 1}
-              <button class="btn ghost" onclick={() => { sound.play('move'); turn++; }}><Icon name="shuffle" size={18} />Another one</button>
+              <button class="btn ghost" onclick={() => { turn++; }}><Icon name="shuffle" size={18} />Another one</button>
             {/if}
           </div>
         </div>
@@ -245,7 +244,7 @@
     <section class="page alone">
       <h2 class="hand">Some other time</h2>
       <div class="films" style="--w: {cell}px">
-        {#each data.undated.slice(0, undated) as i (i.id)}<div class="cell"><ScrapTicket ticket={blank(i)} onclick={() => { sound.play('confirm'); app.navigate(itemPath(i.id)); }} /></div>{/each}
+        {#each data.undated.slice(0, undated) as i (i.id)}<div class="cell"><ScrapTicket ticket={blank(i)} onclick={() => { app.navigate(itemPath(i.id)); }} /></div>{/each}
       </div>
       {#if data.undated.length > undated}<div class="older more"><button class="btn" onclick={() => (undated += 48)}>Show more</button></div>{/if}
     </section>
@@ -309,6 +308,7 @@
   .wait { height: 260px; margin: 0 var(--gutter); border-radius: var(--radius-lg); }
   .empty { margin: 10px var(--gutter); padding: 34px 26px; text-align: center; }
   .empty h2 { margin: 0 0 8px; }
+  .empty .btn { margin: 4px; }
   .empty p { max-width: 46ch; margin: 0 auto 18px; line-height: 1.5; }
 
   /* The lamp: one film from the past in a warm pool of light. */

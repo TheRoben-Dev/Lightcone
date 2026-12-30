@@ -4,7 +4,6 @@
   import Poster from '../components/Poster.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
-  import { sound } from '../lib/sound';
 
   let { id }: { id: string } = $props();
   let person = $state<Awaited<ReturnType<typeof api.person>> | null>(null);
@@ -16,7 +15,7 @@
   });
 </script>
 
-<div class="top"><button class="btn round ghost" onclick={() => { sound.play('back'); app.back('/search'); }} aria-label="Back"><Icon name="back" /></button></div>
+<div class="top"><button class="btn round ghost" onclick={() => { app.back('/search'); }} aria-label="Back"><Icon name="back" /></button></div>
 {#if error}<p class="dim msg">{error}</p>{/if}
 {#if person}
   <header>
@@ -30,7 +29,7 @@
     </div>
   </header>
   <div class="grid">
-    {#each person.items as item, i (item.id)}<Poster {item} delay={Math.min(i, 12) * 20} />{/each}
+    {#each person.items as item, i (item.id)}<Poster {item} />{/each}
   </div>
 {/if}
 
