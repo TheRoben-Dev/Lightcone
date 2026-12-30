@@ -13,7 +13,11 @@ export interface Anime {
   genres: string[];
   airing: boolean;
   dates: { date: string; season: number; episode: number; last: boolean }[];
+  /** Here in Japanese with subtitles, and here dubbed. Null: the files don't say (or it's still being looked up). */
+  subbed?: boolean | null;
   dubbed?: boolean | null;
+  /** Dubbed for some of its episodes only. */
+  partlyDubbed?: boolean;
   started: boolean;
   fit?: { showId: string; after?: number | null; episode?: number | null; left: number } | null;
 }
@@ -47,6 +51,8 @@ export interface AnimeTitle {
   studio?: string | null;
   airing?: { date: string; season: number; episode: number } | null;
   dubbed?: boolean | null;
+  /** Dubbed for some of its episodes only. */
+  partlyDubbed?: boolean;
   audio: '' | 'sub' | 'dub';
   skipIntro?: boolean | null;
   skipFiller: boolean;

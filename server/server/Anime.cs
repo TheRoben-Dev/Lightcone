@@ -20,7 +20,7 @@ public sealed record AnimeFitDto(string ShowId, int? After, int? Episode, int Le
 /// <summary>A library title with what the Anime page adds to it.</summary>
 /// <param name="Season">When it premiered: "2023-4" is autumn 2023, "2023" a year without a known date.</param>
 public sealed record AnimeDto(ItemDto Item, string? Romaji, string? Japanese, string? Studio, string? Season, IReadOnlyList<string> Genres,
-    bool Airing, IReadOnlyList<AiringDto> Dates, bool? Dubbed, bool Started, AnimeFitDto? Fit);
+    bool Airing, IReadOnlyList<AiringDto> Dates, bool? Subbed, bool? Dubbed, bool PartlyDubbed, bool Started, AnimeFitDto? Fit);
 
 /// <summary>A season or film in watch order.</summary>
 /// <param name="Id">The library's film, or the season's episode to play; null when Lightcone doesn't have it.</param>
@@ -35,7 +35,7 @@ public sealed record AnimeEpisodeDto(int N, string Title, string? Id, bool Fille
 /// The Anime category: which titles belong in it, and what makes it more than a shelf (Japanese titles,
 /// studios, seasons, what airs this week, films placed in their series, story arcs and filler).
 /// </summary>
-public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover)
+public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover, string? cacheDir = null)
 {
     internal sealed record SeasonInfo(int Number, string Name, DateTime? Aired, int Episodes, string? Poster);
 
@@ -135,7 +135,25 @@ public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover)
     private sealed record Kept(Info Info, DateTime Until);
 
     private readonly ConcurrentDictionary<string, Kept> _info = new();
-    private readonly ConcurrentDictionary<string, (IReadOnlyList<string> Languages, DateTime Until)> _audio = new();
+    private ConcurrentDictionary<string, Heard>? _heardNow;
+    private readonly object _saving = new();
+
+    /// <summary>The languages in each file looked at, kept on disk so the page can sort by them at once after a restart.</summary>
+    private ConcurrentDictionary<string, Heard> _heard
+    {
+        get
+        {
+            if (_heardNow == null)
+            {
+                lock (_saving)
+                {
+                    _heardNow ??= LoadHeard();
+                }
+            }
+            return _heardNow;
+        }
+    }
+
     private readonly ConcurrentDictionary<string, byte> _asking = new();
     private readonly SemaphoreSlim _slots = new(6);
     private int _asked;
@@ -240,31 +258,96 @@ public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover)
                 Tmdb.Int(s, "season_number")!.Value, Tmdb.Str(s, "name") ?? "", Date(Tmdb.Str(s, "air_date")), Tmdb.Int(s, "episode_count") ?? 0, Tmdb.Image(Tmdb.Str(s, "poster_path"), "w342"))).ToList());
     }
 
-    /// <summary>Whether it can be heard in something other than Japanese. Null: not known (yet).</summary>
-    private bool? DubbedOf(MediaLibrary library, MediaItem item)
+    private sealed record Heard(TrackLanguages? Tracks, DateTime Until);
+
+    private ConcurrentDictionary<string, Heard> LoadHeard()
     {
-        var file = item.Kind == MediaKind.Movie ? item : library.Children(item.Id).Where(e => e.Playable).OrderBy(e => e.Season == 0 ? 1 : 0).FirstOrDefault();
-        if (file is not { Playable: true })
+        try
         {
-            return null;
-        }
-        var have = _audio.TryGetValue(file.Id, out var a);
-        if ((!have || a.Until < DateTime.UtcNow) && library.Sources.FirstOrDefault(s => s.Id == file.SourceId) is { Online: true } source)
-        {
-            Behind("audio " + file.Id, async ct =>
+            if (cacheDir != null && File.Exists(HeardFile) && JsonSerializer.Deserialize<Dictionary<string, Heard>>(File.ReadAllText(HeardFile), Json.Options) is { } kept)
             {
-                try
-                {
-                    _audio[file.Id] = (await source.AudioLanguagesAsync(file, ct) ?? [], DateTime.UtcNow.AddDays(1));
-                }
-                catch (Exception)
-                {
-                    _audio[file.Id] = ([], DateTime.UtcNow.AddMinutes(10));
-                    throw;
-                }
-            });
+                return new(kept);
+            }
         }
-        return have && a.Languages.Count > 0 ? a.Languages.Any(l => !AnimeTracks.IsJapanese(l) && l is not ("und" or "zxx" or "mul")) : null;
+        catch (Exception e) when (e is IOException or JsonException)
+        {
+            AppLog.Warn($"anime: languages file unreadable: {e.Message}");
+        }
+        return new();
+    }
+
+    private string HeardFile => Path.Combine(cacheDir!, "anime", "languages.json");
+
+    private void SaveHeard()
+    {
+        if (cacheDir == null)
+        {
+            return;
+        }
+        lock (_saving)
+        {
+            try
+            {
+                Json.Save(HeardFile, _heard.ToDictionary(h => h.Key, h => h.Value));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn($"anime: languages not saved: {e.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether it's here in Japanese with subtitles, and whether it's here dubbed. Null: not known (yet).
+    /// A series is judged by the first and last episode of each season, as a dub often comes later or stops partway.
+    /// </summary>
+    private (bool? Subbed, bool? Dubbed, bool PartlyDubbed) VersionsOf(MediaLibrary library, MediaItem item)
+    {
+        IReadOnlyList<MediaItem> files = item.Kind == MediaKind.Movie ? [item] : Sample(library.Children(item.Id));
+        var known = new List<TrackLanguages>();
+        foreach (var file in files)
+        {
+            var have = _heard.GetValueOrDefault(file.Id);
+            if (file.Playable && (have == null || have.Until < DateTime.UtcNow) && library.Sources.FirstOrDefault(s => s.Id == file.SourceId) is { Online: true } source)
+            {
+                Behind("languages " + file.Id, async ct =>
+                {
+                    try
+                    {
+                        _heard[file.Id] = new(await source.LanguagesAsync(file, ct), DateTime.UtcNow.AddDays(3));
+                    }
+                    catch (Exception)
+                    {
+                        // What was known stays.
+                        _heard[file.Id] = new(have?.Tracks, DateTime.UtcNow.AddMinutes(10));
+                        throw;
+                    }
+                    finally
+                    {
+                        if (_asking.Count <= 1)
+                        {
+                            SaveHeard();
+                        }
+                    }
+                });
+            }
+            if (have?.Tracks is { } tracks)
+            {
+                known.Add(tracks);
+            }
+        }
+        return AnimeTracks.Versions(known);
+    }
+
+    /// <summary>The episodes that speak for a series: each season's first and last, of eight seasons at most.</summary>
+    internal static IReadOnlyList<MediaItem> Sample(IReadOnlyList<MediaItem> episodes)
+    {
+        var playable = episodes.Where(e => e.Playable).ToList();
+        // Specials only count when there is nothing else.
+        var regular = playable.Where(e => e.Season != 0).ToList();
+        var seasons = (regular.Count > 0 ? regular : playable).GroupBy(e => e.Season ?? 1).OrderBy(g => g.Key).Select(g => g.OrderBy(e => e.Index).ToList()).ToList();
+        var some = seasons.Count > 8 ? seasons.Take(4).Concat(seasons.TakeLast(4)) : seasons;
+        return some.SelectMany(s => new[] { s[0], s[^1] }).DistinctBy(e => e.Id).ToList();
     }
 
     // ---------------- the page ----------------
@@ -326,8 +409,9 @@ public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover)
             var info = InfoOf(i);
             var movie = i.Kind == MediaKind.Movie;
             var aired = i.Aired ?? info.Aired;
+            var (subbed, dubbed, partly) = VersionsOf(library, i);
             return new AnimeDto(Cur.Map.Item(i), RomajiOf(i), info.Japanese, info.Studio, movie ? null : SeasonOf(aired, i.Year), AnimeGenres.Of(i.Genres, info.Genres),
-                info.Airing, info.Dates, DubbedOf(library, i),
+                info.Airing, info.Dates, subbed, dubbed, partly,
                 movie ? library.PositionOf(i) != null : library.Children(i.Id).Any(e => library.IsWatched(e) || library.PositionOf(e) != null),
                 movie ? FitOf(library, view, i, info) : null);
         }).ToList();
@@ -360,6 +444,7 @@ public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover)
         var show = item.Kind == MediaKind.Show ? item : SeriesOf(item) is { } series ? view.Shows.GetValueOrDefault(series) : null;
         var numbers = show == null ? null : NumbersOf(library, show);
         var choice = library.Lists.TrackChoice(item.Id);
+        var (subbed, dubbed, partly) = VersionsOf(library, item);
         var owned = new Dictionary<int, MediaItem>();
         if (item.Kind == MediaKind.Show && numbers != null)
         {
@@ -378,7 +463,9 @@ public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover)
             japanese = info.Japanese,
             studio = info.Studio,
             airing = info.Dates.LastOrDefault(d => info.Airing),
-            dubbed = DubbedOf(library, item),
+            subbed,
+            dubbed,
+            partlyDubbed = partly,
             audio = AnimeTracks.Style(choice?.Audio, Cur.Host.Settings.AnimeAudio),
             skipIntro = choice?.SkipIntro,
             skipFiller = choice?.SkipFiller ?? false,
@@ -558,6 +645,16 @@ public static class AnimeTracks
     public const string Auto = "auto";
 
     public static bool IsJapanese(string? language) => language != null && (language.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || language.StartsWith("jp", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>From the languages in a title's files: is it here subbed, is it here dubbed? Null when the files don't say.</summary>
+    public static (bool? Subbed, bool? Dubbed, bool PartlyDubbed) Versions(IReadOnlyList<TrackLanguages> files)
+    {
+        static bool Unnamed(string l) => l is "und" or "zxx" or "mul" or "mis";
+        // Audio that doesn't say its language but comes with subtitles is taken to be the original.
+        var subbed = files.Any(f => f.Subtitles.Any(l => !IsJapanese(l)) && f.Audio.Count > 0 && (f.Audio.Any(IsJapanese) || f.Audio.All(Unnamed)));
+        var dubs = files.Count(f => f.Audio.Any(l => !IsJapanese(l) && !Unnamed(l)));
+        return subbed || dubs > 0 || files.Any(f => f.Audio.Any(IsJapanese)) ? (subbed, dubs > 0, dubs > 0 && dubs < files.Count) : (null, null, false);
+    }
 
     public static string DubLanguage(AppSettings s) => s.AudioLanguages.FirstOrDefault(l => !IsJapanese(l)) ?? "en";
 

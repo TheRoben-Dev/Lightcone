@@ -45,8 +45,14 @@
     return () => clearTimeout(timer);
   });
 
-  const all = $derived(answer?.items ?? []);
-  const byId = $derived(new Map(all.map((a) => [a.item.id, a])));
+  const every = $derived(answer?.items ?? []);
+  const audio = $derived(app.settings?.animeAudio ?? '');
+  const all = $derived(audio ? every.filter((a) => (audio === 'sub' ? a.subbed : a.dubbed)) : every);
+  /** Titles whose files don't say what language they're in: in neither list. */
+  const unsaid = $derived(audio ? every.filter((a) => a.subbed == null).length : 0);
+  const byId = $derived(new Map(every.map((a) => [a.item.id, a])));
+  const here = $derived(new Set(all.map((a) => a.item.id)));
+  const kept = (i: Item) => !audio || here.has(i.kind === 'episode' ? (i.parentId ?? '') : i.id);
   /** The same item under the name picked at the top. */
   const named = (a: Anime): Item => ({ ...a.item, title: animeName(a) });
   const episode = (i: Item): Item => {
@@ -56,8 +62,8 @@
   };
   const series = $derived(all.filter((a) => a.item.kind === 'show'));
   const movies = $derived(all.filter((a) => a.item.kind === 'movie'));
-  const resume = $derived((answer?.resume ?? []).map(episode));
-  const upNext = $derived((answer?.upNext ?? []).map(episode));
+  const resume = $derived((answer?.resume ?? []).filter(kept).map(episode));
+  const upNext = $derived((answer?.upNext ?? []).filter(kept).map(episode));
 
   const seasons = $derived(groups(series, 'season'));
   const genres = $derived(groups(all, 'genre'));
@@ -78,8 +84,8 @@
   const airs = $derived(week.some((d) => d.shows.length));
 
   // ---- lists ----
-  const filters = { All: () => true, Unwatched: (a: Anime) => !!a.item.unwatched, 'In progress': (a: Anime) => a.started && !!a.item.unwatched, Airing: (a: Anime) => a.airing, Watched: (a: Anime) => a.started && !a.item.unwatched, Dubbed: (a: Anime) => !!a.dubbed } as Record<string, (a: Anime) => boolean>;
-  const shown = $derived(Object.keys(filters).filter((f) => f !== 'Airing' && f !== 'Dubbed' || series.some(filters[f])));
+  const filters = { All: () => true, Unwatched: (a: Anime) => !!a.item.unwatched, 'In progress': (a: Anime) => a.started && !!a.item.unwatched, Airing: (a: Anime) => a.airing, Watched: (a: Anime) => a.started && !a.item.unwatched } as Record<string, (a: Anime) => boolean>;
+  const shown = $derived(Object.keys(filters).filter((f) => f !== 'Airing' || series.some(filters[f])));
   const stored = (() => { try { return JSON.parse(localStorage.getItem('lc.anime') ?? '{}'); } catch { return {}; } })();
   let filter = $state<string>(stored.filter in filters ? stored.filter : 'All');
   let sort = $state<string>(stored.sort ?? 'Title');
@@ -116,11 +122,13 @@
 
   const go = (s: string) => { limit = PART; app.navigate(s ? `/anime/${s}` : '/anime', true); };
   const open = (kind: Kind, id: string) => { limit = PART; app.navigate(`/anime/${kind}/${encodeURIComponent(id)}`); };
-  const under = (a: Anime) => [a.item.year, a.studio].filter(Boolean).join(' · ');
+  const under = (a: Anime) => audio === 'dub' && a.partlyDubbed ? 'Partly dubbed' : [a.item.year, a.studio].filter(Boolean).join(' · ');
 
   const sections = [['', 'Everything'], ['series', 'Series'], ['movies', 'Movies']];
   const langs = [['english', 'English'], ['romaji', 'Rōmaji'], ['japanese', '日本語']] as const;
-  const audios = [['sub', 'Subbed'], ['dub', 'Dubbed']] as const;
+  // Picking one shows only the titles here in that version, and plays them that way. All: everything, in the
+  // languages from Settings.
+  const audios = [['', 'All'], ['sub', 'Subbed'], ['dub', 'Dubbed']] as const;
 </script>
 
 {#snippet grid(of: Anime[])}
@@ -130,6 +138,10 @@
     {/each}
   </div>
   {#if of.length > limit}<div use:whenNear={() => (limit += PART)}></div>{/if}
+{/snippet}
+
+{#snippet left()}
+  {#if unsaid && !answer?.filling}<p class="dim unsaid">{unsaid === 1 ? '1 title is left out because its file doesn’t say what language it’s in.' : `${unsaid} titles are left out because their files don’t say what language they’re in.`}</p>{/if}
 {/snippet}
 
 {#if pick}
@@ -148,19 +160,22 @@
     </div>
     <div class="opts">
       <div role="group" aria-label="Title language">
-        <span>Titles</span>
+        <span class="lab">Titles</span>
+        <div class="seg small">
         {#each langs as [id, label] (id)}
           {@const mine = (app.settings?.animeTitles || 'english') === id}
           <button class:on={mine} aria-pressed={mine} translate="no" onclick={() => app.save({ animeTitles: id })}>{label}</button>
         {/each}
+        </div>
       </div>
       <div role="group" aria-label="Audio">
-        <span>Audio</span>
+        <span class="lab">Audio</span>
+        <div class="seg small">
         {#each audios as [id, label] (id)}
-          {@const mine = app.settings?.animeAudio === id}
-          <!-- Pressing the one that's on goes back to the usual languages. -->
-          <button class:on={mine} aria-pressed={mine} onclick={() => app.save({ animeAudio: mine ? '' : id })}>{label}</button>
+          {@const mine = audio === id}
+          <button class:on={mine} aria-pressed={mine} onclick={() => { limit = PART; void app.save({ animeAudio: id }); }}>{label}</button>
         {/each}
+        </div>
       </div>
     </div>
   </div>
@@ -169,8 +184,17 @@
 {#if !answer}
   {#if error}<p class="dim empty">{error}</p>
   {:else}<div class="grid">{#each Array(12) as _}<div class="skeleton ph chamfer"></div>{/each}</div>{/if}
-{:else if !all.length}
+{:else if !every.length}
   <p class="dim empty">{answer.filling ? 'Looking for anime in your library…' : 'No anime yet. Series and movies from Japan show up here by themselves when they’re added.'}</p>
+{:else if !all.length}
+  <div class="empty dim">
+    {#if answer.filling}<p>Looking at which languages your anime has…</p>
+    {:else}
+      <p>{audio === 'sub' ? 'Nothing here in Japanese with subtitles.' : 'Nothing here is dubbed.'}</p>
+      {@render left()}
+      <button class="chip tall" onclick={() => app.save({ animeAudio: '' })}>Show all anime</button>
+    {/if}
+  </div>
 {:else if pick}
   {#if list.length}{@render grid(list)}{:else}<p class="dim empty">Nothing here.</p>{/if}
 {:else if section === 'series'}
@@ -274,6 +298,8 @@
   {/if}
 {/if}
 
+{#if answer && all.length && !pick}<div class="foot">{@render left()}</div>{/if}
+
 <Sheet open={sheet} onclose={() => (sheet = false)} title="Sort by">
   <div class="sorts">
     {#each Object.keys(sorts) as s (s)}
@@ -289,10 +315,10 @@
   .seg { display: flex; padding: 3px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
   .seg button { min-height: 40px; padding: 0 16px; border-radius: 9px; font-weight: 600; font-size: 14.5px; color: var(--dim); white-space: nowrap; }
   .seg button.on { background: rgba(var(--accent-rgb), 0.24); color: var(--bright); }
-  .opts { display: flex; flex-wrap: wrap; gap: 0 18px; }
-  .opts > div { display: flex; align-items: center; gap: 2px; font-size: 13.5px; color: var(--dim); }
-  .opts button { min-height: 44px; padding: 0 8px; font-weight: 500; white-space: nowrap; }
-  .opts button.on { color: var(--text); font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+  .opts > div { display: flex; align-items: center; gap: 10px; }
+  .lab { font-size: 13px; color: var(--dim); cursor: default; user-select: none; }
+  .small button { min-height: 32px; padding: 0 11px; font-size: 13.5px; }
   .shelf { margin: 0 0 28px; }
   .shelf > h2 { margin: 0 0 11px; padding: 0 var(--gutter); font-size: 19px; font-weight: 700; }
   .lead { margin: -6px 0 13px; padding: 0 var(--gutter); font-size: 14px; }
@@ -325,6 +351,8 @@
   .fan > span { width: 36px; height: 54px; overflow: hidden; border-radius: 3px; margin-left: -14px; box-shadow: -2px 0 6px rgba(0, 0, 0, 0.6); }
 
   .more { margin: 12px var(--gutter) 0; min-height: 44px; }
+  .chip.tall { min-height: 44px; }
+  .unsaid { margin: 0 0 14px; font-size: 14px; }
   .films { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 12px; padding: 0 var(--gutter); }
   .film { display: flex; gap: 16px; align-items: center; min-width: 0; padding: 12px; border-radius: var(--radius); background: var(--panel); text-align: left; }
   .fposter { flex: none; width: 84px; height: 126px; border-radius: 7px; overflow: hidden; background: var(--tile); }
@@ -349,7 +377,7 @@
   .sorts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
   .sorts .chip { min-height: 44px; }
 
-  @media (max-width: 599px) { .day.none { display: none; } .seg { width: 100%; } .seg button { flex: 1; min-height: 44px; } }
+  @media (max-width: 599px) { .day.none { display: none; } .seg { width: 100%; } .seg button { flex: 1; min-height: 44px; } .opts, .opts > div { width: 100%; } .lab { flex: none; width: 42px; } .small button { min-height: 40px; padding: 0 6px; } }
   @media (min-width: 900px) {
     .opts { margin-left: auto; }
     .cell { flex-basis: 190px; width: 190px; }

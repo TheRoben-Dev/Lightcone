@@ -56,7 +56,7 @@ var tmdb = new Tmdb(http, opts.DataDir, opts.CacheDir, server.MetadataLanguage, 
 var push = new WebPush(http, opts.DataDir);
 var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households);
 var animeLists = new AnimeLists(http, opts.DataDir, opts.CacheDir, Environment.GetEnvironmentVariable("LIGHTCONE_ANIME_LISTS"));
-var anime = new Anime(animeLists, tmdb, discover);
+var anime = new Anime(animeLists, tmdb, discover, opts.CacheDir);
 households.Opened = anime.Attach;
 animeLists.Changed += () =>
 {

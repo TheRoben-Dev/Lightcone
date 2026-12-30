@@ -326,7 +326,7 @@
         <div class="rem">
           <button onclick={() => choose({ audio: guide?.audio === 'sub' ? 'dub' : 'sub' })}>
             <span class="dim">Audio and subtitles</span>
-            <b>{guide.audio === 'sub' ? 'Japanese, with subtitles' : guide.audio === 'dub' ? (guide.dubbed === false ? 'Dubbed, but this has no dub' : 'Dubbed') : 'As in Settings'}</b>
+            <b>{guide.audio === 'sub' ? 'Japanese, with subtitles' : guide.audio === 'dub' ? (guide.dubbed === false ? 'Dubbed, but this has no dub' : guide.partlyDubbed ? 'Dubbed, where there is a dub' : 'Dubbed') : 'As in Settings'}</b>
           </button>
           <button aria-pressed={guide.skipIntro === true} onclick={() => choose({ skipIntro: guide?.skipIntro !== true })}>
             <span class="dim">Skip openings and endings</span>

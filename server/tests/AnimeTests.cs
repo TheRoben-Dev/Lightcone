@@ -181,6 +181,25 @@ public class AnimeTests
         Assert.Null(AnimeStudios.Pick(["Shueisha", "TV Tokyo"]));
     }
 
+    [Theory]
+    [InlineData("jpn", "eng", true, false)]
+    [InlineData("jpn eng", "eng", true, true)]
+    [InlineData("eng", "", false, true)]
+    [InlineData("jpn", "", false, false)]
+    [InlineData("und", "und", true, false)]
+    [InlineData("und", "", null, null)]
+    [InlineData("eng", "eng", false, true)]
+    public void Files_say_whether_a_title_is_here_subbed_or_dubbed(string audio, string subtitles, bool? subbed, bool? dubbed)
+    {
+        static string[] L(string s) => s.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal((subbed, dubbed, false), AnimeTracks.Versions([new TrackLanguages(L(audio), L(subtitles))]));
+        Assert.Equal((null, null, false), AnimeTracks.Versions([]));
+    }
+
+    [Fact]
+    public void A_series_with_only_some_seasons_dubbed_counts_as_both_and_says_so() =>
+        Assert.Equal((true, true, true), AnimeTracks.Versions([new(["jpn", "eng"], ["eng"]), new(["jpn"], ["eng"])]));
+
     [Fact]
     public void Subbed_and_dubbed_choose_audio_and_subtitles()
     {

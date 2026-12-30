@@ -518,11 +518,11 @@ public sealed class JellyfinSource : IMediaSource
             .ToList();
     }
 
-    public async Task<IReadOnlyList<string>?> AudioLanguagesAsync(MediaItem item, CancellationToken ct = default)
+    public async Task<TrackLanguages?> LanguagesAsync(MediaItem item, CancellationToken ct = default)
     {
         using var doc = await _client.GetJsonAsync($"{Url}/Users/{_entry.UserId}/Items/{ServerKey(item.Id)}?Fields=MediaStreams", _entry.Token, ct, TimeSpan.FromSeconds(15));
-        return Array(doc.RootElement, "MediaStreams").Where(s => JellyfinClient.Str(s, "Type") == "Audio")
-            .Select(s => JellyfinClient.Str(s, "Language")?.ToLowerInvariant()).OfType<string>().Distinct().ToList();
+        return TrackLanguages.Of(Array(doc.RootElement, "MediaStreams").Where(s => JellyfinClient.Str(s, "Type") is "Audio" or "Subtitle")
+            .Select(s => (JellyfinClient.Str(s, "Type") == "Audio", JellyfinClient.Str(s, "Language"))));
     }
 
     public async Task<IReadOnlyList<string>> SimilarAsync(MediaItem item, CancellationToken ct = default)

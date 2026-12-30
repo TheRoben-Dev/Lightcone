@@ -463,15 +463,15 @@ public sealed class PlexSource : IMediaSource
             .Select(s => ((long)PlexClient.Num(s, "id")!.Value, PlexClient.Str(s, "key")!, PlexClient.Str(s, "title"), PlexClient.Str(s, "codec")))
             .ToList();
 
-    public async Task<IReadOnlyList<string>?> AudioLanguagesAsync(MediaItem item, CancellationToken ct = default)
+    public async Task<TrackLanguages?> LanguagesAsync(MediaItem item, CancellationToken ct = default)
     {
         if (Base is not { } b)
         {
             return null;
         }
         using var doc = await _client.GetJsonAsync($"{b}/library/metadata/{item.Id[(Id.Length + 1)..]}", _entry.AccessToken, ct, TimeSpan.FromSeconds(15));
-        return Metadata(doc.RootElement).SelectMany(m => Arr(m, "Media")).SelectMany(m => Arr(m, "Part")).SelectMany(p => Arr(p, "Stream"))
-            .Where(s => PlexClient.Num(s, "streamType") == 2).Select(s => PlexClient.Str(s, "languageCode")?.ToLowerInvariant()).OfType<string>().Distinct().ToList();
+        return TrackLanguages.Of(Metadata(doc.RootElement).SelectMany(m => Arr(m, "Media")).SelectMany(m => Arr(m, "Part")).SelectMany(p => Arr(p, "Stream"))
+            .Where(s => PlexClient.Num(s, "streamType") is 2 or 3).Select(s => (PlexClient.Num(s, "streamType") == 2, PlexClient.Str(s, "languageCode"))));
     }
 
     public async Task<IReadOnlyList<string>> SimilarAsync(MediaItem item, CancellationToken ct = default)

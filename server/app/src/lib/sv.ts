@@ -2,6 +2,13 @@
 // anything missing here stays English. Terms follow the desktop app's Swedish.
 export const table: Record<string, string> = {
   // Anime
+  'Partly dubbed': 'Delvis dubbat',
+  'Dubbed, where there is a dub': 'Dubbat, där dubbning finns',
+  'Looking at which languages your anime has…': 'Tittar efter vilka språk din anime har…',
+  'Nothing here in Japanese with subtitles.': 'Inget här på japanska med undertexter.',
+  'Nothing here is dubbed.': 'Inget här är dubbat.',
+  'Show all anime': 'Visa all anime',
+  '1 title is left out because its file doesn’t say what language it’s in.': '1 titel visas inte eftersom filen inte anger vilket språk den har.',
   '1 newer episode is in the list below': '1 nyare avsnitt finns i listan nedanför',
   'All studios': 'Alla studior',
   'Anime': 'Anime',
@@ -1061,6 +1068,7 @@ export const table: Record<string, string> = {
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
   // Anime
+  '{0} titles are left out because their files don’t say what language they’re in.': '{0} titlar visas inte eftersom filerna inte anger vilket språk de har.',
   '{0} newer episodes are in the list below': '{0} nyare avsnitt finns i listan nedanför',
   'Winter {0}': 'Vintern {0}',
   'Spring {0}': 'Våren {0}',
