@@ -40,7 +40,7 @@ async function keepPage(res) {
 }
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon.svg'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/lens.svg'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -57,7 +57,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/stream/')) return;
-  // Hashed build assets never change: cache first.
+  // Hashed build assets never change: cache first. So icons and fonts get a new file name when they change.
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/')) {
     e.respondWith(
       caches.open(SHELL).then(async (c) => {
@@ -97,7 +97,7 @@ self.addEventListener('push', (e) => {
     self.registration.showNotification(m.title || 'Lightcone', {
       body: m.body || '',
       tag: m.tag || undefined,
-      icon: '/icons/icon-192.png',
+      icon: '/icons/lens-192.png',
       data: { url: m.url || '/' },
     }),
   );
