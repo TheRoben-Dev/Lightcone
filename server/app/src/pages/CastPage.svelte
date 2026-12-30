@@ -1,6 +1,8 @@
 <script lang="ts">
   // Someone from a title's cast or crew: everything in the library they're in.
-  import { api, type Item } from '../lib/api';
+  import { untrack } from 'svelte';
+  import type { Item } from '../lib/api';
+  import { fresh, paths, peek } from '../lib/cache';
   import { app } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
   import Icon from '../components/Icon.svelte';
@@ -9,11 +11,11 @@
   let { source, person }: { source: string; person: string } = $props();
   const name = app.route.query.get('name') ?? '';
   const photo = app.route.query.get('photo');
-  let items = $state<Item[] | null>(null);
+  let items = $state.raw<Item[] | null>(untrack(() => peek<Item[]>(paths.titlesWith(source, person, name)) ?? null));
   let error = $state('');
   $effect(() => {
     void app.dirty;
-    api.titlesWith(source, person, name).then((r) => { items = r; error = ''; }).catch((e) => (error = e.message));
+    fresh<Item[]>(paths.titlesWith(source, person, name)).then((r) => { if (r) items = r.data; error = ''; }).catch((e) => (error = e.message));
   });
 </script>
 
@@ -29,7 +31,7 @@
     {#if items}<p class="dim">{items.length === 1 ? '1 title in your library' : `${items.length} titles in your library`}</p>{/if}
   </div>
 </header>
-{#if error}
+{#if error && !items}
   <p class="dim msg">{error}</p>
 {:else if !items}
   <div class="grid">{#each Array(6) as _}<div class="skeleton ph chamfer"></div>{/each}</div>

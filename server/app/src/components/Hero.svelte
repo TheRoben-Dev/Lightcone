@@ -1,6 +1,7 @@
 <script lang="ts">
   // The film up front on Home: the poster blown up into a soft backdrop with the
   // sharp poster, title and a Play button over it.
+  import Cover from './Cover.svelte';
   import type { Item } from '../lib/api';
   import Icon from './Icon.svelte';
   import { play } from '../lib/actions';
@@ -21,13 +22,13 @@
 <section class="hero chamfer" style="--tile: {tileColor(title, app.theme)}">
   {#if item.poster}
     {#key item.poster}
-      <div class="back" style="background-image: url({item.poster})"></div>
+      <div class="back"><Cover src={item.poster} /></div>
     {/key}
   {/if}
   <div class="shade"></div>
   <div class="content">
     {#if item.poster && app.size !== 'compact'}
-      <img class="poster chamfer" src={item.poster} alt="" />
+      <div class="poster chamfer"><Cover src={item.poster} /></div>
     {/if}
     <div class="text">
       <span class="kicker label">{resume ? 'Continue watching' : 'Recently added'}</span>
@@ -63,11 +64,12 @@
   .back {
     position: absolute;
     inset: -12%;
-    background-size: cover;
-    background-position: center 30%;
     filter: blur(28px) saturate(1.35) brightness(0.75);
     transform: scale(1.1);
     z-index: -2;
+  }
+  .back :global(img) {
+    object-position: center 30%;
   }
   .shade {
     position: absolute;
@@ -86,8 +88,9 @@
   }
   .poster {
     width: clamp(130px, 16vw, 190px);
+    flex: none;
     aspect-ratio: 2/3;
-    object-fit: cover;
+    overflow: hidden;
     border-radius: var(--radius);
     box-shadow: 0 24px 50px -16px rgba(0, 0, 0, 0.9);
   }

@@ -10,6 +10,7 @@
   import { locale } from '../lib/i18n.svelte';
   import type { Item } from '../lib/api';
   import { animeName, animePath, groupLabel, groups, inGroup, type Anime, type AnimePage, type Kind } from '../lib/anime';
+  import Cover from '../components/Cover.svelte';
   import CaseTile from '../components/CaseTile.svelte';
   import Hero from '../components/Hero.svelte';
   import Icon from '../components/Icon.svelte';
@@ -191,7 +192,7 @@
           {@const show = animeName(byId.get(a.fit!.showId)!)}
           {@const fit = a.fit!}
           <button class="film" onclick={() => app.navigate(itemPath(a.item.id))}>
-            <span class="fposter" style="--tile: {tileColor(a.item.title, app.theme)}">{#if a.item.poster}<img src={a.item.poster} alt="" loading="lazy" decoding="async" />{/if}</span>
+            <span class="fposter" style="--tile: {tileColor(a.item.title, app.theme)}">{#if a.item.poster}<Cover src={a.item.poster} />{/if}</span>
             <span class="ftext">
               <strong translate="no">{animeName(a)}</strong>
               <span class="when">
@@ -229,7 +230,7 @@
             <b><span class="wd" translate="no">{d.name}</span>{#if d.day === today}<span class="tag">Today</span>{/if}</b>
             {#each d.shows as { a, x } (a.item.id + x.episode)}
               <button onclick={() => app.navigate(itemPath(a.item.id))}>
-                <span class="dposter" style="--tile: {tileColor(a.item.title, app.theme)}">{#if a.item.poster}<img src={a.item.poster} alt="" loading="lazy" decoding="async" />{/if}</span>
+                <span class="dposter" style="--tile: {tileColor(a.item.title, app.theme)}">{#if a.item.poster}<Cover src={a.item.poster} />{/if}</span>
                 <span><span class="dname" translate="no">{animeName(a)}</span><span class="dsub">{x.last ? `Episode ${x.episode}, the last one` : `Episode ${x.episode}`}</span></span>
               </button>
             {/each}
@@ -259,7 +260,7 @@
         {#each allStudios ? studios : studios.slice(0, app.size === 'compact' ? 6 : 16) as s (s.id)}
           <button class="studio" onclick={() => open('studio', s.id)}>
             <span><strong translate="no">{s.label}</strong><span class="dsub">{s.items.length === 1 ? '1 title' : `${s.items.length} titles`}</span></span>
-            <span class="fan" aria-hidden="true">{#each s.covers as c (c)}<img src={c} alt="" loading="lazy" decoding="async" />{/each}</span>
+            <span class="fan" aria-hidden="true">{#each s.covers as c (c)}<span><Cover src={c} /></span>{/each}</span>
           </button>
         {/each}
       </div>
@@ -314,7 +315,6 @@
   .day button { display: flex; gap: 10px; align-items: center; min-height: 66px; width: 100%; text-align: left; border-radius: 6px; }
   .day button > span:last-child { min-width: 0; }
   .dposter { flex: none; width: 40px; height: 60px; border-radius: 5px; overflow: hidden; background: var(--tile); }
-  .dposter img, .fposter img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .dname { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.25; }
   .dsub { display: block; margin-top: 2px; font-size: 12.5px; color: var(--dim); }
 
@@ -322,7 +322,7 @@
   .studio { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 76px; padding: 10px 12px 10px 16px; border-radius: var(--radius); background: var(--panel); text-align: left; }
   .studio strong { display: block; font-size: 16px; }
   .fan { display: flex; flex: none; padding-left: 14px; }
-  .fan img { width: 36px; height: 54px; object-fit: cover; border-radius: 3px; margin-left: -14px; box-shadow: -2px 0 6px rgba(0, 0, 0, 0.6); }
+  .fan > span { width: 36px; height: 54px; overflow: hidden; border-radius: 3px; margin-left: -14px; box-shadow: -2px 0 6px rgba(0, 0, 0, 0.6); }
 
   .more { margin: 12px var(--gutter) 0; min-height: 44px; }
   .films { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 12px; padding: 0 var(--gutter); }

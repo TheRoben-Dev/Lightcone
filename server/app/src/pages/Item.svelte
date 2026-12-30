@@ -2,6 +2,7 @@
   // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
   // info; on phones everything stacks.
   import { locale } from '../lib/i18n.svelte';
+  import Cover from '../components/Cover.svelte';
   import { untrack } from 'svelte';
   import { fresh, peek } from '../lib/cache';
   import { api, fmtTime, type ItemPage, type Item, type Person, type About } from '../lib/api';
@@ -205,7 +206,7 @@
   <article class="page" class:split={app.size === 'regular' && !!page?.seasons?.length} style="--tile: {tileColor(title, app.theme)}">
     <div class="backdrop" aria-hidden="true">
       {#if item.source === 'tmdb' && about?.backdrop}<div class="bimg sharp" style="background-image: url({about.backdrop})"></div>
-      {:else if item.poster}<div class="bimg" style="background-image: url({item.poster})"></div>{/if}
+      {:else if item.poster}<div class="bimg"><Cover src={item.poster} /></div>{/if}
     </div>
     <div class="top">
       <button class="btn round glass" onclick={() => { app.back(); }} aria-label="Back"><Icon name="back" /></button>
@@ -216,7 +217,7 @@
       <div class="head">
         <div class="poster chamfer" class:cases={(item.covers?.length ?? 0) > 1}>
           {#if (item.covers?.length ?? 0) > 1}<CaseBundle covers={item.covers!} />
-          {:else if item.poster}<img src={item.poster} alt="" />{:else}<Poster {item} showTitle={false} />{/if}
+          {:else if item.poster}<Cover src={item.poster} />{:else}<Poster {item} showTitle={false} />{/if}
         </div>
         <div class="titles">
           {#if item.kind === 'episode' && page?.show}
@@ -365,7 +366,7 @@
                 <li style="animation-delay: {Math.min(i, 10) * 30}ms">
                   <button class="ep" onclick={() => episodeTap(e)} use:longpress={() => menu.open(e)}>
                     <div class="thumb chamfer" style="--tile: {tileColor(e.title, app.theme)}">
-                      {#if e.poster && !(spoilers && !e.watched)}<img src={e.poster} alt="" loading="lazy" />{/if}
+                      {#if e.poster && !(spoilers && !e.watched)}<Cover src={e.poster} />{/if}
                       <span class="playicon"><Icon name="play" size={18} /></span>
                       {#if prog > 0.01 && !e.watched}<span class="bar"><span style="width: {prog * 100}%"></span></span>{/if}
                     </div>
@@ -416,7 +417,7 @@
             {#each about.seasons as s, i (i)}
               <div class="season">
                 <div class="sposter" style="--tile: {tileColor(s.title, app.theme)}">
-                  {#if s.poster}<img src={s.poster} alt="" loading="lazy" />{:else}<span>{s.number}</span>{/if}
+                  {#if s.poster}<Cover src={s.poster} />{:else}<span>{s.number}</span>{/if}
                 </div>
                 <span class="pname" translate="no">{s.title}</span>
                 <span class="prole dim">{[s.year, `${s.episodes} episode${s.episodes === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
@@ -432,7 +433,7 @@
             {#each cast.slice(0, 20) as p, i (i)}
               <button class="person" onclick={() => openPerson(p)}>
                 <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
-                  {#if p.photo}<img src={p.photo} alt="" loading="lazy" />{:else}<span translate="no">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
+                  {#if p.photo}<Cover src={p.photo} />{:else}<span translate="no">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>{/if}
                 </div>
                 <span class="pname" translate="no">{p.name}</span>
                 <span class="prole dim" translate="no">{p.role ?? ''}</span>
@@ -448,7 +449,7 @@
             {#each page.extras as x (x.key)}
               <button class="extra" onclick={() => playExtra(x.key)}>
                 <span class="xthumb" style="--tile: {tileColor(x.title, app.theme)}">
-                  {#if x.thumb}<img src={x.thumb} alt="" loading="lazy" />{/if}
+                  {#if x.thumb}<Cover src={x.thumb} />{/if}
                   <span class="playicon"><Icon name="play" size={18} /></span>
                   {#if x.duration}<span class="xdur">{fmtTime(x.duration)}</span>{/if}
                 </span>
@@ -493,7 +494,6 @@
   .extra { flex: none; width: clamp(200px, 30vw, 280px); display: flex; flex-direction: column; gap: 4px; text-align: left; }
   .xthumb { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; margin-bottom: 4px; background: linear-gradient(150deg, var(--tile), color-mix(in srgb, var(--tile) 40%, #000)); transition: transform 0.25s var(--ease, ease); }
   .extra:active .xthumb { transform: scale(0.97); }
-  .xthumb img { width: 100%; height: 100%; object-fit: cover; }
   .xthumb .playicon { position: absolute; left: 10px; bottom: 10px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #fff; }
   .xdur { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, 0.6); color: #fff; }
   .loading { padding: 0 var(--gutter); }
@@ -515,13 +515,14 @@
   .bimg {
     position: absolute;
     inset: -10%;
-    background-size: cover;
-    background-position: center 25%;
     filter: blur(34px) saturate(1.3) brightness(0.55);
-    animation: fade 0.8s var(--ease);
+  }
+  .bimg :global(img) {
+    object-position: center 25%;
   }
   .bimg.sharp {
     inset: 0;
+    background-size: cover;
     background-position: center 20%;
     filter: saturate(1.1) brightness(0.42);
   }
@@ -560,7 +561,6 @@
     border: var(--hairline) solid var(--line);
     margin-bottom: 4px;
   }
-  .sposter img { width: 100%; height: 100%; object-fit: cover; }
   .top {
     position: sticky;
     top: 0;
@@ -595,7 +595,6 @@
     border: var(--hairline) solid var(--line);
   }
   .poster.cases { width: clamp(150px, 26vw, 250px); aspect-ratio: auto; overflow: visible; clip-path: none; border: 0; box-shadow: none; }
-  .poster:not(.cases) > img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .titles { min-width: 0; padding-bottom: 4px; }
   .kicker {
     display: inline-block;
@@ -696,7 +695,6 @@
     overflow: hidden;
     background: linear-gradient(135deg, var(--tile), color-mix(in srgb, var(--tile) 60%, black));
   }
-  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .playicon {
     position: absolute;
     inset: 0;
@@ -747,7 +745,6 @@
     margin-bottom: 6px;
     box-shadow: 0 8px 18px -10px rgba(0,0,0,0.8);
   }
-  .face img { width: 100%; height: 100%; object-fit: cover; }
   .pname { font-size: 13px; font-weight: 600; line-height: 1.2; }
   .prole { font-size: 12px; line-height: 1.2; }
 

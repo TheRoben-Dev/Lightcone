@@ -2,16 +2,18 @@
   // Titles people asked for. The owner and admins see everyone's and can answer; others see their own.
   import { locale } from '../lib/i18n.svelte';
   import { api, type MediaRequest } from '../lib/api';
+  import { fresh, paths, peek } from '../lib/cache';
+  import Cover from '../components/Cover.svelte';
   import Icon from '../components/Icon.svelte';
   import Notifications from '../components/Notifications.svelte';
   import { app, itemPath } from '../lib/store.svelte';
   import { seasonList, withdrawRequest } from '../lib/actions';
 
-  let all = $state<MediaRequest[] | null>(null);
+  let all = $state.raw<MediaRequest[] | null>(peek<MediaRequest[]>(paths.requests) ?? null);
   let error = $state('');
   $effect(() => {
     void app.dirty;
-    api.requests().then((r) => { all = r; error = ''; }).catch((e) => (error = e.message));
+    fresh<MediaRequest[]>(paths.requests).then((r) => { if (r) all = r.data; error = ''; }).catch((e) => (error = e.message));
   });
   const open = $derived(all?.filter((r) => r.status === 'open') ?? []);
   const closed = $derived(all?.filter((r) => r.status !== 'open') ?? []);
@@ -30,7 +32,7 @@
 {#snippet row(r: MediaRequest)}
   <li class="req">
     <button class="open" onclick={() => { app.navigate(itemPath(r.itemId)); }}>
-      <span class="art">{#if r.poster}<img src={r.poster} alt="" loading="lazy" />{/if}</span>
+      <span class="art">{#if r.poster}<Cover src={r.poster} />{/if}</span>
       <span class="text">
         <span class="name" translate="no">{r.title}{#if r.year}<span class="dim">{' '}({r.year})</span>{/if}</span>
         {#if r.seasons.length}<span class="small">{seasonList(r.seasons).replace('s', 'S')}</span>{/if}
@@ -77,7 +79,7 @@
   .req + .req { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
   .open { display: flex; align-items: center; gap: 14px; flex: 1 1 260px; min-width: 0; text-align: left; border-radius: var(--radius); }
   .art { flex: none; width: 48px; aspect-ratio: 2/3; border-radius: 6px; overflow: hidden; background: var(--panel-hi); }
-  .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .art :global(img) { width: 100%; height: 100%; object-fit: cover; display: block; }
   .text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .name { font-weight: 600; font-size: 16px; line-height: 1.25; }
   .small { font-size: 13px; }

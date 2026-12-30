@@ -7,6 +7,7 @@
   import { requestTitle, withdrawRequest } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
+  import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
 
   let { id, title, guide, nextId, onseason }: { id: string; title: string; guide: AnimeTitle; nextId?: string | null; onseason?: (n: number) => void } = $props();
@@ -108,7 +109,7 @@
         <li class:next={s.next && !only} class:off={!s.owned}>
           {#if !only}<span class="n">{i + 1}</span>{/if}
           <button class="what" onclick={() => open(s)}>
-            <span class="pic" style="--tile: {tileColor(s.title, app.theme)}">{#if s.poster}<img src={s.poster} alt="" loading="lazy" decoding="async" />{/if}</span>
+            <span class="pic" style="--tile: {tileColor(s.title, app.theme)}">{#if s.poster}<Cover src={s.poster} />{/if}</span>
             <span class="txt">
               <strong translate="no">{s.title}</strong>
               <span class="dim">
@@ -171,7 +172,6 @@
   .next .n { color: var(--accent-text); }
   .what { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left; }
   .pic { flex: none; width: 48px; height: 72px; border-radius: 5px; overflow: hidden; background: var(--tile); }
-  .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .off .pic { filter: grayscale(1) brightness(0.65); }
   .txt { min-width: 0; }
   .txt strong { display: block; font-size: 15.5px; line-height: 1.3; }

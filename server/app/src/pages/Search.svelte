@@ -1,20 +1,20 @@
 <script lang="ts">
   // One search for everything: what's in Lightcone first, then every other movie, show and anime
   // (TMDB). Before typing, rows and genres to browse.
-  import { api, type Discover, type Item, type Person, type Row as RowData } from '../lib/api';
+  import { api, type Discover, type DiscoverSearch, type Item, type Person, type Row as RowData } from '../lib/api';
   import Poster from '../components/Poster.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PersonRow from '../components/PersonRow.svelte';
   import Row from '../components/Row.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
-  import { fresh, peek } from '../lib/cache';
+  import { fresh, paths, peek, peekParts } from '../lib/cache';
   import { tv } from '../lib/tv';
 
   let q = $state(app.route.query.get('q') ?? '');
-  let mine = $state<Item[]>([]);
-  let more = $state<Item[]>([]);
-  let people = $state<Person[]>([]);
+  let mine = $state.raw<Item[]>([]);
+  let more = $state.raw<Item[]>([]);
+  let people = $state.raw<Person[]>([]);
   let page = $state(1);
   let pages = $state(1);
   let searched = $state(''); // the words the library's results are for
@@ -54,32 +54,43 @@
       looking = false;
       return;
     }
-    looking = ready;
+    // Asked before, say when coming back from a title: those results are up at once.
+    const had = peek<Item[]>(paths.search(query));
+    const parts = peekParts<DiscoverSearch>((p) => paths.discoverSearch(query, p));
+    if (had) {
+      mine = had;
+      searched = query;
+    }
+    if (parts.length) take(parts);
+    looking = ready && !parts.length;
     timer = window.setTimeout(async () => {
-      api.search(query).then((r) => {
-        if (n !== run) return;
-        mine = r;
+      fresh<Item[]>(paths.search(query)).then((r) => {
+        if (n !== run || !r) return;
+        mine = r.data;
         searched = query;
       }).catch((e) => { if (n === run) trouble = e.message; });
       if (!ready) return;
       try {
-        const r = await api.discoverSearch(query);
-        if (n !== run) return;
-        more = r.items;
-        people = r.people;
-        page = r.page;
-        pages = r.pages;
+        const r = await fresh<DiscoverSearch>(paths.discoverSearch(query));
+        if (n !== run || !r) return;
+        take([r.data, ...parts.slice(1)]);
         trouble = '';
       } catch (e) {
-        if (n !== run) return;
+        if (n !== run || parts.length) return;
         more = [];
         people = [];
         trouble = (e as Error).message;
       } finally {
         if (n === run) looking = false;
       }
-    }, 220);
+    }, had ? 0 : 220);
   });
+  function take(parts: DiscoverSearch[]) {
+    more = [...new Map(parts.flatMap((p) => p.items).map((i): [string, Item] => [i.id, i])).values()];
+    people = parts[0].people;
+    page = parts.at(-1)!.page;
+    pages = parts.at(-1)!.pages;
+  }
 
   // Titles TMDB matched by another name (a Japanese title, say) that the library has join the first group.
   const owned = $derived([...mine, ...more.filter((i) => i.source !== 'tmdb' && !mine.some((m) => m.id === i.id))]);
@@ -89,10 +100,10 @@
     const n = run;
     looking = true;
     try {
-      const r = await api.discoverSearch(q.trim(), page + 1);
-      if (n !== run) return;
-      more = [...more, ...r.items.filter((i) => !more.some((m) => m.id === i.id))];
-      page = r.page;
+      const r = await fresh<DiscoverSearch>(paths.discoverSearch(q.trim(), page + 1));
+      if (n !== run || !r) return;
+      more = [...more, ...r.data.items.filter((i) => !more.some((m) => m.id === i.id))];
+      page = r.data.page;
     } catch (e) {
       app.notify((e as Error).message, 'error');
     } finally {
