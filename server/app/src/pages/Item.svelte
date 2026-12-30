@@ -538,6 +538,9 @@
     background-position: center 20%;
     filter: saturate(1.1) brightness(0.42);
   }
+  /* A light theme has dark words: its backdrop is a tint, not a dark picture. */
+  :global(html[data-light='1']) .backdrop { opacity: 0.32; }
+  :global(html[data-light='1']) .bimg { filter: blur(34px) saturate(1.2) brightness(1.15); }
   .where {
     display: inline-block;
     margin: 10px 0 0;
