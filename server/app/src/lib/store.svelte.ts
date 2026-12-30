@@ -102,6 +102,7 @@ class AppState {
 
   navigate(path: string, replace = false) {
     if (path === location.pathname + location.search) return;
+    this.wentBack = false;
     this.leave();
     // Pages may have noted a choice in their own address (Browse, Search).
     if (!over(this.route)) this.pageUrl = location.pathname + location.search;
@@ -132,8 +133,12 @@ class AppState {
     else this.navigate(fallback, true);
   }
 
+  /** The last move was back to an earlier page. */
+  wentBack = false;
+
   onPop() {
     this.leave();
+    this.wentBack = (mark()?.depth ?? 0) < this.depth;
     this.depth = mark()?.depth ?? 0;
     this.returningTitle = this.titleScrolls.get(this.depth) ?? 0;
     this.show(this.scrolls.get(this.depth) ?? 0);

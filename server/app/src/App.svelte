@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, whenUnpaired, type Account, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
   import { dropCovers } from './lib/covers';
   import { forgetPages, warmTabs } from './lib/cache';
   import { edgeSwipe } from './lib/gestures';
-  import { pageIn } from './lib/motion';
+  import { turnPage } from './lib/motion';
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
   import ItemMenu from './components/ItemMenu.svelte';
@@ -55,12 +55,30 @@
   const r = $derived(app.here);
   const playing = $derived(app.route.name === 'play');
   $effect.pre(() => { app.full = tv.on; });
-  // Another page eases in. Settings moves only its own pane.
+  // The old page moves out and the new one in, the way the menu goes: up and down beside a side menu,
+  // sideways over a tab bar and for pages a level down. Settings moves only its own pane.
   const pageKey = $derived(r.name + (r.name === 'settings' && app.size === 'regular' ? '' : JSON.stringify(r.params)));
-  let shown = '';
+  let shown = '', shownName = '', arrive: (() => void) | null = null;
+  const order = $derived(app.size === 'compact'
+    ? ['home', 'movies', 'shows', 'anime', 'search', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']
+    : ['search', 'home', 'movies', 'shows', 'anime', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']);
+  $effect.pre(() => {
+    const key = pageKey, name = r.name;
+    untrack(() => {
+      if (shown && shown !== key && main && !playing) {
+        const a = order.indexOf(shownName), b = order.indexOf(name);
+        const tabs = a >= 0 && b >= 0 && a !== b;
+        const n = tabs ? Math.sign(b - a) : app.wentBack ? -1 : 1;
+        arrive = turnPage(main, tabs && app.size !== 'compact' ? { x: 0, y: n } : { x: n, y: 0 });
+      }
+      shown = key;
+      shownName = name;
+    });
+  });
   $effect(() => {
-    if (shown && shown !== pageKey) pageIn(main);
-    shown = pageKey;
+    void pageKey;
+    arrive?.();
+    arrive = null;
   });
   // Pages that are a level down from a tab get the edge swipe back.
   const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
@@ -243,7 +261,10 @@
     position: relative;
     z-index: 1;
     min-height: 100dvh;
+    overflow-x: clip; /* a page coming in from the side */
   }
+  :global(.page-gone) { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+  :global(.page-gone *) { animation: none !important; transition: none !important; }
   main {
     min-height: 100dvh;
     background: transparent;
