@@ -46,6 +46,7 @@
 <button
   class="tile"
   class:wide
+  class:bundle
   style="--tile: {color}"
   onclick={open}
   use:longpress={() => menu.open(item)}
@@ -127,6 +128,18 @@
     border: var(--hairline) solid var(--line);
     box-shadow: 0 var(--bevel) 0 rgba(0, 0, 0, 0.5), 0 10px 24px -14px rgba(0, 0, 0, 0.8);
   }
+  /* A category: only its cases, no card. Beside ordinary posters it stands on the same line. */
+  .bundle { height: 100%; justify-content: flex-end; }
+  .bundle .art {
+    aspect-ratio: auto;
+    overflow: visible;
+    clip-path: none;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .bundle .art::after { display: none; }
   .wide .art {
     aspect-ratio: 16 / 9;
   }

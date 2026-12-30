@@ -12,6 +12,8 @@
     if (wide) return s === 'compact' ? 260 : s === 'medium' ? 280 : 320;
     return s === 'compact' ? 118 : s === 'medium' ? 132 : 158;
   });
+  /** Shelves of categories: cases side by side need more room than one poster. */
+  const bundles = $derived(!wide && items.some((i) => (i.covers?.length ?? 0) > 1));
   let scroller = $state<HTMLDivElement>(null!);
   let atStart = $state(true);
   let atEnd = $state(true);
@@ -34,7 +36,7 @@
 </script>
 
 {#if items.length}
-  <section class="shelf" style="--w: {width}px" class:wide>
+  <section class="shelf" style="--w: {bundles ? Math.round(width * 1.2) : width}px" class:wide class:bundles>
     <header>
       <h2 class="label">{title}</h2>
       {#if onmore}<button class="more label" onclick={onmore}>See all</button>{/if}
@@ -92,6 +94,7 @@
       transition: opacity 0.15s, background-color 0.15s;
     }
     :global(html:not(.tv)) .wide .arrow { top: calc(var(--w) * 0.28 - 20px); }
+    :global(html:not(.tv)) .bundles .arrow { top: calc(var(--w) * 0.56 - 20px); }
     .left { left: calc(var(--gutter) - 21px); }
     .right { right: calc(var(--gutter) - 21px); }
     .rail:hover .arrow { opacity: 1; }
@@ -104,6 +107,7 @@
     scroll-snap-type: x proximity;
     scroll-padding: 0 var(--gutter);
   }
+  .bundles .track { gap: 18px; }
   .cell {
     flex: 0 0 var(--w);
     width: var(--w);

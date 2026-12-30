@@ -181,7 +181,7 @@
     <section class="info">
      <div class="stay">
       <div class="head">
-        <div class="poster chamfer">
+        <div class="poster chamfer" class:cases={(item.covers?.length ?? 0) > 1}>
           {#if (item.covers?.length ?? 0) > 1}<CaseBundle covers={item.covers!} />
           {:else if item.poster}<img src={item.poster} alt="" />{:else}<Poster {item} showTitle={false} />{/if}
         </div>
@@ -542,7 +542,8 @@
     box-shadow: 0 26px 50px -18px rgba(0, 0, 0, 0.85);
     border: var(--hairline) solid var(--line);
   }
-  .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .poster.cases { width: clamp(150px, 26vw, 250px); aspect-ratio: auto; overflow: visible; clip-path: none; border: 0; box-shadow: none; }
+  .poster:not(.cases) > img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .titles { min-width: 0; padding-bottom: 4px; }
   .kicker {
     display: inline-block;
