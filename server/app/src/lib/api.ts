@@ -37,6 +37,7 @@ export interface Item {
   added?: string | null;
   /** A title the library doesn't have that someone asked for: "open", "declined" or "available". */
   request?: string | null;
+  anime?: boolean | null;
 }
 
 export interface Row { id: string; title: string; wide: boolean; items: Item[] }
@@ -140,7 +141,9 @@ export interface PlayResponse {
   markers: Marker[];
   reason: string;
   chapters: { start: number; title?: string | null }[];
-  choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null } | null;
+  choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null; skipIntro?: boolean | null; skipFiller?: boolean } | null;
+  /** Dubbed anime: show only a track for signs and songs. */
+  signsOnly?: boolean;
   audioDelay: number;
   quality: string;
   canConvert: boolean;
@@ -356,6 +359,8 @@ export type AppSettings = Record<string, any> & {
   subtitleScale: number;
   upNextSeconds: number;
   autoSkipIntro: boolean;
+  animeTitles?: 'english' | 'romaji' | 'japanese';
+  animeAudio?: '' | 'sub' | 'dub';
   musicTab: boolean;
   demoLibrary: boolean;
   projectorIntro: boolean;

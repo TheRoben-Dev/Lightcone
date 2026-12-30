@@ -101,6 +101,12 @@ public sealed record AppSettings
     /// <summary>Jump past marked intros without a press.</summary>
     public bool AutoSkipIntro { get; init; }
 
+    /// <summary>What anime is called on the site: "english" (as in the library), "romaji" or "japanese".</summary>
+    public string AnimeTitles { get; init; } = "english";
+
+    /// <summary>How anime plays on the site when a title has no choice of its own: "sub", "dub", or empty for the usual languages.</summary>
+    public string AnimeAudio { get; init; } = "";
+
     /// <summary>Seconds the Up next card counts down before the next episode plays; 0 = no autoplay.</summary>
     public int UpNextSeconds { get; init; } = 10;
 

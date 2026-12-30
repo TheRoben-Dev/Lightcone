@@ -9,6 +9,7 @@
     { id: 'home', path: '/', label: 'Home', icon: 'home' },
     { id: 'movies', path: '/movies', label: 'Movies', icon: 'film' },
     { id: 'shows', path: '/shows', label: 'Shows', icon: 'tv' },
+    { id: 'anime', path: '/anime', label: 'Anime', icon: 'anime' },
     ...(app.settings?.musicTab ? [{ id: 'music', path: '/music', label: 'Music', icon: 'music' }] : []),
     ...(app.clips ? [{ id: 'clips', path: '/clips', label: 'Clips', icon: 'gamepad' }] : []),
     { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },

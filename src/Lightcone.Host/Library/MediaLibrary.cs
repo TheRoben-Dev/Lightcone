@@ -84,6 +84,21 @@ public sealed partial class MediaLibrary
         }
     }
 
+    /// <summary>
+    /// Says which movies and shows are anime, when a host gives anime a place of its own: they then
+    /// stay out of the automatic collections and the Movies and Shows shelves. Null: nothing is set apart.
+    /// </summary>
+    public Func<MediaItem, bool>? Anime { get; set; }
+
+    public bool IsAnime(MediaItem item) =>
+        Anime is { } anime && (item.Kind is MediaKind.Movie or MediaKind.Show ? anime(item)
+            : item is { Kind: MediaKind.Episode, ParentId: { } show } && Find(show) is { } s && anime(s));
+
+    /// <summary>Episodes to pass over when picking what plays next (filler someone chose to skip).</summary>
+    public Func<MediaItem, bool>? PassOver { get; set; }
+
+    private bool Wanted(MediaItem episode) => PassOver?.Invoke(episode) != true;
+
     private bool Visible(MediaItem i) => _music || !i.IsMusic;
 
     public IReadOnlyList<IMediaSource> Sources => _sources;
@@ -351,6 +366,7 @@ public sealed partial class MediaLibrary
         var children = Children(container.Id).Where(c => c.Playable).ToList();
         var regular = children.Where(c => c.Season != 0).ToList();
         return children.FirstOrDefault(c => PositionOf(c) != null && !IsWatched(c))
+            ?? regular.FirstOrDefault(c => !IsWatched(c) && Wanted(c))
             ?? regular.FirstOrDefault(c => !IsWatched(c))
             ?? children.FirstOrDefault(c => !IsWatched(c))
             ?? regular.FirstOrDefault() ?? children.FirstOrDefault();
@@ -478,7 +494,7 @@ public sealed partial class MediaLibrary
 
     /// <summary>The episode or track after this one in its show or album, if any.</summary>
     public MediaItem? NextAfter(MediaItem item) =>
-        item.ParentId == null ? null : Children(item.ParentId).SkipWhile(c => c.Id != item.Id).Skip(1).FirstOrDefault(c => c.Playable);
+        item.ParentId == null ? null : Children(item.ParentId).SkipWhile(c => c.Id != item.Id).Skip(1).FirstOrDefault(c => c.Playable && Wanted(c));
 
     /// <summary>
     /// Next episodes of shows being watched: the first unwatched episode after the last watched
@@ -501,7 +517,7 @@ public sealed partial class MediaLibrary
             {
                 continue;
             }
-            var next = eps.Skip(last + 1).FirstOrDefault(e => !IsWatched(e));
+            var next = eps.Skip(last + 1).FirstOrDefault(e => !IsWatched(e) && Wanted(e));
             if (next != null)
             {
                 result.Add((next, Progress.WatchedAt(eps[last].Id) ?? DateTime.MinValue, show.Added));
@@ -905,7 +921,7 @@ public sealed partial class MediaLibrary
         foreach (var kind in new[] { MediaKind.Movie, MediaKind.Show })
         {
             var what = kind == MediaKind.Movie ? "movies" : "shows";
-            var ofKind = titles.Where(t => t.Kind == kind).ToList();
+            var ofKind = titles.Where(t => t.Kind == kind && !IsAnime(t)).ToList();
             foreach (var g in ofKind.SelectMany(t => t.Genres.Select(genre => (genre, t))).GroupBy(x => x.genre, StringComparer.CurrentCultureIgnoreCase)
                          .Where(g => g.Count() >= min).OrderByDescending(g => g.Count()))
             {
@@ -1009,7 +1025,7 @@ public sealed partial class MediaLibrary
     /// </summary>
     public IReadOnlyList<HomeRow> CollectionShelves(MediaKind of)
     {
-        var all = Collections(of);
+        var all = Collections(of).Where(c => !AllAnime(c.Id)).ToList();
         var server = all.Where(c => ShelfOf(c.Id) == "server").ToList();
         var servers = server.SelectMany(c => c.SourceName.Split(", ")).Distinct().ToList();
         var shelves = new (string Id, string Title)[]
@@ -1032,6 +1048,11 @@ public sealed partial class MediaLibrary
         }
         return rows;
     }
+
+    private bool AllAnime(string collectionId) => Anime != null && CollectionItems(collectionId) is { Count: > 0 } items && items.All(IsAnime);
+
+    /// <summary>Collections with nothing but anime in them (they're left out of the Movies and Shows shelves).</summary>
+    public IReadOnlyList<MediaItem> AnimeCollections() => Collections().Where(c => !IsFestival(c.Id) && AllAnime(c.Id)).ToList();
 
     /// <summary>Server collections and franchises a title is in (what its page shows as "In …").</summary>
     public IReadOnlyList<MediaItem> SeriesWith(MediaItem item)

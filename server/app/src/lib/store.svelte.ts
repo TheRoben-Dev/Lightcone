@@ -18,6 +18,7 @@ function parse(): Route {
   if (seg[0] === 'clips' && seg[1]) return { name: 'clip', params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'anime') return { name: 'anime', params: { section: seg[1] ?? '', pick: decodeURIComponent(seg.slice(2).join('/')) }, query };
   return { name: seg[0], params: {}, query };
 }
 

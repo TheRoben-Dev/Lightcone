@@ -4,9 +4,11 @@ namespace Lightcone.Host.Library;
 
 /// <summary>
 /// Audio and subtitle choices remembered for a show (or a movie), plus its playback speed and
-/// subtitle / audio delay (seconds) when they were changed from the default.
+/// subtitle / audio delay (seconds) when they were changed from the default, and whether its
+/// openings and endings (null = as in Settings) and its filler episodes are skipped.
 /// </summary>
-public sealed record TrackChoice(string? Audio, string? Subtitle, bool SubtitlesOff, double? Speed = null, double? SubDelay = null, double? AudioDelay = null);
+public sealed record TrackChoice(string? Audio, string? Subtitle, bool SubtitlesOff, double? Speed = null, double? SubDelay = null, double? AudioDelay = null,
+    bool? SkipIntro = null, bool SkipFiller = false);
 
 /// <summary>A collection made in Lightcone: a name and the items in it, in the order added.</summary>
 public sealed record UserCollection(string Id, string Name, List<string> Items);
@@ -78,6 +80,21 @@ public sealed class UserLists
                 AudioDelay = Keep(audioDelay, old.AudioDelay, 0),
             };
             Save();
+        }
+    }
+
+    /// <summary>Remembers what to pass over in a show (null arguments keep the old value).</summary>
+    public void RememberSkips(string key, bool? intro = null, bool? filler = null)
+    {
+        lock (_gate)
+        {
+            var old = _tracks.GetValueOrDefault(key) ?? new TrackChoice(null, null, false);
+            _tracks[key] = old with { SkipIntro = intro ?? old.SkipIntro, SkipFiller = filler ?? old.SkipFiller };
+            Save();
+        }
+        if (filler != null)
+        {
+            Changed?.Invoke();  // what's up next is another episode now
         }
     }
 

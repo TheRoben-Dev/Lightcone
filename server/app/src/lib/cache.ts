@@ -70,6 +70,7 @@ export const paths = {
   home: '/api/home',
   watchlist: '/api/watchlist',
   memories: '/api/memories',
+  anime: '/api/anime',
   library: (kind: string, v: LibraryView) => `/api/library/${kind}?sort=${v.sort}&desc=${v.desc}&filter=${v.filter}`,
 };
 
@@ -77,7 +78,7 @@ export const paths = {
 export function warmTabs() {
   const mine = visit;
   setTimeout(async () => {
-    const list = [paths.home, paths.library('movie', libraryView('movie')), paths.library('show', libraryView('show')), paths.watchlist, paths.memories];
+    const list = [paths.home, paths.library('movie', libraryView('movie')), paths.library('show', libraryView('show')), paths.anime, paths.watchlist, paths.memories];
     for (const p of list) {
       if (mine !== visit || app.playing) return;
       if (!pages.has(p)) await fresh(p).catch(() => {});

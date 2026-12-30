@@ -40,6 +40,9 @@ public sealed record MediaItem
 
     public DateTime Added { get; init; }
 
+    /// <summary>When it first came out (an episode's air date, a film's premiere, a show's first episode), when the source knows it.</summary>
+    public DateTime? Aired { get; init; }
+
     public required string SourceId { get; init; }
     public required string SourceName { get; init; }
 

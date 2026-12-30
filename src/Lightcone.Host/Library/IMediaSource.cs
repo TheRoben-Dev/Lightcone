@@ -110,6 +110,9 @@ public interface IMediaSource
     /// <summary>Seek preview thumbnails for an item, once <see cref="PrepareAsync"/> found them; null when the server has none.</summary>
     SeekPreview? PreviewOf(string itemId) => null;
 
+    /// <summary>The languages of an item's audio tracks ("jpn", "eng"), or null when the source can't say.</summary>
+    Task<IReadOnlyList<string>?> AudioLanguagesAsync(MediaItem item, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>?>(null);
+
     Task RefreshAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     /// <summary>Whether this server can send its titles to another player.</summary>

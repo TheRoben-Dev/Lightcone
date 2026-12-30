@@ -24,6 +24,12 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
 
     private readonly LibraryIndex _index = new(tmdb);
 
+    internal LibraryIndex Index => _index;
+
+    /// <summary>Whether the person asking has an open request for a title ("tv:1"), or for one season of it.</summary>
+    internal bool Requested(string key, int? season) =>
+        requests.Get(key) is { IsOpen: true } r && r.People.Contains(Cur.Account.Id) && (season is not { } n || r.Seasons.Count == 0 || r.Seasons.Contains(n));
+
     private sealed record TitleId(MediaKind Kind, int Id)
     {
         public string Type => Kind == MediaKind.Show ? "tv" : "movie";

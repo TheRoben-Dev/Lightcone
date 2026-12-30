@@ -6,7 +6,19 @@
   import { app, itemPath } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
 
+  import { moveAnime } from '../lib/anime';
+
   const item = $derived(menu.item);
+  async function move(id: string, to: boolean) {
+    menu.close();
+    try {
+      await moveAnime(id, to);
+      app.notify(to ? 'Moved to Anime' : 'Moved out of Anime', 'good');
+      app.dirty++;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
   const resumable = $derived(!!item?.position && !item.watched);
 
   function run(fn: () => void) {
@@ -45,6 +57,9 @@
       {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
         {#if item.kind === 'show'}<button class="row" onclick={() => run(() => shuffleShow(item))}><Icon name="shuffle" /><span>Shuffle episodes</span></button>{/if}
         <button class="row" onclick={() => run(() => (app.collecting = item))}><Icon name="collection" /><span>Collections…</span></button>
+      {/if}
+      {#if app.isAdmin && (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
+        <button class="row" onclick={() => move(item.id, !item.anime)}><Icon name="anime" /><span>{item.anime ? 'Not anime' : 'Move to Anime'}</span></button>
       {/if}
       {#if item.playable && item.source !== 'demo' && (item.kind === 'movie' || item.kind === 'episode') && !tv.on}
         <button class="row" onclick={() => run(() => (app.downloading = item))}><Icon name="download" /><span>Download…</span></button>

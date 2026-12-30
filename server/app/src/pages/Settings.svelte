@@ -491,6 +491,7 @@
               <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
             </div>
             <TmdbCredit />
+            <p class="dim small">Which titles are anime comes from <a href="https://github.com/Anime-Lists/anime-lists" target="_blank" rel="noopener">Anime-Lists</a>. Story arcs and filler come from <a href="https://skipthefiller.com" target="_blank" rel="noopener">SkipTheFiller</a> (CC BY 4.0).</p>
             {#if log}<pre class="log">{log}</pre>{/if}
           </div>
         {/if}

@@ -2,7 +2,8 @@
   // The picture of a category (a genre, a decade, a director...): a few of its titles as DVD cases
   // fanned out, the first one in front. No card behind them. A case is one flat box: slim,
   // rounded black plastic with the sleeve inside it. No 3D layers, blur or movement, so a shelf of them stays cheap on a phone.
-  let { covers }: { covers: string[] } = $props();
+  // `label`: a Japanese paper strip (an obi) round the front case, as anime releases have.
+  let { covers, label }: { covers: string[]; label?: string } = $props();
   // Back to front, so the front case paints last.
   const cases = $derived(covers.slice(0, 3).map((src, i) => ({ src, i })).reverse());
   const hide = (e: Event) => ((e.currentTarget as HTMLImageElement).hidden = true);
@@ -10,7 +11,7 @@
 
 <div class="bundle" class:two={cases.length === 2} aria-hidden="true">
   {#each cases as c (c.i)}
-    <span class="case c{c.i}"><img src={c.src} alt="" loading="lazy" decoding="async" onerror={hide} /></span>
+    <span class="case c{c.i}"><img src={c.src} alt="" loading="lazy" decoding="async" onerror={hide} />{#if label && c.i === 0}<span class="obi"><b lang="ja" translate="no" class:long={label.length > 6}>{label}</b></span>{/if}</span>
   {/each}
 </div>
 
@@ -19,6 +20,7 @@
     position: relative;
     width: 100%;
     aspect-ratio: 100 / 103;
+    container-type: inline-size;
   }
   .case {
     position: absolute;
@@ -44,6 +46,27 @@
     object-fit: cover;
     border-radius: 1px;
   }
+  .obi {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 24%;
+    display: flex;
+    justify-content: center;
+    padding-top: 9%;
+    border-radius: 2px 0 0 2px;
+    background: linear-gradient(#f3ede4 84%, #c8242f 84%);
+    color: #17110f;
+    box-shadow: 1px 0 3px rgba(0, 0, 0, 0.45);
+  }
+  .obi b {
+    writing-mode: vertical-rl;
+    font: 900 9.4cqw/1 'Zen Labels', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans JP', sans-serif;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+  .obi b.long { font-size: 8cqw; letter-spacing: 0; }
   /* Clear plastic over it: the hinge's groove, a soft gloss and a lit rim. */
   .case::after {
     content: '';

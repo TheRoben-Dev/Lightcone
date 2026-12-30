@@ -23,6 +23,8 @@
   font-display: swap;
   unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
 }
+/* Only the characters of the labels in lib/anime.ts (seasons and genres on the paper strips). */
+@font-face { font-family: 'Zen Labels'; src: url('/fonts/ZenKakuGothicNew-labels.woff2') format('woff2'); font-weight: 900; font-display: swap; }
 @font-face { font-family: 'Inter'; src: url('/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: 'JetBrains Mono'; src: url('/fonts/JetBrainsMono.ttf') format('truetype'); font-weight: 100 800; font-display: swap; }
 @font-face { font-family: 'Instrument Serif'; src: url('/fonts/InstrumentSerif-Regular.ttf') format('truetype'); font-display: swap; }

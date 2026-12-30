@@ -13,6 +13,7 @@
   import AddMedia from './pages/AddMedia.svelte';
   import Home from './pages/Home.svelte';
   import Library from './pages/Library.svelte';
+  import AnimePage from './pages/Anime.svelte';
   import Item from './pages/Item.svelte';
   import Search from './pages/Search.svelte';
   import Browse from './pages/Browse.svelte';
@@ -50,7 +51,7 @@
   const r = $derived(app.route);
   const playing = $derived(r.name === 'play');
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'requests' || r.name === 'clip' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'requests' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -156,6 +157,8 @@
           {#key 'movie'}<Library kind="movie" />{/key}
         {:else if r.name === 'shows'}
           {#key 'show'}<Library kind="show" />{/key}
+        {:else if r.name === 'anime'}
+          <AnimePage section={r.params.section} pick={r.params.pick} />
         {:else if r.name === 'music'}
           {#key 'album'}<Library kind="album" />{/key}
         {:else if r.name === 'clips'}

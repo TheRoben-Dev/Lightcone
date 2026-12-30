@@ -67,6 +67,9 @@ public sealed class Households
 
     public IEnumerable<Household> Loaded => _all.Values;
 
+    /// <summary>Called for each library as it's opened (Anime sorts its titles out).</summary>
+    public Action<Lightcone.Host.Library.MediaLibrary>? Opened { get; set; }
+
     public Household Get(Account account)
     {
         var h = _all.GetOrAdd(account.Id, _ => Create(account));
@@ -96,6 +99,7 @@ public sealed class Households
             host.SaveSettings(host.Settings with { DemoLibrary = false });
             host.ApplyDemo(false);
         }
+        Opened?.Invoke(host.Library);
         var extras = new Extras();
         var h = new Household
         {

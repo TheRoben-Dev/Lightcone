@@ -56,6 +56,9 @@ public sealed record PlayResponse(
 {
     public IReadOnlyList<Chapter> Chapters { get; init; } = [];
 
+    /// <summary>Dubbed anime: only a subtitle track for signs and songs shows by itself.</summary>
+    public bool SignsOnly { get; init; }
+
     /// <summary>Tracks, speed and delays remembered for this show or movie.</summary>
     public TrackChoice? Choice { get; init; }
 
@@ -396,10 +399,16 @@ public sealed class Streams : IDisposable
         var choice = item.Kind is MediaKind.Movie or MediaKind.Episode && !Extras.Is(item.Id) ? _host.Library.Lists.TrackChoice(LibraryApi.ChoiceKey(item)) : null;
         var delay = Math.Clamp(req.AudioDelay ?? choice?.AudioDelay ?? 0, -10, 10);
         var res = await StartAsync(req, item, url, choice, delay, device, ct);
-        return res == null ? null : res with
+        if (res == null)
+        {
+            return null;
+        }
+        var (tracks, signs) = AnimeTracks.Subtitles(choice, _host.Settings, _host.Library.IsAnime(item), res.AudioTracks.FirstOrDefault(a => a.Index == res.Audio)?.Language);
+        return res with
         {
             Chapters = ProbeOf(item.Id)?.Chapters ?? [],
-            Choice = choice,
+            Choice = tracks,
+            SignsOnly = signs,
             AudioDelay = res.Mode is "remux" or "transcode" ? delay : 0,
             Quality = QualityFor(req, item).Id,
             CanConvert = _host.Library.CanConvert(item),
@@ -442,7 +451,7 @@ public sealed class Streams : IDisposable
                     $"/stream/{id}/p?u={B64(conv)}", 0, duration, null, [], [], markers, "The file couldn't be read, so the media server converts it.");
         }
 
-        var audio = PickAudio(probe, req.Audio, choice?.Audio is { } lang ? [lang, .. _host.Settings.AudioLanguages] : _host.Settings.AudioLanguages);
+        var audio = PickAudio(probe, req.Audio, AnimeTracks.Audio(choice, _host.Settings, _host.Library.IsAnime(item)));
         // Music: the file as it is when the browser plays it, else AAC in an audio-only HLS stream.
         if (item.IsMusic)
         {

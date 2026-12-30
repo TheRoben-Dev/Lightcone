@@ -55,6 +55,16 @@ var tmdb = new Tmdb(http, opts.DataDir, opts.CacheDir, server.MetadataLanguage, 
     Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_API"), Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_IMAGES"));
 var push = new WebPush(http, opts.DataDir);
 var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households);
+var animeLists = new AnimeLists(http, opts.DataDir, opts.CacheDir, Environment.GetEnvironmentVariable("LIGHTCONE_ANIME_LISTS"));
+var anime = new Anime(animeLists, tmdb, discover);
+households.Opened = anime.Attach;
+animeLists.Changed += () =>
+{
+    foreach (var h in households.Loaded)
+    {
+        h.Host.Library.NotifyChanged();
+    }
+};
 var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
 var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
 clips.Start();
@@ -290,7 +300,8 @@ app.MapGet("/api/library/{kind}", (string kind, string? sort, bool? desc, string
     var wf = Enum.TryParse<WatchFilter>(filter, true, out var f) ? f : WatchFilter.All;
     return Results.Ok(new
     {
-        items = Cur.Map.Items(Cur.Host.Library.Section(k, sk, desc ?? false, wf)),
+        // Anime has a page of its own.
+        items = Cur.Map.Items(Cur.Host.Library.Section(k, sk, desc ?? false, wf).Where(i => !Cur.Host.Library.IsAnime(i))),
         shelves = k is MediaKind.Movie or MediaKind.Show ? Cur.Host.Library.CollectionShelves(k).Select(Cur.Map.Row) : [],
         sorts = Enum.GetNames<SortKey>(),
         filters = Enum.GetNames<WatchFilter>(),
@@ -1189,6 +1200,8 @@ LibraryApi.Map(app, http);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
 discover.Map(app);
+anime.Map(app);
+_ = Task.Run(() => animeLists.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => discover.RunAsync(app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------

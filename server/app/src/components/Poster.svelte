@@ -14,7 +14,9 @@
     wide = false,
     showTitle = true,
     onpress,
-  }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void } = $props();
+    note,
+    flag,
+  }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void; /** The line under the title, when it isn't the year. */ note?: string; /** A word on the art ("Airing"). */ flag?: string } = $props();
 
   let loaded = $state(false);
   let failed = $state(false);
@@ -32,7 +34,7 @@
       : item.title,
   );
   const sub = $derived(
-    item.kind === 'episode'
+    note !== undefined ? note : item.kind === 'episode'
       ? `${item.season != null ? `S${item.season} · ` : ''}E${item.index ?? '?'}${item.title ? ' · ' + item.title : ''}`
       : (item.year ? String(item.year) : item.subtitle ?? ''),
   );
@@ -75,6 +77,7 @@
     {:else if item.unwatched}
       <span class="badge">{item.unwatched}</span>
     {/if}
+    {#if flag}<span class="flag">{flag}</span>{/if}
     {#if item.request === 'open'}
       <span class="asked">Requested</span>
     {/if}
@@ -227,6 +230,18 @@
     font-size: 12px;
     font-weight: 700;
     text-align: center;
+  }
+  .flag {
+    position: absolute;
+    left: 7px;
+    bottom: 7px;
+    padding: 4px 8px;
+    border-radius: 11px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12px;
+    line-height: 1.15;
+    font-weight: 700;
   }
   .badge.tick {
     background: var(--accent);

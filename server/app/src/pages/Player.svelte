@@ -125,6 +125,9 @@
   const offset = $derived(res?.offset ?? 0);
   const duration = $derived(res?.duration || item?.duration || 0);
   const now = $derived(scrubbing ?? offset + local);
+  /** Openings are skipped: as picked for this show, else as in Settings. */
+  const skipIntro = $derived(res?.choice?.skipIntro ?? !!app.settings?.autoSkipIntro);
+  let left = false;
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
   const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
@@ -338,7 +341,7 @@
       }
     }
     // Subtitles: keep what was picked before a restart, else what's remembered or preferred.
-    const pick = subPicked ? (r.subtitles.some((s) => s.index === keepSub) ? keepSub : null) : r.choice?.subtitlesOff ? null : wantedSub();
+    const pick = subPicked ? (r.subtitles.some((s) => s.index === keepSub) ? keepSub : null) : r.signsOnly ? signs() : r.choice?.subtitlesOff ? null : wantedSub();
     if (pick != null) setSubtitle(pick);
     clearInterval(reportTimer);
     reportTimer = window.setInterval(() => report(paused ? 'paused' : 'playing'), 10000);
@@ -357,6 +360,8 @@
     const track = lang ? (res.subtitles.find((s) => langIs(s.language, lang) && !s.forced) ?? res.subtitles.find((s) => langIs(s.language, lang))) : res.subtitles.find((s) => s.forced);
     return track?.index ?? null;
   }
+  /** A dub's track for signs and songs, if the file has one. */
+  const signs = () => (res?.subtitles.find((s) => s.forced || /\bsigns?\b|\bsongs?\b/i.test(s.title ?? ''))?.index ?? null);
   /** Picked by hand: shown, and remembered for this show or film. */
   function pickSub(index: number | null) {
     subPicked = true;
@@ -713,7 +718,16 @@
     local = video.currentTime;
     if (video.buffered.length) buffered = offset + video.buffered.end(video.buffered.length - 1);
     // Skip intro by itself when asked to.
-    if (marker?.kind === 'intro' && app.settings?.autoSkipIntro) seek(marker.end);
+    if (marker?.kind === 'intro' && skipIntro) seek(marker.end);
+    // This show's endings too: on to what's behind them, or to the next episode.
+    if (marker?.kind === 'credits' && res?.choice?.skipIntro && !session.sleepAtEnd && !still && !scrubbing) {
+      if (!marker.final) seek(marker.end);
+      else if (nextEp && !left) {
+        left = true;
+        autoNext();
+        return;
+      }
+    }
     // Up next card over the end credits.
     const secs = app.settings?.upNextSeconds ?? 10;
     const creditsStart = res?.markers.find((m) => m.kind === 'credits' && m.final)?.start ?? duration - 25;
@@ -1089,7 +1103,7 @@
     </div>
 
     <div class="bottom">
-      {#if marker && !(marker.kind === 'intro' && app.settings?.autoSkipIntro)}
+      {#if marker && !(marker.kind === 'intro' && skipIntro)}
         <button class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
       <div class="seek">

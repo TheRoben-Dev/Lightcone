@@ -19,6 +19,8 @@
   import FixSheet from '../components/FixSheet.svelte';
   import { music } from '../lib/music.svelte';
   import CastSheet from '../components/CastSheet.svelte';
+  import AnimeGuide from '../components/AnimeGuide.svelte';
+  import { animeChoice, animeTitlePath, nameOf, type AnimeTitle } from '../lib/anime';
   let casting = $state(false);
 
   let { id }: { id: string } = $props();
@@ -60,7 +62,38 @@
   });
 
   const item = $derived(page?.item);
-  const title = $derived(item?.title ?? '');
+
+  // Anime: Japanese title, watch order, story arcs, and how it plays.
+  let guide = $state.raw<AnimeTitle | null>(null);
+  $effect(() => {
+    void app.dirty;
+    const current = id;
+    if (!item?.anime || item.notInLibrary) return;
+    const path = animeTitlePath(current);
+    const have = peek<AnimeTitle | null>(path);
+    if (have) guide = have;
+    fresh<AnimeTitle | null>(path).then((r) => { if (r && current === id) guide = r.data; }).catch(() => {});
+  });
+  const title = $derived(item ? (guide ? nameOf({ title: item.title, romaji: guide.romaji, japanese: guide.japanese }) : item.title) : '');
+  /** The other name, under the title: Japanese, or the library's own when that one is on top. */
+  const otherName = $derived(!guide || !item ? '' : title === guide.japanese ? item.title : (guide.japanese ?? ''));
+  async function choose(b: { audio?: 'sub' | 'dub'; skipIntro?: boolean }) {
+    if (!item || !guide) return;
+    guide = { ...guide, ...b };
+    try {
+      await animeChoice({ id: item.id, ...b });
+      app.dirty++;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
+  let episodesAt = $state<HTMLElement | null>(null);
+  function toSeason(n: number) {
+    const s = page?.seasons?.find((x) => (x.number ?? 1) === n);
+    if (!s) return;
+    season = s.key;
+    episodesAt?.scrollIntoView({ behavior: app.settings?.reduceMotion ? 'auto' : 'smooth', block: 'start' });
+  }
   const spoilers = $derived(!!app.settings?.hideSpoilers);
   const current = $derived(page?.seasons?.find((s) => s.key === season) ?? null);
   const target = $derived<Item | null>(item ? (item.playable ? item : page?.next ?? null) : null);
@@ -192,7 +225,8 @@
             <span class="kicker label">Collection</span>
           {/if}
           <h1 class="label" translate="no">{title}</h1>
-          <p class="meta dim">{meta}</p>
+          {#if otherName && otherName !== title}<p class="other" translate="no" lang={otherName === guide?.japanese ? 'ja' : undefined}>{otherName}</p>{/if}
+          <p class="meta dim">{meta}{#if guide?.studio}<span translate="no">{` · ${guide.studio}`}</span>{/if}</p>
           {#if item.source === 'tmdb'}<p class="where">{outDate ? `Out ${outDate}` : 'Not in Lightcone'}</p>{/if}
           {#if item.genres?.length}<p class="genres dim">{item.genres.slice(0, 4).join(' · ')}</p>{/if}
         </div>
@@ -264,7 +298,7 @@
         {/if}
       </div>
       {#if about?.request?.status === 'declined' && item.source === 'tmdb'}<p class="dim credit">An earlier request for this was declined.</p>{/if}
-      {#if missing.length}
+      {#if missing.length && !guide?.order.some((s) => s.kind === 'season' && !s.owned)}
         <div class="missing panel">
           <span>Lightcone is missing {seasonList(missing)}.</span>
           {#if askedMissing && asked?.mine}
@@ -287,6 +321,19 @@
       {#if directors.length}<p class="credit"><span class="dim">Directed by</span> {#each directors as d, i}{i ? ', ' : ''}<button class="plink" translate="no" onclick={() => openPerson(d)}>{d.name}</button>{/each}</p>{/if}
       {#if creator}<p class="credit"><span class="dim">Created by</span> {creator}</p>{/if}
 
+      {#if guide && item.kind !== 'episode'}
+        <div class="rem">
+          <button onclick={() => choose({ audio: guide?.audio === 'sub' ? 'dub' : 'sub' })}>
+            <span class="dim">Audio and subtitles</span>
+            <b>{guide.audio === 'sub' ? 'Japanese, with subtitles' : guide.audio === 'dub' ? (guide.dubbed === false ? 'Dubbed, but this has no dub' : 'Dubbed') : 'As in Settings'}</b>
+          </button>
+          <button aria-pressed={guide.skipIntro === true} onclick={() => choose({ skipIntro: guide?.skipIntro !== true })}>
+            <span class="dim">Skip openings and endings</span>
+            <b>{guide.skipIntro === true ? 'On' : guide.skipIntro == null && app.settings?.autoSkipIntro ? 'Openings only' : 'Off'}</b>
+          </button>
+        </div>
+      {/if}
+
       {#if trivia}
         <aside class="trivia panel">
           <span class="label kicker">Did you know?</span>
@@ -299,6 +346,10 @@
 
     {#if page?.seasons?.length}
       <section class="episodes">
+        {#if guide}
+          <AnimeGuide id={item.id} {title} {guide} nextId={page.next?.id} onseason={toSeason} />
+          <h2 class="label epshead" bind:this={episodesAt}>Episodes</h2>
+        {/if}
         {#if page.seasons.length > 1}
           <div class="scroll-x seasons">
             {#each page.seasons as s (s.key)}
@@ -333,6 +384,7 @@
     {/if}
 
     <div class="rows">
+      {#if guide && item.kind === 'movie'}<div class="inrows"><AnimeGuide id={item.id} {title} {guide} /></div>{/if}
       {#if tracks.length}
         <ol class="tracks panel">
           {#each tracks as t, i (t.id)}
@@ -561,6 +613,12 @@
     font-weight: 800;
   }
   .meta { margin: 8px 0 0; font-size: 14.5px; }
+  .other { margin: 6px 0 0; font-size: 17px; font-weight: 600; line-height: 1.35; }
+  .rem { max-width: 460px; margin: 18px 0 4px; border-top: 1px solid var(--line); }
+  .rem button { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 50px; border-bottom: 1px solid var(--line); font-size: 14.5px; text-align: left; }
+  .rem b { font-weight: 600; text-align: right; }
+  .epshead { margin: 0 0 12px; font-size: 19px; font-weight: 700; scroll-margin-top: calc(72px + var(--safe-top)); }
+  .inrows { padding: 8px var(--gutter) 0; max-width: 820px; }
   .genres { margin: 4px 0 0; font-size: 13.5px; }
   .actions {
     display: flex;
@@ -696,7 +754,7 @@
   /* iPad: info on the left, seasons and episodes on the right. */
   .page.split {
     display: grid;
-    grid-template-columns: minmax(340px, 44%) 1fr;
+    grid-template-columns: minmax(340px, 44%) minmax(0, 1fr);
     grid-template-areas: 'top top' 'info eps' 'rows rows';
     column-gap: 8px;
   }
