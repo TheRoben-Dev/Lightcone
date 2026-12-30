@@ -217,8 +217,90 @@ export function flow(node: HTMLElement) {
   return { destroy() { sized.disconnect(); changed.disconnect(); } };
 }
 
-/** Another page in the window: it eases in at once. Nothing waits for it, and the menu stays as it is. */
+/** Waits for the slow first frame of something new to be over, so its motion isn't spent before anything is seen. */
+function onceCalm(go: () => void) {
+  const from = performance.now();
+  let before = from, n = 0;
+  const step = () => {
+    const now = performance.now(), quick = now - before < 40;
+    before = now;
+    if ((++n > 1 && quick) || now - from > 220) go();
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/** Other content in the same window: it eases in at once. */
 export function pageIn(node: HTMLElement | null) {
   opened = performance.now();
-  if (node && !still()) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 170, easing: 'ease-out' });
+  if (!node || still()) return;
+  const a = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
+  a.pause();
+  onceCalm(() => a.play());
+}
+
+/** A copy of what is in view of a page, laid out just as it is. What is out of view costs next to nothing. */
+function picture(page: HTMLElement) {
+  const W = innerWidth, H = innerHeight, moved: [Element, number, number][] = [];
+  const copy = (el: HTMLElement): Node | null => {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) {
+      if (r.top > H || r.left > W) return null;
+      if (r.bottom < 0 || r.right < 0) {
+        const gap = el.cloneNode(false) as HTMLElement;
+        gap.style.cssText += `;box-sizing:border-box;visibility:hidden;width:${r.width}px;height:${r.height}px;flex:none`;
+        return gap;
+      }
+    }
+    if (!el.childElementCount || !(el instanceof HTMLElement) || r.width * r.height < 100_000) return el.cloneNode(true);
+    const c = el.cloneNode(false) as HTMLElement;
+    for (const k of el.childNodes) {
+      const x = k.nodeType === 1 ? copy(k as HTMLElement) : k.cloneNode();
+      if (x) c.append(x);
+    }
+    if (el !== page && r.height) c.style.cssText += `;box-sizing:border-box;height:${r.height}px;align-content:start`;
+    if (el.scrollLeft || el.scrollTop) moved.push([c, el.scrollLeft, el.scrollTop]);
+    return c;
+  };
+  const b = page.getBoundingClientRect(), from = copy(page);
+  if (!from) return null;
+  const box = document.createElement('div'), sheet = document.createElement('div');
+  box.className = 'page-gone';
+  box.inert = true;
+  box.setAttribute('aria-hidden', 'true');
+  sheet.append(...from.childNodes);
+  for (const i of sheet.querySelectorAll('img')) { i.decoding = 'sync'; i.loading = 'eager'; }
+  sheet.style.cssText = `position:absolute;left:${b.left}px;top:${b.top}px;width:${b.width}px`;
+  box.append(sheet);
+  return { box, sheet, place: () => { for (const [e, x, y] of moved) { e.scrollLeft = x; e.scrollTop = y; } } };
+}
+
+let turning: (() => void) | null = null;
+/**
+ * From one page to another: the old one moves out and the new one follows it in, down or up the way the
+ * side menu goes, or sideways. Call it just before the page changes; what it returns, just after.
+ */
+export function turnPage(page: HTMLElement, way: { x: number; y: number }) {
+  opened = performance.now();
+  turning?.();
+  if (still() || tv() || document.hidden || page.style.transform) return () => {};
+  const old = picture(page);
+  return () => {
+    if (!page.isConnected) return;
+    const far = (n: number) => `${way.x * n}px ${way.y * n}px`;
+    const fill = 'both', runs = [page.animate(
+      [{ opacity: 0, translate: far(72), easing: 'cubic-bezier(0.16, 0.84, 0.3, 1)' }, { opacity: 1, translate: '0px 0px' }],
+      { duration: 420, delay: 90, fill: 'backwards' },
+    )];
+    if (old) {
+      page.parentElement!.insertBefore(old.box, page);
+      old.place();
+      runs.push(old.sheet.animate([{ opacity: 1, translate: '0px 0px' }, { opacity: 0, translate: far(-56) }], { duration: 190, easing: 'cubic-bezier(0.4, 0, 0.8, 0.6)', fill }));
+    }
+    for (const a of runs) a.pause();
+    const end = () => { old?.box.remove(); for (const a of runs) a.cancel(); if (turning === end) turning = null; };
+    turning = end;
+    runs[0].onfinish = end;
+    onceCalm(() => { if (turning === end) for (const a of runs) a.play(); });
+  };
 }

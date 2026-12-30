@@ -9,6 +9,7 @@
   import { app } from '../lib/store.svelte';
   import { fresh, peek } from '../lib/cache';
   import { tv } from '../lib/tv';
+  import { still } from '../lib/motion';
 
   /** Room for a search field under the logo. Elsewhere Search is an entry like the others. */
   const boxed = $derived(app.size === 'regular' && !tv.on);
@@ -47,6 +48,33 @@
   $effect(() => {
     void app.dirty;
     if (boxed) fresh<Discover>('/api/discover').then((r) => { if (r) info = r.data; }).catch(() => {});
+  });
+
+  // The marker glides to the page that is open; the menu itself never moves.
+  let side = $state<HTMLElement>();
+  let mark = $state<HTMLElement>();
+  let marked = false;
+  $effect(() => {
+    void current;
+    void tabs;
+    if (!side || !mark) return void (marked = false);
+    const put = (glide: boolean) => {
+      const on = side?.querySelector<HTMLElement>('.item.on:not([data-requests])');
+      if (!mark) return;
+      mark.style.transition = glide ? '' : 'none';
+      mark.style.opacity = on ? '1' : '0';
+      if (on) {
+        mark.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+        mark.style.width = `${on.offsetWidth}px`;
+        mark.style.height = `${on.offsetHeight}px`;
+      }
+    };
+    put(marked && !still() && mark.style.opacity === '1');
+    marked = true;
+    let first = true;
+    const sized = new ResizeObserver(() => { if (first) first = false; else put(false); });
+    sized.observe(side);
+    return () => sized.disconnect();
   });
 
   let field = $state<HTMLInputElement>();
@@ -88,7 +116,8 @@
     </div>
   </Sheet>
 {:else}
-  <nav class="side" class:rail={app.size === 'medium'} aria-label="Main">
+  <nav class="side" class:rail={app.size === 'medium'} aria-label="Main" bind:this={side}>
+    <span class="mark" bind:this={mark} aria-hidden="true"></span>
     {#if app.size === 'regular'}
       <button class="brand" onclick={() => go('/', 'home')} aria-label="Home">
         <Wordmark size={24} />
@@ -321,6 +350,16 @@
     color: var(--bright);
     font-weight: 600;
     background: rgba(var(--accent-rgb), 0.2);
+  }
+  .side .item.on:not([data-requests]) { background: none; }
+  .mark {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: var(--radius);
+    background: rgba(var(--accent-rgb), 0.2);
+    pointer-events: none;
+    transition: transform 0.36s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.2s;
   }
   .item.on :global(svg) {
     color: var(--accent-text);

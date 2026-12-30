@@ -463,7 +463,7 @@ html[data-theme='dossier'] :is(.panel, .hero):not(.sheet) {
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
 }
 html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-color: var(--line); box-shadow: none; }
-html[data-theme='dossier'] .side .item.on { background: #2a2a2f; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+html[data-theme='dossier'] .side :is(.mark, .item.on[data-requests]) { background: #2a2a2f; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
 html[data-theme='dossier'] .chip.on { background: var(--accent); color: var(--bg); }
 /* The accent is the colour of paper here, so what's printed on a ticket uses the red. */
 html[data-theme='dossier'] :is(.stub, .scribble) { --accent: #d0273a; }
