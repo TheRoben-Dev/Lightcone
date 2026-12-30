@@ -101,7 +101,7 @@ export interface MediaRequest {
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
 export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
-export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
+export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean; synced?: number | null }
 
 /** What a Google Cast screen is doing; the server is in charge of it, this page is a remote. */
 export interface CastState {
@@ -264,6 +264,7 @@ export const api = {
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
     post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
   subSearch: (id: string, lang: string) => get<SubResult[]>(`/api/subsearch?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`),
+  subSync: (session: string, index: number, reset = false) => post<SubtitleTrack>('/api/subsync', { session, index, reset }),
   subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
   castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
   cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),

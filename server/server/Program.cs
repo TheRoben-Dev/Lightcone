@@ -1052,7 +1052,7 @@ app.MapPost("/api/subsearch/fetch", async (SubFetchBody b, CancellationToken ct)
 
 app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, double? shift, CancellationToken ct) =>
 {
-    if (Cur.Streams.Get(sid) is not { } s || await Cur.Streams.SubtitleAsync(s, index, ct) is not { } f)
+    if (Cur.Streams.Get(sid) is not { } s)
     {
         return Results.NotFound();
     }
@@ -1060,9 +1060,36 @@ app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, double? 
     {
         // shift: for players that can't move subtitles themselves (TV shells).
         var styled = track.Index < 1000 && track.Codec is "ass" or "ssa";
-        return Results.Text(SubtitleStyling.Apply(await File.ReadAllTextAsync(f.Path, ct), Cur.Host.Settings, styled, shift ?? 0), "text/plain; charset=utf-8");
+        return await Cur.Streams.SubtitleTextAsync(s, index, ct) is { } text
+            ? Results.Text(SubtitleStyling.Apply(text, Cur.Host.Settings, styled, shift ?? 0), "text/plain; charset=utf-8")
+            : Results.NotFound();
     }
-    return Results.File(f.Path, f.Type);
+    return await Cur.Streams.SubtitleAsync(s, index, ct) is { } f ? Results.File(f.Path, f.Type) : Results.NotFound();
+});
+
+// Lines a subtitle up with the film's sound (Reset: back to the file's own times).
+app.MapPost("/api/subsync", async (SubSyncBody b, CancellationToken ct) =>
+{
+    if (Cur.Streams.Get(b.Session) is not { } s)
+    {
+        return Results.NotFound();
+    }
+    if (b.Reset)
+    {
+        return Cur.Streams.SetSync(s, b.Index, null) is { } plain ? Results.Ok(plain) : Results.NotFound();
+    }
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMinutes(3));
+        return await Cur.Streams.SyncSubtitleAsync(s, b.Index, cts.Token) is { } track
+            ? Results.Ok(track)
+            : Results.Json(new { error = "Couldn't match these subtitles to the sound. They may be for another cut of the film." }, statusCode: 422);
+    }
+    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    {
+        return Results.Json(new { error = "Reading the film's sound took too long. Try again later." }, statusCode: 504);
+    }
 });
 
 app.MapGet("/stream/{sid}/direct", async (string sid, HttpContext ctx) =>
@@ -1145,8 +1172,8 @@ app.MapMethods("/tv/{key}/{file}", ["GET", "HEAD", "OPTIONS"], async (string key
         {
             return Results.Text(TvPlaylist.Subtitle(index, shift ?? 0, hit.House.Streams.ProbeOf(s.ItemId)?.Duration ?? 36000), "application/vnd.apple.mpegurl");
         }
-        return await hit.House.Streams.SubtitleAsync(s, index, ctx.RequestAborted) is { } f
-            ? Results.Text(SubtitleStyling.ToVtt(await File.ReadAllTextAsync(f.Path, ctx.RequestAborted), hit.House.Host.Settings, shift ?? 0, ctx.Request.Query.ContainsKey("hls")), "text/vtt; charset=utf-8")
+        return await hit.House.Streams.SubtitleTextAsync(s, index, ctx.RequestAborted) is { } lines
+            ? Results.Text(SubtitleStyling.ToVtt(lines, hit.House.Host.Settings, shift ?? 0, ctx.Request.Query.ContainsKey("hls")), "text/vtt; charset=utf-8")
             : Results.NotFound();
     }
     if (file == "index.m3u8" && File.Exists(Path.Combine(s.Dir, file)))
@@ -1331,6 +1358,8 @@ internal sealed record WatchedBody(string Id, bool On, DateTimeOffset? When);
 internal sealed record CastBody(string Id, string Target, double Position);
 internal sealed record CastAddressBody(string? Address);
 internal sealed record CastControlBody(string Target, string Command);
+internal sealed record SubSyncBody(string Session, int Index, bool Reset = false);
+
 internal sealed record SubtitleAccountBody(string? Username, string? Password);
 internal sealed record SubFetchBody(string Session, string Result);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);

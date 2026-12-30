@@ -107,7 +107,11 @@ public static class SubtitleStyling
         return "Style:" + string.Join(',', v);
     }
 
-    private static string? Shift(string line, double by)
+    /// <summary>The file with every line at t moved to t * ratio + offset (automatic sync).</summary>
+    public static string Retime(string ass, double ratio, double offset) => ratio == 1 && offset == 0 ? ass
+        : string.Join('\n', ass.Split('\n').Select(l => l.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase) ? Shift(l.TrimEnd('\r'), offset, ratio) : l).OfType<string>());
+
+    private static string? Shift(string line, double by, double ratio = 1)
     {
         // Dialogue: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         var p = line.Split(',', 4);
@@ -115,10 +119,11 @@ public static class SubtitleStyling
         {
             return line;
         }
+        (a, b) = (a * ratio, b * ratio);
         return b + by <= 0 ? null : $"{p[0]},{Stamp(Math.Max(0, a + by))},{Stamp(b + by)},{p[3]}";
     }
 
-    private static double? Time(string s)
+    internal static double? Time(string s)
     {
         var p = s.Trim().Split(':');
         return p.Length == 3 && int.TryParse(p[0], out var h) && int.TryParse(p[1], out var m) && double.TryParse(p[2], NumberStyles.Float, Inv, out var sec)

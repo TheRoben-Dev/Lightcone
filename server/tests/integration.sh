@@ -163,7 +163,6 @@ lightcone-server status >/dev/null
 step "The audio track that's picked is the one that's heard"
 two=""
 for _ in $(seq 1 60); do
-  api POST /api/refresh >/dev/null || true   # the site only looks for new titles every so often
   two="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Sintel" in i["title"]), ""))')"
   [ -n "$two" ] && break; sleep 3
 done

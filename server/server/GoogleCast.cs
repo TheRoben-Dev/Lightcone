@@ -415,7 +415,7 @@ public sealed class CastPlay
         _stream = stream;
         Next = NextOf(item);
         Subtitle = PickSubtitle(stream, req);
-        _clock = stream.Mode is "direct" or "server" ? at : 0;
+        _clock = stream.Mode is "direct" or "server" ? at : Math.Max(0, at - stream.Offset);  // a remux starts at the keyframe before
         _clockAt = DateTime.UtcNow;
         try
         {

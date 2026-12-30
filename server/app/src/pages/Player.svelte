@@ -11,7 +11,7 @@
   import jassubFont from 'jassub/dist/default.woff2?url';
   import { PgsRenderer } from 'libpgs';
   import pgsWorker from 'libpgs/dist/libpgs.worker.js?url';
-  import { api, ApiError, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult } from '../lib/api';
+  import { api, ApiError, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult, type SubtitleTrack } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
@@ -66,6 +66,8 @@
   let subFound = $state<SubResult[] | null>(null);
   let subErr = $state('');
   let subBusy = $state('');
+  /** The track automatic sync is working on. */
+  let syncing = $state<number | null>(null);
   let subIndex = $state<number | null>(null);
   let upNext = $state<number | null>(null);
   let airplay = $state(false);
@@ -126,6 +128,7 @@
   let left = false;
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
   const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
+  const curSub = $derived(res?.subtitles.find((s) => s.index === subIndex) ?? null);
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
   $effect(() => sound.setFilmPlaying(!paused));
@@ -306,6 +309,9 @@
       audioDelay = r.choice?.audioDelay ?? 0;
     }
     local = 0;
+    // A remux begins at the keyframe before the asked moment: go on to the moment itself.
+    const ahead = r.mode === 'direct' || r.mode === 'server' ? start : Math.max(0, start - r.offset);
+    if (r.mode !== 'direct' && r.mode !== 'server') local = ahead;
     const isHls = r.url.includes('.m3u8') || r.mode === 'server';
     if (nv) {
       // Native: direct-played files switch tracks inside the player; the picked ones go along.
@@ -313,18 +319,16 @@
       nv.next = { title, audioOrder: audioOrder != null && audioOrder >= 0 ? audioOrder : null, textOrder: -1 };
       video.src = r.url;
     } else if (isHls && !caps.hls && Hls.isSupported()) {
-      hls = new Hls({ startPosition: 0, maxBufferLength: 60 });
+      hls = new Hls({ startPosition: r.mode === 'server' ? 0 : ahead, maxBufferLength: 60 });
       hls.loadSource(r.url);
       hls.attachMedia(video);
     } else {
       // Apple plays it natively, and AirPlay hands this address to the TV: use the one that needs no sign-in.
       video.src = caps.hls ? new URL(r.tvUrl, location.href).href : r.url;
     }
-    if (r.mode === 'direct' || r.mode === 'server') {
-      // The whole file is there: seek inside it.
-      video.addEventListener('loadedmetadata', () => { if (start > 0) video.currentTime = start; }, { once: true });
-      res = { ...r, offset: 0 };
-    }
+    if (!hls || r.mode === 'server') video.addEventListener('loadedmetadata', () => { if (ahead > 0) video.currentTime = ahead; }, { once: true });
+    // The whole file is there, on the film's own clock.
+    if (r.mode === 'direct' || r.mode === 'server') res = { ...r, offset: 0 };
     applyRate();
     try {
       await video.play();
@@ -384,7 +388,7 @@
     if (index == null || !res) return;
     const track = res.subtitles.find((s) => s.index === index);
     if (!track) return;
-    const url = `/api/subs/${res.session}/${index}?look=${lookKey}`;
+    const url = `/api/subs/${res.session}/${index}?look=${lookKey}&synced=${track.synced ?? ''}`;
     // The stream's clock starts at res.offset of the film; a delay shows lines later.
     const timeOffset = res.offset - subDelay;
     if (track.image) {
@@ -444,7 +448,8 @@
   /** Native player: embedded tracks of a direct-played file switch in place; otherwise the server's subtitle file is side-loaded. */
   function nativeSubtitle(index: number | null) {
     if (!nv || !res) return;
-    if (res.mode === 'direct') {
+    // (One found online isn't in the file.)
+    if (res.mode === 'direct' && (index == null || index < 1000) && !nv.next?.subtitleUrl) {
       nv.selectText(index == null ? -1 : res.subtitles.findIndex((s) => s.index === index));
       return;
     }
@@ -456,7 +461,7 @@
     }
     // Reopen at the same spot with the subtitle file alongside (the remux keeps running).
     const at = video.currentTime;
-    nv.next = { ...nv.next, subtitleUrl: track ? `/api/subs/${res.session}/${track.index}?shift=${(subDelay - res.offset).toFixed(2)}` : null, subtitleMime: 'text/x-ssa' };
+    nv.next = { ...nv.next, subtitleUrl: track && (res.mode !== 'direct' || track.index >= 1000) ? `/api/subs/${res.session}/${track.index}?shift=${(subDelay - res.offset).toFixed(2)}` : null, subtitleMime: 'text/x-ssa', textOrder: track && res.mode === 'direct' && track.index < 1000 ? res.subtitles.findIndex((s) => s.index === index) : -1 };
     nv.src = res.url;
     nv.currentTime = at;
     if (!paused) void nv.play();
@@ -766,12 +771,49 @@
       res = { ...res, subtitles: [...res.subtitles, track] };
       pickSub(track.index);
       sheet = '';
+      void autoSync(track.index, true);
     } catch (e) {
       subErr = (e as Error).message;
     } finally {
       subBusy = '';
     }
   }
+
+  function replaceSub(track: SubtitleTrack) {
+    if (!res) return;
+    res = { ...res, subtitles: res.subtitles.map((s) => (s.index === track.index ? track : s)) };
+    if (subIndex !== track.index) return;
+    if (subDelay !== 0) setSubDelay(0);
+    setSubtitle(track.index);
+  }
+
+  /** Lines the subtitle up with the film's sound; quiet: a downloaded one, checked without being asked. */
+  async function autoSync(index: number, quiet = false) {
+    if (!res || syncing != null) return;
+    const id = playId;
+    syncing = index;
+    if (!quiet) note('Listening to the film…');
+    try {
+      const track = await api.subSync(res.session, index);
+      if (id !== playId) return;
+      replaceSub(track);
+      note(Math.abs(track.synced ?? 0) < 0.1 ? 'Subtitles match the sound' : `Subtitles moved ${secs(track.synced ?? 0)}`);
+    } catch (e) {
+      if (!quiet && id === playId) app.notify((e as Error).message, 'error');
+    } finally {
+      syncing = null;
+    }
+  }
+  async function undoSync(index: number) {
+    if (!res) return;
+    try {
+      replaceSub(await api.subSync(res.session, index, true));
+      note('Original subtitle timing');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
+  const secs = (v: number) => `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} s`;
 
   /** Night mode / Clear voices: the server applies them, so the stream restarts where it is. */
   async function soundFx(patch: { nightMode?: boolean; clearVoices?: boolean }) {
@@ -1267,6 +1309,16 @@
       {#if !(nv && res?.mode === 'direct')}
         <Stepper label="Subtitle delay" hint="Up if lines come too early, down if they come too late." value={subDelay} step={0.1} min={-30} max={30} format={(v) => (v === 0 ? 'In sync' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} s`)} onchange={setSubDelay} />
       {/if}
+      {#if curSub && !curSub.image && !(nv && res?.mode === 'direct' && curSub.index < 1000)}
+        <div class="sync">
+          <div class="stext">
+            <span class="sl">Match to the sound</span>
+            <span class="sh dim">{syncing === curSub.index ? 'Listening to parts of the film. This can take a minute.' : curSub.synced != null ? (Math.abs(curSub.synced) < 0.1 ? 'They match the sound.' : `Moved ${secs(curSub.synced)} to match the voices.`) : 'Finds the right timing by itself. Kept for next time.'}</span>
+          </div>
+          {#if curSub.synced != null && syncing == null}<button class="btn small ghost" onclick={() => undoSync(curSub.index)}>Undo</button>{/if}
+          <button class="btn small" disabled={syncing != null} onclick={() => autoSync(curSub.index)}>{syncing === curSub.index ? 'Listening…' : curSub.synced != null ? 'Again' : 'Sync'}</button>
+        </div>
+      {/if}
       {#if !nv && !res?.subtitles.find((s) => s.index === subIndex)?.image}
         <Choice label="Subtitle size" value={app.settings?.subtitleScale ?? 100} options={[75, 90, 100, 115, 130, 150].map((v) => ({ value: v, label: `${v}%` }))} onchange={(v) => setLook({ subtitleScale: v })} />
         <Choice label="Subtitle height" value={app.settings?.subtitlePosition ?? 100} options={subHeights} onchange={(v) => setLook({ subtitlePosition: v })} />
@@ -1730,6 +1782,11 @@
   .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 
   .sub .stext { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .sync { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 10px 12px 10px 16px; }
+  .sync .stext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .sync .sl { font-size: 16px; font-weight: 500; }
+  .sync .sh { font-size: 13px; line-height: 1.35; }
+  .sync .btn { flex: none; }
   .sub .stitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .small { font-size: 13px; }
   .pad { padding: 8px 14px; margin: 0; }
