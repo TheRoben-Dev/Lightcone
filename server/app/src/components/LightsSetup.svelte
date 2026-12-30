@@ -2,6 +2,7 @@
   // Room lights for Lights down (desktop LightsPages): link a system once, on the server, and
   // choose its rooms. Hue, Dirigera and Nanoleaf pair with a button on the device, Home Assistant
   // with a token, LIFX, WiZ and Govee are found on the network. The server dims them for every device.
+  import { appear, fold } from '../lib/motion';
   import { api, type LightsState, type LightTarget } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
@@ -123,7 +124,7 @@
 
 <div class="group panel">
   {#each ls?.links ?? [] as l (l.key)}
-    <div class="srow">
+    <div transition:fold class="srow">
       <span class="ico"><Icon name="bulb" size={19} /></span>
       <span class="stext">
         <span>{l.providerName}</span>
@@ -142,12 +143,12 @@
     </span>
   </button>
 </div>
-{#if ls?.error}<p class="dim small err">Last problem: {ls.error}</p>{/if}
+{#if ls?.error}<p transition:fold class="dim small err">Last problem: {ls.error}</p>{/if}
 
 <Sheet open={sheet === 'provider'} onclose={() => (sheet = '')} title="Link your lights">
   <div class="list">
     {#each ls?.providers ?? [] as p (p.id)}
-      <button class="opt" onclick={() => pick(p)}>
+      <button transition:fold class="opt" onclick={() => pick(p)}>
         <span class="stext"><span>{p.name}</span><span class="dim small">{p.summary}</span></span>
         <Icon name="forward" size={16} />
       </button>
@@ -157,29 +158,29 @@
 
 <Sheet open={sheet === 'pair'} onclose={() => { sheet = ''; clearTimeout(pairTimer); busy = false; }} title={provider?.name ?? ''}>
   {#if provider}
-    <div class="pair">
+    <div transition:fold class="pair">
       {#if provider.pairing !== 'token'}
         {#if searching}
-          <p class="dim">Looking on your network…</p>
+          <p in:appear class="dim">Looking on your network…</p>
         {:else if found.length}
-          <div class="list">
+          <div in:appear class="list">
             {#each found as f (f.address)}
-              <button class="opt" class:on={address === f.address} onclick={() => (address = f.address)}>
+              <button transition:fold class="opt" class:on={address === f.address} onclick={() => (address = f.address)}>
                 <span class="stext"><span>{f.name}</span><span class="dim small">{f.address}</span></span>
                 {#if address === f.address}<Icon name="check" size={18} />{/if}
               </button>
             {/each}
           </div>
         {:else}
-          <p class="dim">Nothing found automatically. Enter its address.</p>
+          <p in:appear class="dim">Nothing found automatically. Enter its address.</p>
         {/if}
       {/if}
       <input class="input" placeholder={provider.pairing === 'token' ? 'http://homeassistant.local:8123' : 'Address, e.g. 192.168.0.20'} bind:value={address} autocapitalize="off" autocorrect="off" spellcheck="false" />
       {#if provider.pairing === 'token'}
-        <input class="input" placeholder="Long-lived access token" bind:value={token} autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <input transition:fold class="input" placeholder="Long-lived access token" bind:value={token} autocapitalize="off" autocorrect="off" spellcheck="false" />
       {/if}
       <p class="dim small">{provider.pairHint}</p>
-      {#if status}<p class="status">{status}</p>{/if}
+      {#if status}<p transition:fold class="status">{status}</p>{/if}
       <button class="btn primary" disabled={busy || !address.trim()} onclick={() => pair()}>
         {busy ? (provider.pairing === 'button' ? 'Waiting for the button…' : 'Linking…') : provider.pairing === 'button' ? 'I pressed it: link' : 'Link'}
       </button>
@@ -190,12 +191,12 @@
 <Sheet open={sheet === 'rooms'} onclose={() => (sheet = '')} title="Which lights go down?">
   <div class="list">
     {#each targets as t (t.id)}
-      <button class="opt" class:on={chosen.includes(t.id)} onclick={() => (chosen = chosen.includes(t.id) ? chosen.filter((x) => x !== t.id) : [...chosen, t.id])}>
+      <button transition:fold class="opt" class:on={chosen.includes(t.id)} onclick={() => (chosen = chosen.includes(t.id) ? chosen.filter((x) => x !== t.id) : [...chosen, t.id])}>
         <span class="stext"><span>{t.name}</span><span class="dim small">{kindLabel(t.kind)}</span></span>
         {#if chosen.includes(t.id)}<Icon name="check" size={18} />{/if}
       </button>
     {:else}
-      <p class="dim">Loading rooms…</p>
+      <p in:appear class="dim">Loading rooms…</p>
     {/each}
   </div>
   <button class="btn primary save" onclick={saveRooms}>Save</button>

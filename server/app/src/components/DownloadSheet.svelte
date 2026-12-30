@@ -1,6 +1,7 @@
 <script lang="ts">
   // Save a film or an episode as a file on this device: the original, or a smaller MP4 that any
   // phone or tablet plays. The browser does the downloading.
+  import { fold } from '../lib/motion';
   import { app } from '../lib/store.svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
@@ -27,7 +28,7 @@
 
 <Sheet open={!!item} onclose={() => (app.downloading = null)} title="Download">
   {#if item}
-    <p class="dim what" translate="no">{item.kind === 'episode' ? `${item.parentTitle} · S${item.season ?? '?'} E${item.index ?? '?'} · ${item.title}` : item.title}</p>
+    <p transition:fold class="dim what" translate="no">{item.kind === 'episode' ? `${item.parentTitle} · S${item.season ?? '?'} E${item.index ?? '?'} · ${item.title}` : item.title}</p>
     {#each item.kind === 'track' ? choices.slice(0, 1) : choices as c}
       <button class="opt" onclick={() => get(c.id)}>
         <span class="st"><span>{c.label}</span><span class="dim small">{c.hint}</span></span>

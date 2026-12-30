@@ -109,5 +109,6 @@ export function seasonList(n: number[]): string {
 }
 
 export function openItem(item: Item) {
+  app.tapped = item;
   app.navigate(itemPath(item.id));
 }

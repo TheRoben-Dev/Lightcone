@@ -4,7 +4,8 @@
   // on paper. print() slides it out of a slot; tear() stamps it ADMITTED, then the poster half rips
   // off along the perforation with a ragged edge, curls over to show the back of the paper and
   // drops away under gravity while the half you keep recoils and floats off.
-  import { locale } from '../lib/i18n.svelte';
+  import Cover from './Cover.svelte';
+  import { clock, locale } from '../lib/i18n.svelte';
   import type { Ticket } from '../lib/api';
   import { app } from '../lib/store.svelte';
 
@@ -43,7 +44,7 @@
   const dateText = $derived(
     (ticket.when
       ? when.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
-        (brief || ticket.marked ? '' : '  ·  ' + when.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }))
+        (brief || ticket.marked ? '' : '  ·  ' + clock(when))
       : 'Some other time') + (ticket.runtime ? `  ·  ${fmtRuntime(ticket.runtime)}` : ''),
   );
   const light = $derived(app.theme.light);
@@ -104,7 +105,7 @@
   <div class="half left" bind:this={left}>
     <div class="face front" style="clip-path: {leftClip}">
       <div class="poster">
-        {#if ticket.poster}<img src={ticket.poster} alt="" loading="lazy" decoding="async" />{:else}<span translate="no">{ticket.title}</span>{/if}
+        {#if ticket.poster}<Cover src={ticket.poster} />{:else}<span translate="no">{ticket.title}</span>{/if}
       </div>
     </div>
     <div class="face back" style="clip-path: {leftBackClip}"></div>
@@ -219,12 +220,7 @@
     display: grid;
     place-items: center;
   }
-  .poster img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .poster span {
+  .poster > span:not(:global(.cover)) {
     padding: 8px;
     color: #fff;
     font-weight: 700;

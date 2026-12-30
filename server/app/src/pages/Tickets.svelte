@@ -1,18 +1,20 @@
 <script lang="ts">
   // The Ticket box (desktop TicketBoxPage): every finished movie as a stub, newest first, flipped
   // through by swiping. Tap a stub for the film's page.
-  import { api, type Ticket } from '../lib/api';
+  import { appear, fold } from '../lib/motion';
+  import type { Ticket } from '../lib/api';
+  import { fresh, paths, peek } from '../lib/cache';
   import { app, itemPath } from '../lib/store.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import TicketStub from '../components/TicketStub.svelte';
   import Icon from '../components/Icon.svelte';
 
-  let tickets = $state<Ticket[] | null>(null);
+  let tickets = $state.raw<Ticket[] | null>(peek<Ticket[]>(paths.tickets) ?? null);
   let at = $state(0);
   let strip: HTMLDivElement;
 
   $effect(() => {
-    api.tickets().then((t) => (tickets = t)).catch(() => (tickets = []));
+    fresh<Ticket[]>(paths.tickets).then((r) => { if (r) tickets = r.data; }).catch(() => { tickets ??= []; });
   });
 
   function onScroll() {
@@ -33,15 +35,15 @@
 
 <PageHeader title="Ticket box" />
 {#if tickets && total === 0}
-  <div class="empty panel">
+  <div in:appear class="empty panel">
     <h2 class="label">No stubs yet</h2>
     <p class="dim">Finish a movie, or mark one watched, and its ticket stub lands here, with your rating on it.</p>
   </div>
 {:else if tickets}
-  <p class="summary dim">
+  <p in:appear class="summary dim">
     {total} {total === 1 ? 'film' : 'films'}{#if rated.length} · average {avg.toFixed(1)} stars{/if}
   </p>
-  <div class="stage">
+  <div in:appear class="stage">
     <div class="strip" bind:this={strip} onscroll={onScroll}>
       {#each tickets as t (t.itemId + t.number)}
         <div class="slide">
@@ -52,11 +54,11 @@
       {/each}
     </div>
     {#if app.size !== 'compact'}
-      <button class="nav prev btn round glass" onclick={() => go(-1)} disabled={at === 0} aria-label="Newer"><Icon name="back" /></button>
-      <button class="nav next btn round glass" onclick={() => go(1)} disabled={at >= total - 1} aria-label="Older"><Icon name="forward" /></button>
+      <button transition:fold class="nav prev btn round glass" onclick={() => go(-1)} disabled={at === 0} aria-label="Newer"><Icon name="back" /></button>
+      <button transition:fold class="nav next btn round glass" onclick={() => go(1)} disabled={at >= total - 1} aria-label="Older"><Icon name="forward" /></button>
     {/if}
   </div>
-  <p class="count dim">{at + 1} / {total}</p>
+  <p in:appear class="count dim">{at + 1} / {total}</p>
 {/if}
 
 <style>

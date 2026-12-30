@@ -1,6 +1,7 @@
 <script lang="ts">
   // Turns notifications on for this device: a new request (owner and admins), or a title you asked
   // for that has arrived. They come through while Lightcone is closed.
+  import { appear, fold } from '../lib/motion';
   import { api, get, post, del } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
@@ -81,12 +82,12 @@
 </script>
 
 {#if !tv.on}
-  <div class="group panel">
+  <div transition:fold class="group panel">
     {#if problem}
-      <div class="why"><span>Notifications on this device</span><span class="dim">{problem}</span>{#if !window.isSecureContext && app.isAdmin}<HttpsHelp />{/if}</div>
+      <div in:appear class="why"><span>Notifications on this device</span><span class="dim">{problem}</span>{#if !window.isSecureContext && app.isAdmin}<HttpsHelp />{/if}</div>
     {:else}
       <Toggle label="Notifications on this device" hint={what} checked={on} onchange={change} />
-      {#if on}<button class="test" onclick={test}>Send a test notification</button>{/if}
+      {#if on}<button transition:fold class="test" onclick={test}>Send a test notification</button>{/if}
     {/if}
   </div>
 {/if}

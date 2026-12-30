@@ -85,6 +85,7 @@ for _ in $(seq 1 40); do
   [ -n "$mid" ] && break; sleep 3
 done
 [ -n "$mid" ] || fail "the site never listed the movie"
+mid2="$mid"   # $mid is reused below
 q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$mid")"
 api GET "/api/download?id=$q" -D "$WORK/head" -o "$WORK/film" || fail "download failed"
 grep -i '^content-disposition: attachment' "$WORK/head" || fail "download has no file name"
@@ -138,22 +139,82 @@ curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&searchTerm=CI%20clip" -
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"
-cp "$f" "$LOCAL/Sintel (2010)/Sintel (2010).mkv"; chmod 600 "$LOCAL/Sintel (2010)/Sintel (2010).mkv"
+# Two languages, both flagged as default: a low tone tagged Portuguese first, a high one tagged English second.
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc=duration=20:size=640x360:rate=24 \
+  -f lavfi -i sine=frequency=300:duration=20 -f lavfi -i sine=frequency=3000:duration=20 -map 0 -map 1 -map 2 -c:v libx264 -preset ultrafast -c:a aac \
+  -metadata:s:a:0 language=por -metadata:s:a:1 language=eng -disposition:a:0 default -disposition:a:1 default "/out/two.mp4"
+cp "$WORK/two.mp4" "$LOCAL/Sintel (2010)/Sintel (2010).mp4"; chmod 600 "$LOCAL/Sintel (2010)/Sintel (2010).mp4"
 r="$(api POST /api/admin/folders -d "{\"path\":\"$LOCAL\"}")"; echo "$r"
 echo "$r" | grep -q '"restarting":true' || fail "folder outside the stack wasn't mounted"
 echo "$r" | grep -q '"readable":true' || fail "folder wasn't made readable"
 grep -q compose.folders.yml /opt/lightcone-server/.env || fail "COMPOSE_FILE doesn't include the folders file"
 # The stack recreates both containers (Jellyfin can take a while to stop); wait until the new ones see it.
 for _ in $(seq 1 90); do
-  docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" 2>/dev/null | grep -q mkv \
+  docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" 2>/dev/null | grep -q mp4 \
     && api GET "/api/admin/fs?path=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$LOCAL")" >/dev/null 2>&1 && break
   sleep 2
 done
-docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" | grep -q mkv || fail "Jellyfin can't read the new folder"
+docker exec lightcone-jellyfin ls "$LOCAL/Sintel (2010)" | grep -q mp4 || fail "Jellyfin can't read the new folder"
 for _ in $(seq 1 60); do api GET /api/hello 2>/dev/null | grep -q '"jellyfin":"ready"' && break; sleep 2; done
 api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" | tee /dev/stderr | grep -q '"warning":null' || fail "adding the folder warned"
 api GET /api/admin/libraries | grep -q "\"path\":\"$LOCAL\",\"exists\":true,\"readable\":true" || fail "library path not readable"
 lightcone-server status >/dev/null
+
+step "The audio track that's picked is the one that's heard"
+two=""
+for _ in $(seq 1 60); do
+  api POST /api/refresh >/dev/null || true   # the site only looks for new titles every so often
+  two="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Sintel" in i["title"]), ""))')"
+  [ -n "$two" ] && break; sleep 3
+done
+[ -n "$two" ] || fail "the site never listed the two-language film"
+# Loudness above 2 kHz of what a player gets: about -20 dB for the English tone, near silence for the Portuguese one.
+heard() {
+  local r url
+  r="$(api POST /api/play -d "{\"id\":\"$two\",\"start\":0,\"quality\":\"$1\"${2:+,\"audio\":$2}}")"
+  url="$(echo "$r" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tvUrl"])')"
+  # Fetched by hand: the converted stream's addresses have no file extension, which newer ffmpegs refuse to open.
+  python3 -I - "$URL$url" "$WORK/heard.bin" <<'PY'
+import sys, urllib.parse, urllib.request
+def get(u): return urllib.request.urlopen(u, timeout=60).read()
+url = sys.argv[1]
+for _ in range(3):
+    text = get(url).decode()
+    parts = [l for l in text.splitlines() if l and not l.startswith("#")]
+    if "#EXT-X-STREAM-INF" not in text: break
+    url = urllib.parse.urljoin(url, parts[0])
+init = [l.split('URI="')[1].split('"')[0] for l in text.splitlines() if l.startswith("#EXT-X-MAP")]
+with open(sys.argv[2], "wb") as out:
+    for p in init + parts[:1]: out.write(get(urllib.parse.urljoin(url, p)))
+PY
+  docker run --rm --entrypoint ffmpeg -v "$WORK:/in" "$IMAGE:$TAG" -hide_banner -nostdin -i /in/heard.bin -vn -af "highpass=f=2000:poles=2,highpass=f=2000:poles=2,volumedetect" -f null - >"$WORK/heard.log" 2>&1 \
+    || { cat "$WORK/heard.log" >&2; fail "the stream can't be read"; }
+  sed -n 's/.*max_volume: \(-\?[0-9]*\).*/\1/p' "$WORK/heard.log" >"$WORK/heard"
+  echo "quality $1, track ${2:-not picked}: $(echo "$r" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["mode"], "says", d["audio"])'), $(cat "$WORK/heard") dB above 2 kHz" >&2
+  [ -s "$WORK/heard" ] || fail "no sound in the stream"
+  [ "$(cat "$WORK/heard")" -gt -35 ] && echo eng || echo por
+}
+for quality in original 4000; do
+  [ "$(heard "$quality")" = eng ] || fail "English is preferred, but Portuguese plays ($quality)"
+  [ "$(heard "$quality" 1)" = por ] || fail "picked Portuguese, heard English ($quality)"
+  [ "$(heard "$quality" 2)" = eng ] || fail "picked English, heard Portuguese ($quality)"
+done
+
+step "Subtitle search: allowed, and OpenSubtitles installs"
+[ "$(api GET "/api/subsearch?lang=en&id=$q" -o /dev/null -w '%{http_code}' 2>/dev/null || true)" = 409 ] || fail "subtitle search doesn't say it needs an account"
+# A made-up sign-in: the plugin has to install, load and get OpenSubtitles' own refusal.
+api POST /api/admin/subtitles -d '{"username":"lightcone-ci-nobody","password":"not-a-password"}'
+sub=""
+for _ in $(seq 1 90); do sub="$(api GET /api/admin/subtitles || true)"; echo "$sub" | grep -q '"state":"working"' || [ -z "$sub" ] || break; sleep 2; done
+echo "$sub"
+echo "$sub" | grep -qE "didn.{1,8}t accept|right now \((403|406|429|5[0-9][0-9])\)" || fail "OpenSubtitles never answered the sign-in"
+jkey="$(python3 -c 'import json; print(json.load(open("/var/lib/lightcone-server/data/jellyfin.json"))["apiKey"])')"
+jf() { docker exec lightcone-jellyfin curl -fsS -H "X-Emby-Token: $jkey" "http://127.0.0.1:8096$1"; }
+jf /Plugins/4b9ed42f-5185-48b5-9803-6ff2989014c4/Configuration | python3 -c 'import json,sys; c=json.load(sys.stdin); print(sorted(c)); assert {"Username","Password","CredentialsInvalid"} <= set(c), c' \
+  || fail "the OpenSubtitles plugin's settings changed shape"
+# The person's own Jellyfin user must be allowed to search (Jellyfin refuses it by default).
+jitem="${mid2##*:}"
+curl -fsS "$URL/jellyfin/Items/$jitem/RemoteSearch/Subtitles/eng" -H "X-Emby-Authorization: $auth" | grep -q '^\[' || fail "Jellyfin refused the subtitle search"
 
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).

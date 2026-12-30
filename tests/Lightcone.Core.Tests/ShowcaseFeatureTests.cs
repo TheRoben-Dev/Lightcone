@@ -167,6 +167,28 @@ public class ShowcaseFeatureTests : IDisposable
     }
 
     [Fact]
+    public async Task ServerConvertedStreamsPlayTheChosenAudioTrack()
+    {
+        Directory.CreateDirectory(_dir);
+        var jf = new JellyfinSource(new JellyfinClient(new HttpClient(), "dev"), new JellyfinServerEntry("s1", "Home", "http://jf", "u1", "me", "tok"), Path.Combine(_dir, "jf.json"));
+        var film = new MediaItem { Id = jf.Id + ":f1", SourceId = jf.Id, Kind = MediaKind.Movie, Title = "Film", SourceName = "Home" };
+        var q = Lightcone.Playback.QualityPolicy.Find("20000");
+        Assert.EndsWith("&AudioStreamIndex=2", await jf.StreamUrlAsync(film, q, 2));
+        Assert.DoesNotContain("AudioStreamIndex", await jf.StreamUrlAsync(film, q, null));
+
+        using var doc = JsonDocument.Parse("""
+            {"MediaContainer":{"Metadata":[{"Media":[
+              {"Part":[{"id":50,"Stream":[{"id":500,"index":0,"streamType":1},{"id":501,"index":1,"streamType":2,"languageCode":"por","selected":true},
+                                          {"id":502,"index":2,"streamType":2,"languageCode":"eng"},{"id":503,"index":3,"streamType":3}]}]},
+              {"Part":[{"id":60,"Stream":[{"id":601,"index":4,"streamType":2}]}]}]}]}}
+            """);
+        Assert.Equal((50L, 502L), PlexSource.AudioToSelect(doc.RootElement, 2));
+        Assert.Null(PlexSource.AudioToSelect(doc.RootElement, 1));  // selected already
+        Assert.Null(PlexSource.AudioToSelect(doc.RootElement, 3));  // a subtitle
+        Assert.Null(PlexSource.AudioToSelect(doc.RootElement, 4));  // another version of the film
+    }
+
+    [Fact]
     public void JellyfinReadsPeopleExtrasAndTrickplay()
     {
         Directory.CreateDirectory(_dir);

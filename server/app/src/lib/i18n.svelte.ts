@@ -17,6 +17,13 @@ const ATTRS = ['aria-label', 'title', 'placeholder', 'alt'];
 /** For dates and times: the chosen language, or the device's own when it's on automatic. */
 export const locale = () => (chosen === 'sv' ? 'sv-SE' : undefined);
 
+/** A time of day. An iPhone set to English says "5 PM" to web pages even when its own clock runs on
+ *  24 hours, so in Europe, where that is how clocks run, the device's language doesn't decide it. */
+export function clock(d: Date): string {
+  const by24 = /^Europe\//.test(Intl.DateTimeFormat().resolvedOptions().timeZone ?? '');
+  return d.toLocaleTimeString(locale(), by24 ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { hour: 'numeric', minute: '2-digit' });
+}
+
 export function t(s: string): string {
   if (current === 'en') return s;
   const key = s.replace(/\s+/g, ' ').trim();

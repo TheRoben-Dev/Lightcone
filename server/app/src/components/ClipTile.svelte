@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appear } from '../lib/motion';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
   import { ago, sourceOf, type Clip } from '../lib/clips.svelte';
@@ -9,17 +10,17 @@
 </script>
 
 <button class="tile" onclick={() => { app.navigate(clip.url); }}>
-  <span class="art chamfer">
+  <span class="art chamfer" data-tilt>
     {#if clip.thumb}
-      <span class="blur" style="background-image: url(/api/clips/{clip.id}/thumb)"></span>
-      <img src="/api/clips/{clip.id}/thumb" alt="" loading="lazy" />
+      <span in:appear class="blur" style="background-image: url(/api/clips/{clip.id}/thumb)"></span>
+      <img in:appear src="/api/clips/{clip.id}/thumb" alt="" loading="lazy" />
     {:else}
-      <span class="none"><Icon name="gamepad" size={34} stroke={1.5} /></span>
+      <span in:appear class="none"><Icon name="gamepad" size={34} stroke={1.5} /></span>
     {/if}
     {#if waiting}
-      <span class="tag">{clip.progress ? `Preparing ${Math.round(clip.progress * 100)}%` : 'Preparing'}</span>
+      <span in:appear class="tag">{clip.progress ? `Preparing ${Math.round(clip.progress * 100)}%` : 'Preparing'}</span>
     {:else if clip.duration}
-      <span class="tag">{fmtTime(clip.duration)}</span>
+      <span in:appear class="tag">{fmtTime(clip.duration)}</span>
     {/if}
     <span class="hover"><Icon name="play" size={26} /></span>
   </span>

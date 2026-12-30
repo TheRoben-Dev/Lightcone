@@ -37,6 +37,7 @@ export interface Item {
   added?: string | null;
   /** A title the library doesn't have that someone asked for: "open", "declined" or "available". */
   request?: string | null;
+  anime?: boolean | null;
 }
 
 export interface Row { id: string; title: string; wide: boolean; items: Item[] }
@@ -100,7 +101,9 @@ export interface MediaRequest {
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
 export interface SubResult { id: string; title: string; provider: string; language: string; score?: number | null; hearingImpaired: boolean; downloads?: number | null }
-export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean }
+/** A picked track, as remembered for next time. */
+export interface TrackMark { index: number; language?: string | null; title?: string | null; forced?: boolean }
+export interface SubtitleTrack { index: number; codec: string; language?: string | null; title?: string | null; default: boolean; forced: boolean; image: boolean; synced?: number | null }
 
 /** What a Google Cast screen is doing; the server is in charge of it, this page is a remote. */
 export interface CastState {
@@ -140,7 +143,10 @@ export interface PlayResponse {
   markers: Marker[];
   reason: string;
   chapters: { start: number; title?: string | null }[];
-  choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null } | null;
+  subtitlePick?: number | null;
+  choice?: { audio?: string | null; subtitle?: string | null; subtitlesOff: boolean; speed?: number | null; subDelay?: number | null; audioDelay?: number | null; skipIntro?: boolean | null; skipFiller?: boolean } | null;
+  /** Dubbed anime: show only a track for signs and songs. */
+  signsOnly?: boolean;
   audioDelay: number;
   quality: string;
   canConvert: boolean;
@@ -174,10 +180,19 @@ export class ApiError extends Error {
   }
 }
 
+/** The OpenSubtitles account behind subtitle search (Settings › Server). */
+export interface SubAccount { state: 'off' | 'working' | 'ready'; username?: string | null; step?: string | null; error?: string | null }
+
 let onUnpaired: ((why: 'not-paired' | 'no-account') => void) | null = null;
 /** Called when the server says this device isn't paired any more, or no one is signed in on it. */
 export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
   onUnpaired = fn;
+}
+
+let answered: ((res: Response) => void) | null = null;
+/** Called with every answer from the server. */
+export function onAnswer(fn: (res: Response) => void) {
+  answered = fn;
 }
 
 /** The answer as text, for the page cache (cache.ts), which compares it with what it already has. */
@@ -199,6 +214,7 @@ async function send(method: string, path: string, body?: unknown): Promise<strin
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  answered?.(res);
   const text = await res.text();
   if (res.ok) return text;
   let data: any = null;
@@ -244,6 +260,9 @@ export const api = {
   about: (id: string) => get<About | null>(`/api/discover/about?id=${encodeURIComponent(id)}`),
   setTmdbKey: (key: string) => post<{ ready: boolean }>('/api/admin/tmdb', { key }),
   clearTmdbKey: () => del<{ ready: boolean }>('/api/admin/tmdb'),
+  subAccount: () => get<SubAccount>('/api/admin/subtitles'),
+  setSubAccount: (username: string, password: string) => post('/api/admin/subtitles', { username, password }),
+  clearSubAccount: () => del<SubAccount>('/api/admin/subtitles'),
   requests: () => get<MediaRequest[]>('/api/requests'),
   request: (id: string, seasons: number[] = []) => post<MediaRequest>('/api/requests', { id, seasons }),
   withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),
@@ -255,6 +274,7 @@ export const api = {
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
     post<ProgressResult>('/api/progress', { id, position, duration, state, preShow }),
   subSearch: (id: string, lang: string) => get<SubResult[]>(`/api/subsearch?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`),
+  subSync: (session: string, index: number, reset = false) => post<SubtitleTrack>('/api/subsync', { session, index, reset }),
   subFetch: (session: string, result: string) => post<SubtitleTrack>('/api/subsearch/fetch', { session, result }),
   castTargets: (id: string) => get<{ key: string; name: string; product: string }[]>(`/api/cast/targets?id=${encodeURIComponent(id)}`),
   cast: (id: string, target: string, position: number) => post<{ name: string }>('/api/cast', { id, target, position }),
@@ -284,7 +304,7 @@ export const api = {
   play: (id: string, start: number, caps: DeviceCaps, opts: { audio?: number | null; quality?: string | null; audioDelay?: number | null; hls?: boolean } = {}) =>
     post<PlayResponse>('/api/play', { id, start, caps, ...opts }),
   next: (b: { after?: string | null; shuffle?: string | null; list?: string | null; played?: string[] }) => post<Item | null>('/api/next', b),
-  choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number }) => post<void>('/api/choice', b),
+  choice: (b: { id: string; audio?: string; subtitle?: string; subtitlesOff?: boolean; speed?: number; subDelay?: number; audioDelay?: number; audioTrack?: TrackMark; subtitleTrack?: TrackMark }) => post<void>('/api/choice', b),
   preview: (id: string, t: number) => get<PreviewFrame | null>(`/api/preview?id=${encodeURIComponent(id)}&t=${t.toFixed(1)}`),
   titlesWith: (source: string, key: string, name: string) => get<Item[]>(`/api/titleswith?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`),
   homeSections: () => get<{ id: string; name: string; hidden: boolean }[]>('/api/home/sections'),
@@ -350,6 +370,8 @@ export type AppSettings = Record<string, any> & {
   subtitleScale: number;
   upNextSeconds: number;
   autoSkipIntro: boolean;
+  animeTitles?: 'english' | 'romaji' | 'japanese';
+  animeAudio?: '' | 'sub' | 'dub';
   musicTab: boolean;
   demoLibrary: boolean;
   projectorIntro: boolean;

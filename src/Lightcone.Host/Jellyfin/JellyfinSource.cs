@@ -419,6 +419,9 @@ public sealed class JellyfinSource : IMediaSource
 
     public string? StreamUrl(MediaItem item, Lightcone.Playback.Quality quality) => TranscodeUrl(item, quality, download: false);
 
+    public Task<string?> StreamUrlAsync(MediaItem item, Lightcone.Playback.Quality quality, int? audio, CancellationToken ct = default) =>
+        Task.FromResult(StreamUrl(item, quality) is { } url ? audio is { } a ? url + "&AudioStreamIndex=" + a.ToString(CultureInfo.InvariantCulture) : url : null);
+
     public string? DownloadUrl(MediaItem item, Lightcone.Playback.Quality quality) =>
         quality.Original ? item.SourceId == Id ? $"{Url}/Items/{ServerKey(item.Id)}/Download?api_key={Uri.EscapeDataString(_entry.Token)}" : null : TranscodeUrl(item, quality, download: true);
 
@@ -432,8 +435,19 @@ public sealed class JellyfinSource : IMediaSource
         {
             return [];
         }
-        using var doc = await _client.GetJsonAsync($"{Url}/Items/{ServerKey(item.Id)}/RemoteSearch/Subtitles/{SubtitleLanguages.ToThree(language)}", _entry.Token, ct, TimeSpan.FromSeconds(30));
-        return ParseSubtitleSearch(doc.RootElement, language);
+        try
+        {
+            using var doc = await _client.GetJsonAsync($"{Url}/Items/{ServerKey(item.Id)}/RemoteSearch/Subtitles/{SubtitleLanguages.ToThree(language)}", _entry.Token, ct, TimeSpan.FromSeconds(30));
+            return ParseSubtitleSearch(doc.RootElement, language);
+        }
+        catch (HttpRequestException e)
+        {
+            throw SubtitleException.FromHttp(e, Name, "search for subtitles");
+        }
+        catch (JellyfinAuthException e)
+        {
+            throw new SubtitleException($"{Name} says you're signed out. Sign in to Jellyfin again in Sources.", e);
+        }
     }
 
     internal static IReadOnlyList<SubtitleResult> ParseSubtitleSearch(JsonElement root, string language) =>
@@ -455,18 +469,19 @@ public sealed class JellyfinSource : IMediaSource
         try
         {
             // The server saves the file, then picks it up in a library refresh it queues: note the
-            // external subtitles there now and wait for the new one.
-            var known = (await ExternalSubtitlesAsync(key, ct)).Select(s => s.Index).ToHashSet();
+            // external subtitles there now and wait for the new one. By file, because a new file can
+            // take an old one's index.
+            var known = (await ExternalSubtitlesAsync(key, ct)).Select(s => s.File).ToHashSet();
             using (await _client.SendAsync(HttpMethod.Post, $"{Url}/Items/{key}/RemoteSearch/Subtitles/{Uri.EscapeDataString(result.Id)}", _entry.Token, ct: ct, timeout: TimeSpan.FromSeconds(60)))
             {
             }
             var until = DateTime.UtcNow + PlexSource.SubtitleWait;
-            (int Index, string? Codec) sub = default;
+            (int Index, string? Codec, string File) sub = default;
             var found = false;
             while (!found)
             {
                 var now = await ExternalSubtitlesAsync(key, ct);
-                var fresh = now.Where(s => !known.Contains(s.Index)).ToList();
+                var fresh = now.Where(s => !known.Contains(s.File)).ToList();
                 if (fresh.Count > 0)
                 {
                     sub = fresh.MaxBy(s => s.Index);
@@ -496,13 +511,21 @@ public sealed class JellyfinSource : IMediaSource
         }
     }
 
-    private async Task<List<(int Index, string? Codec)>> ExternalSubtitlesAsync(string key, CancellationToken ct)
+    private async Task<List<(int Index, string? Codec, string File)>> ExternalSubtitlesAsync(string key, CancellationToken ct)
     {
         using var doc = await _client.GetJsonAsync($"{Url}/Users/{_entry.UserId}/Items/{key}?Fields=MediaStreams", _entry.Token, ct, TimeSpan.FromSeconds(15));
         return Array(doc.RootElement, "MediaStreams")
             .Where(s => JellyfinClient.Str(s, "Type") == "Subtitle" && s.TryGetProperty("IsExternal", out var ext) && ext.ValueKind == JsonValueKind.True && JellyfinClient.Num(s, "Index") is not null)
-            .Select(s => ((int)JellyfinClient.Num(s, "Index")!.Value, JellyfinClient.Str(s, "Codec")?.ToLowerInvariant()))
+            .Select(s => ((int)JellyfinClient.Num(s, "Index")!.Value, JellyfinClient.Str(s, "Codec")?.ToLowerInvariant(),
+                JellyfinClient.Str(s, "Path") ?? "#" + JellyfinClient.Str(s, "Index")))
             .ToList();
+    }
+
+    public async Task<TrackLanguages?> LanguagesAsync(MediaItem item, CancellationToken ct = default)
+    {
+        using var doc = await _client.GetJsonAsync($"{Url}/Users/{_entry.UserId}/Items/{ServerKey(item.Id)}?Fields=MediaStreams", _entry.Token, ct, TimeSpan.FromSeconds(15));
+        return TrackLanguages.Of(Array(doc.RootElement, "MediaStreams").Where(s => JellyfinClient.Str(s, "Type") is "Audio" or "Subtitle")
+            .Select(s => (JellyfinClient.Str(s, "Type") == "Audio", JellyfinClient.Str(s, "Language"))));
     }
 
     public async Task<IReadOnlyList<string>> SimilarAsync(MediaItem item, CancellationToken ct = default)
@@ -824,6 +847,7 @@ public sealed class JellyfinSource : IMediaSource
             Countries = countries,
             Duration = duration,
             Added = added,
+            Aired = JellyfinClient.Str(m, "PremiereDate") is { } pd && DateTime.TryParse(pd, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var premiere) ? premiere.Date : null,
             SourceId = Id,
             SourceName = Name,
             PlayUrl = play,

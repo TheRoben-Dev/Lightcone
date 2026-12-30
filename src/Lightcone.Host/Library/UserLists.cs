@@ -4,9 +4,28 @@ namespace Lightcone.Host.Library;
 
 /// <summary>
 /// Audio and subtitle choices remembered for a show (or a movie), plus its playback speed and
-/// subtitle / audio delay (seconds) when they were changed from the default.
+/// subtitle / audio delay (seconds) when they were changed from the default, and whether its
+/// openings and endings (null = as in Settings) and its filler episodes are skipped.
 /// </summary>
-public sealed record TrackChoice(string? Audio, string? Subtitle, bool SubtitlesOff, double? Speed = null, double? SubDelay = null, double? AudioDelay = null);
+public sealed record TrackChoice(string? Audio, string? Subtitle, bool SubtitlesOff, double? Speed = null, double? SubDelay = null, double? AudioDelay = null,
+    bool? SkipIntro = null, bool SkipFiller = false)
+{
+    /// <summary>The very track picked, for files with several in one language (null: only the language is known).</summary>
+    public TrackMark? AudioTrack { get; init; }
+    public TrackMark? SubtitleTrack { get; init; }
+}
+
+/// <summary>A picked track, as its file describes it.</summary>
+public sealed record TrackMark(int Index, string? Language = null, string? Title = null, bool Forced = false)
+{
+    /// <summary>
+    /// This track among the ones of a file: the same one, else (another episode, or a new file) the one
+    /// with the same language, title and forced flag. Null when nothing is like it.
+    /// </summary>
+    public TrackMark? Find(IReadOnlyList<TrackMark> tracks) =>
+        tracks.FirstOrDefault(t => t == this)
+        ?? (Language == null && Title == null ? null : tracks.FirstOrDefault(t => t with { Index = Index } == this));
+}
 
 /// <summary>A collection made in Lightcone: a name and the items in it, in the order added.</summary>
 public sealed record UserCollection(string Id, string Name, List<string> Items);
@@ -54,12 +73,21 @@ public sealed class UserLists
     }
 
     /// <summary>Updates what's remembered for a show or movie (null arguments keep the old value).</summary>
-    public void RememberTracks(string key, string? audio = null, string? subtitle = null, bool? subtitlesOff = null)
+    public void RememberTracks(string key, string? audio = null, string? subtitle = null, bool? subtitlesOff = null,
+        TrackMark? audioTrack = null, TrackMark? subtitleTrack = null)
     {
         lock (_gate)
         {
             var old = _tracks.GetValueOrDefault(key) ?? new TrackChoice(null, null, false);
-            _tracks[key] = old with { Audio = audio ?? old.Audio, Subtitle = subtitle ?? old.Subtitle, SubtitlesOff = subtitlesOff ?? old.SubtitlesOff };
+            // A new language without a track makes the old track void; turning subtitles off keeps it for turning them on again.
+            _tracks[key] = old with
+            {
+                Audio = audioTrack != null ? audioTrack.Language : audio ?? old.Audio,
+                AudioTrack = audioTrack ?? (audio != null ? null : old.AudioTrack),
+                Subtitle = subtitleTrack != null ? subtitleTrack.Language : subtitle ?? old.Subtitle,
+                SubtitleTrack = subtitleTrack ?? (subtitle != null || subtitlesOff == false ? null : old.SubtitleTrack),
+                SubtitlesOff = subtitlesOff ?? old.SubtitlesOff,
+            };
             Save();
         }
     }
@@ -78,6 +106,21 @@ public sealed class UserLists
                 AudioDelay = Keep(audioDelay, old.AudioDelay, 0),
             };
             Save();
+        }
+    }
+
+    /// <summary>Remembers what to pass over in a show (null arguments keep the old value).</summary>
+    public void RememberSkips(string key, bool? intro = null, bool? filler = null)
+    {
+        lock (_gate)
+        {
+            var old = _tracks.GetValueOrDefault(key) ?? new TrackChoice(null, null, false);
+            _tracks[key] = old with { SkipIntro = intro ?? old.SkipIntro, SkipFiller = filler ?? old.SkipFiller };
+            Save();
+        }
+        if (filler != null)
+        {
+            Changed?.Invoke();  // what's up next is another episode now
         }
     }
 

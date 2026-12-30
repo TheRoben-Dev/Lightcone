@@ -1,5 +1,6 @@
 <script lang="ts">
   // Game clips: connecting Savefile (anyone who may share), and for admins the switch, folder and limits.
+  import { appear, fold } from '../../lib/motion';
   import { onDestroy } from 'svelte';
   import { app } from '../../lib/store.svelte';
   import { clipsApi, clipView, copyText, ago, type ClipAdmin, type ClipKey } from '../../lib/clips.svelte';
@@ -88,10 +89,10 @@
 <div class="sp">
   {#if app.isAdmin}
     {#if a}
-      <div class="group panel">
+      <div in:appear class="group panel">
         <Toggle label="Game clips" hint="A Clips page shared with everyone on this server, apart from movies and shows." checked={a.enabled} onchange={flip} />
         {#if a.folder}
-          <button class="srow" onclick={() => (choosing = true)}>
+          <button transition:fold class="srow" onclick={() => (choosing = true)}>
             <span class="ico"><Icon name="folder" size={18} /></span>
             <span class="stext"><span>{a.folder}</span><span class="dim small">{a.online ? `${a.count} ${a.count === 1 ? 'clip' : 'clips'} · ${fmtBytes(a.used)} used${a.free != null ? ` · ${fmtBytes(a.free)} free` : ''}` : 'This drive isn’t connected right now'}</span></span>
             <Icon name="forward" size={16} />
@@ -99,34 +100,34 @@
           <Choice label="Largest clip" value={a.maxBytes} options={limits} onchange={(x) => save({ enabled: a!.enabled, maxBytes: x })} />
         {/if}
       </div>
-      {#if a.systemDisk}<p class="warn small note">This folder is on the server’s system disk. If clips fill it, the server stops working. Pick another drive if you have one.</p>{/if}
+      {#if a.systemDisk}<p transition:fold class="warn small note">This folder is on the server’s system disk. If clips fill it, the server stops working. Pick another drive if you have one.</p>{/if}
     {:else}
       <div class="skeleton ph"></div>
     {/if}
   {/if}
 
   {#if app.clips && app.account?.mayUpload}
-    <h3>Connect Savefile</h3>
-    <div class="group panel padded">
+    <h3 transition:fold>Connect Savefile</h3>
+    <div transition:fold class="group panel padded">
       {#if code}
-        <p>In Savefile, open Settings › Lightcone and enter:</p>
-        <button class="addr" onclick={copyAddress} title="Copy"><span class="dim small">Server address</span><code>{location.origin}</code></button>
-        <span class="bigcode" aria-label="Code {code.code}">{code.code}</span>
-        <p class="dim small">The code works once, for 15 minutes. Clips sent from there are shared as {app.account.name}.</p>
-        <button class="btn ghost small" onclick={() => (code = null)}>Cancel</button>
+        <p in:appear>In Savefile, open Settings › Lightcone and enter:</p>
+        <button in:appear class="addr" onclick={copyAddress} title="Copy"><span class="dim small">Server address</span><code>{location.origin}</code></button>
+        <span in:appear class="bigcode" aria-label="Code {code.code}">{code.code}</span>
+        <p in:appear class="dim small">The code works once, for 15 minutes. Clips sent from there are shared as {app.account.name}.</p>
+        <button in:appear class="btn ghost small" onclick={() => (code = null)}>Cancel</button>
       {:else}
-        {#if connected}<p class="ok"><Icon name="check" size={18} />{connected}</p>{/if}
-        <p class="dim">Send clips from Savefile straight to the Clips page. Each computer connects once.</p>
-        <button class="btn primary" onclick={connect}>Get a code</button>
+        {#if connected}<p transition:fold class="ok"><Icon name="check" size={18} />{connected}</p>{/if}
+        <p in:appear class="dim">Send clips from Savefile straight to the Clips page. Each computer connects once.</p>
+        <button in:appear class="btn primary" onclick={connect}>Get a code</button>
       {/if}
     </div>
   {/if}
 
   {#if keys.length}
-    <h3>Connected apps</h3>
-    <div class="group panel">
+    <h3 transition:fold>Connected apps</h3>
+    <div transition:fold class="group panel">
       {#each keys as k (k.id)}
-        <div class="srow">
+        <div transition:fold class="srow">
           <span class="ico"><Icon name="gamepad" size={18} /></span>
           <span class="stext"><span>{k.app} on {k.device}</span><span class="dim small">{k.account ?? 'Removed account'} · {k.sent} {k.sent === 1 ? 'clip' : 'clips'} · {k.lastUsed ? `last used ${ago(k.lastUsed)}` : 'not used yet'}</span></span>
           <button class="btn ghost small" onclick={() => revoke(k)} aria-label="Disconnect {k.app} on {k.device}"><Icon name="trash" size={16} /></button>
@@ -139,9 +140,9 @@
 <Sheet open={choosing && !picking} onclose={() => (choosing = false)} title="Where should clips be stored?">
   <div class="sp">
     {#if a?.suggestions.length}
-      <div class="group panel">
+      <div transition:fold class="group panel">
         {#each a.suggestions as s (s.path)}
-          <button class="srow" disabled={busy} onclick={() => useFolder(s.path)}>
+          <button transition:fold class="srow" disabled={busy} onclick={() => useFolder(s.path)}>
             <span class="ico"><Icon name={s.network ? 'wifi' : 'disk'} size={18} /></span>
             <span class="stext"><span>{s.path}</span><span class="dim small">{s.free != null ? `${fmtBytes(s.free)} free` : 'Free space unknown'}{s.path === a.folder ? ' · in use' : ''}</span></span>
           </button>

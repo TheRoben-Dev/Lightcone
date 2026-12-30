@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, whenUnpaired, type Account, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
+  import { dropCovers } from './lib/covers';
   import { forgetPages, warmTabs } from './lib/cache';
   import { edgeSwipe } from './lib/gestures';
+  import { turnPage } from './lib/motion';
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
   import ItemMenu from './components/ItemMenu.svelte';
@@ -13,11 +15,13 @@
   import AddMedia from './pages/AddMedia.svelte';
   import Home from './pages/Home.svelte';
   import Library from './pages/Library.svelte';
+  import AnimePage from './pages/Anime.svelte';
   import Item from './pages/Item.svelte';
   import Search from './pages/Search.svelte';
   import Browse from './pages/Browse.svelte';
   import Person from './pages/Person.svelte';
-  import Requests from './pages/Requests.svelte';
+  import TitlePanel from './components/TitlePanel.svelte';
+  import RequestsPanel from './components/RequestsPanel.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
@@ -36,6 +40,7 @@
   import MiniPlayer from './components/MiniPlayer.svelte';
   import CastRemote from './components/CastRemote.svelte';
   import { gcast } from './lib/gcast.svelte';
+  import Wordmark from './components/Wordmark.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
   import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
@@ -47,13 +52,49 @@
   let failed = $state('');
   let main = $state<HTMLElement | null>(null);
 
-  const r = $derived(app.route);
-  const playing = $derived(r.name === 'play');
+  const r = $derived(app.here);
+  const playing = $derived(app.route.name === 'play');
+  $effect.pre(() => { app.full = tv.on; });
+  // The old page moves out and the new one in, the way the menu goes: up and down beside a side menu,
+  // sideways over a tab bar and for pages a level down. Settings moves only its own pane.
+  const pageKey = $derived(r.name + (r.name === 'settings' && app.size === 'regular' ? '' : JSON.stringify(r.params)));
+  let shown = '', shownName = '', arrive: (() => void) | null = null;
+  const order = $derived(app.size === 'compact'
+    ? ['home', 'movies', 'shows', 'anime', 'search', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']
+    : ['search', 'home', 'movies', 'shows', 'anime', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']);
+  $effect.pre(() => {
+    const key = pageKey, name = r.name;
+    untrack(() => {
+      if (shown && shown !== key && main && !playing) {
+        const a = order.indexOf(shownName), b = order.indexOf(name);
+        const tabs = a >= 0 && b >= 0 && a !== b;
+        const n = tabs ? Math.sign(b - a) : app.wentBack ? -1 : 1;
+        arrive = turnPage(main, tabs && app.size !== 'compact' ? { x: 0, y: n } : { x: n, y: 0 });
+      }
+      shown = key;
+      shownName = name;
+    });
+  });
+  $effect(() => {
+    void pageKey;
+    arrive?.();
+    arrive = null;
+  });
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'requests' || r.name === 'clip' || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
+    if (playing) app.requests = false;
+  });
+  // Notifications open /requests: Home, with the pop-up over it.
+  $effect(() => {
+    if (app.route.name !== 'requests' || !hello?.account) return;
+    // Once this page is drawn: a page can't be swapped in the middle of drawing one.
+    queueMicrotask(() => {
+      app.navigate('/', true);
+      app.requests = true;
+    });
   });
 
   // TV: put the focus ring on each new page (and on the first screen once the server answers).
@@ -83,13 +124,16 @@
     }
   }
 
-  // "/" or Ctrl+K opens Search from anywhere, as on most sites.
+  // "/" or Ctrl+K puts the cursor in the search field from anywhere, as on most sites.
   function onKey(e: KeyboardEvent) {
     const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]');
     if (tv.on || typing || playing || !hello?.account || e.altKey) return;
     if ((e.key === '/' && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
       e.preventDefault();
       app.navigate('/search');
+      const field = document.querySelector<HTMLInputElement>('[data-search]');
+      field?.focus({ preventScroll: true });
+      field?.select();
     }
   }
 
@@ -101,7 +145,7 @@
       app.account = null;
     });
     boot();
-    const off = edgeSwipe(() => main, () => app.back(), () => canSwipe);
+    const off = edgeSwipe(() => document.querySelector<HTMLElement>('[data-title]') ?? main, () => app.back(), () => canSwipe);
     return off;
   });
 </script>
@@ -127,27 +171,27 @@
 
 {#if failed}
   <div class="boot">
-    <div class="word label">{app.theme.wordmark}</div>
+    <Wordmark size={30} />
     <p>{failed}</p>
     <button class="btn" onclick={boot}>Try again</button>
   </div>
 {:else if !hello}
-  <div class="boot"><div class="word label pulse">{app.theme.wordmark}</div></div>
+  <div class="boot"><div class="pulse"><Wordmark size={30} /></div></div>
 {:else if hello.setup || (!hello.paired && !pairedProfiles)}
   <Welcome {hello} ondone={boot} onprofiles={(p) => (pairedProfiles = p)} />
 {:else if !hello.account || pairedProfiles}
-  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); pairedProfiles = null; boot(); }} />
+  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); dropCovers(true); pairedProfiles = null; boot(); }} />
 {:else if app.switching}
   <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} />
 {:else if app.settings}
   {#if playing}
-    {#key r.params.id}
+    {#key app.route.params.id}
       {#await loadPlayer() then { default: Player }}
-        <Player id={r.params.id} startAt={r.query.has('start') ? Number(r.query.get('start')) : null} shuffle={r.query.get('shuffle')} list={r.query.get('list')} />
+        <Player id={app.route.params.id} startAt={app.route.query.has('start') ? Number(app.route.query.get('start')) : null} shuffle={app.route.query.get('shuffle')} list={app.route.query.get('list')} />
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current}>
+    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current} class:titled={app.titled}>
       <Nav />
       <main bind:this={main}>
         {#if r.name === 'home'}
@@ -156,6 +200,8 @@
           {#key 'movie'}<Library kind="movie" />{/key}
         {:else if r.name === 'shows'}
           {#key 'show'}<Library kind="show" />{/key}
+        {:else if r.name === 'anime'}
+          <AnimePage section={r.params.section} pick={r.params.pick} />
         {:else if r.name === 'music'}
           {#key 'album'}<Library kind="album" />{/key}
         {:else if r.name === 'clips'}
@@ -170,8 +216,6 @@
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Browse id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'person'}
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Person id={r.params.id} /></svelte:boundary>{/key}
-        {:else if r.name === 'requests'}
-          <Requests />
         {:else if r.name === 'watchlist'}
           <Watchlist />
         {:else if r.name === 'memories'}
@@ -191,11 +235,13 @@
           </div>
         {/if}
       </main>
+      <TitlePanel />
       <MiniPlayer />
       <CastRemote />
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
+  {#if !playing}<RequestsPanel />{/if}
   <ItemMenu />
   <CollectSheet />
   <DownloadSheet />
@@ -215,13 +261,19 @@
     position: relative;
     z-index: 1;
     min-height: 100dvh;
+    overflow-x: clip; /* a page coming in from the side */
   }
+  :global(.page-gone) { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+  :global(.page-gone *) { animation: none !important; transition: none !important; }
   main {
     min-height: 100dvh;
     background: transparent;
+    overflow-x: clip; /* Safari counted a row running off the side as page width: the page slid sideways */
   }
   .size-compact {
-    --tabbar: 58px;
+    /* The bar reaches a little into the home indicator's space, as Apple's own do: together with
+       --safe-bottom this is its height. */
+    --tabbar: calc(58px + max(4px, var(--safe-bottom) - 14px) - var(--safe-bottom));
   }
   .size-compact main {
     padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 16px);
@@ -232,12 +284,17 @@
   .has-two main {
     padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 162px);
   }
+  /* An open title covers the tab bar of a phone, not what's playing. */
+  .titled.size-compact :global(:is(.mini, .cbar)) {
+    --tabbar: 0px;
+    z-index: 62;
+  }
   .size-medium {
-    --rail: calc(76px + var(--safe-left));
+    --rail: calc(78px + var(--safe-left));
     --gutter: 20px;
   }
   .size-regular {
-    --rail: calc(232px + var(--safe-left));
+    --rail: calc(232px + var(--safe-left)); /* the menu and the gap before it (Nav) */
     --gutter: 32px;
   }
   .size-medium main,
@@ -245,6 +302,7 @@
     margin-left: var(--rail);
     padding-bottom: calc(var(--safe-bottom) + 24px);
   }
+  .shell, .boot { animation: fade 0.24s ease-out; }
   .boot {
     position: relative;
     z-index: 1;
@@ -256,12 +314,6 @@
     gap: 18px;
     padding: 24px;
     text-align: center;
-  }
-  .word {
-    font-weight: 800;
-    letter-spacing: 0.32em;
-    font-size: 15px;
-    color: var(--dim);
   }
   .pulse {
     animation: pulse 1.6s var(--ease-in-out) infinite;

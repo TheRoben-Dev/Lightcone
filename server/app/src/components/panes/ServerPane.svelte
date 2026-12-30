@@ -1,6 +1,7 @@
 <script lang="ts">
   // The server at a glance: is everything up, what's playing, what Jellyfin is busy with, disk
   // space, and hardware transcoding.
+  import { appear, fold } from '../../lib/motion';
   import { locale } from '../../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
   import { get, post, del } from '../../lib/api';
@@ -9,6 +10,7 @@
   import Icon from '../Icon.svelte';
   import Choice from '../Choice.svelte';
   import Sheet from '../Sheet.svelte';
+  import SubtitleSetup from '../SubtitleSetup.svelte';
   import TmdbSetup from '../TmdbSetup.svelte';
 
   type Health = {
@@ -116,7 +118,7 @@
 
 <div class="sp">
   {#if h}
-    <div class="group panel">
+    <div transition:fold class="group panel">
       <div class="srow">
         <span class="ico" class:ok={h.jellyfin.state === 'ready'}><Icon name={h.jellyfin.state === 'ready' ? 'check' : 'refresh'} size={18} /></span>
         <span class="stext">
@@ -133,7 +135,7 @@
         <span class="stext"><span>Host helper</span><span class="dim small">{!h.helper ? 'Not installed (NAS shares, the Inbox share and one-tap updates need it)' : h.helper.error ?? `Running · ${h.helper.channel ?? 'stable'} channel`}</span></span>
       </div>
       {#if h.inbox.waiting || h.inbox.review}
-        <button class="srow" onclick={() => app.navigate('/add')}>
+        <button transition:fold class="srow" onclick={() => app.navigate('/add')}>
           <span class="ico"><Icon name="inbox" size={18} /></span>
           <span class="stext"><span>Inbox</span><span class="dim small">{h.inbox.waiting} sorting · {h.inbox.review} waiting for you</span></span>
           <Icon name="forward" size={16} />
@@ -141,27 +143,27 @@
       {/if}
     </div>
 
-    <h3>Now playing</h3>
-    <div class="group panel">
+    <h3 transition:fold>Now playing</h3>
+    <div transition:fold class="group panel">
       {#each playing as s (s.id)}
-        <div class="srow">
+        <div transition:fold class="srow">
           <span class="ico"><Icon name={s.state === 'paused' ? 'pause' : 'play'} size={16} /></span>
           <span class="stext">
             <span>{s.item.display}</span>
-            {#if s.progress != null}<span class="meter"><i style="width: {s.progress}%"></i></span>{/if}
+            {#if s.progress != null}<span transition:fold class="meter"><i style="width: {s.progress}%"></i></span>{/if}
             <span class="dim small">{s.user.name} on {s.device.name} · {s.media.resolution ? `${s.media.resolution} · ` : ''}{how(s)}</span>
           </span>
         </div>
       {:else}
-        <p class="dim small pad">Nobody is watching right now.</p>
+        <p in:appear class="dim small pad">Nobody is watching right now.</p>
       {/each}
     </div>
 
     {#if h.jellyfin.tasks?.some((t) => t.state !== 'Idle')}
-      <h3>Busy with</h3>
-      <div class="group panel">
+      <h3 transition:fold>Busy with</h3>
+      <div transition:fold class="group panel">
         {#each h.jellyfin.tasks.filter((t) => t.state !== 'Idle') as t (t.key)}
-          <div class="srow">
+          <div transition:fold class="srow">
             <span class="ico"><Icon name="refresh" size={18} /></span>
             <span class="stext"><span translate="no">{t.name}</span><span class="meter"><i style="width: {t.progress ?? 0}%"></i></span></span>
           </div>
@@ -169,10 +171,10 @@
       </div>
     {/if}
 
-    <h3>Storage</h3>
-    <div class="group panel">
+    <h3 transition:fold>Storage</h3>
+    <div transition:fold class="group panel">
       {#each h.disks as d (d.path)}
-        <div class="srow">
+        <div transition:fold class="srow">
           <span class="ico"><Icon name={d.network ? 'wifi' : 'disk'} size={18} /></span>
           <span class="stext">
             <span>{d.path}</span>
@@ -185,11 +187,12 @@
   {/if}
 
   <TmdbSetup />
+  <SubtitleSetup />
 
   <h3>Monitoring</h3>
   <div class="group panel">
     {#each keys as k (k.id)}
-      <div class="srow">
+      <div transition:fold class="srow">
         <span class="ico"><Icon name="lock" size={18} /></span>
         <span class="stext"><span>{k.name} <span class="dim mono">{k.prefix}…</span></span><span class="dim small">Made by {k.createdBy} · last used {when(k.lastUsed)}{k.lastAddress ? ` from ${k.lastAddress}` : ''}</span></span>
         <button class="btn ghost small" onclick={() => revokeKey(k)} aria-label="Revoke {k.name}"><Icon name="trash" size={16} /></button>
@@ -202,7 +205,7 @@
   <Sheet open={!!keyForm} onclose={() => (keyForm = null)} title="New monitor key">
     {#if keyForm}
       {#if keyForm.token}
-        <div class="sp sheet">
+        <div in:appear class="sp sheet">
           <p class="small">Copy this key now: it isn’t shown again.</p>
           <input class="input mono" readonly value={keyForm.token} onfocus={(e) => (e.currentTarget as HTMLInputElement).select()} />
           <div class="btns">
@@ -211,7 +214,7 @@
           </div>
         </div>
       {:else}
-        <form class="sp sheet" onsubmit={makeKey}>
+        <form in:appear class="sp sheet" onsubmit={makeKey}>
           <label class="field"><span class="dim">Name</span><input class="input" bind:value={keyForm.name} maxlength="60" placeholder="Nightgrid" /></label>
           <div class="btns"><button class="btn primary" disabled={keyBusy}>Make key</button></div>
         </form>
@@ -220,8 +223,8 @@
   </Sheet>
 
   {#if info}
-    <h3>Transcoding</h3>
-    <div class="group panel">
+    <h3 transition:fold>Transcoding</h3>
+    <div transition:fold class="group panel">
       <Choice
         label="Hardware transcoding"
         hint={info.gpu ? `Found ${info.gpu}. Converting files a device can’t play uses the GPU instead of the CPU.` : 'No usable GPU was found when the server was installed.'}
@@ -230,7 +233,7 @@
         onchange={setHw}
       />
     </div>
-    <p class="dim small note">Metadata comes from TMDB in {info.language.toUpperCase()}-{info.country}. Change it by running the installer again on the server.</p>
+    <p transition:fold class="dim small note">Metadata comes from TMDB in {info.language.toUpperCase()}-{info.country}. Change it by running the installer again on the server.</p>
   {/if}
 </div>
 

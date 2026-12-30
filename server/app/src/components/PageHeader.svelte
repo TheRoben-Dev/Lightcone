@@ -1,5 +1,6 @@
 <script lang="ts">
   // Large title header. On phones it carries the wordmark and the Settings button (no sidebar there).
+  import { fold } from '../lib/motion';
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
@@ -14,11 +15,11 @@
     {#if actions}{@render actions()}{/if}
     {#if app.size === 'compact'}
       {#if app.account?.mayUpload}
-        <button class="btn round ghost" onclick={() => app.navigate('/add')} aria-label="Add media"><Icon name="upload" /></button>
+        <button transition:fold class="btn round ghost" onclick={() => app.navigate('/add')} aria-label="Add media"><Icon name="upload" /></button>
       {/if}
-      <button class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>
+      <button transition:fold class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>
       {#if app.account}
-        <button class="btn round ghost" onclick={() => (app.switching = true)} aria-label="Switch profile"><Avatar account={app.account} size={30} /></button>
+        <button transition:fold class="btn round ghost" onclick={() => (app.switching = true)} aria-label="Switch profile"><Avatar account={app.account} size={30} /></button>
       {/if}
     {/if}
   </div>

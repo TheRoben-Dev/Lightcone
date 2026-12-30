@@ -415,7 +415,7 @@ public sealed class CastPlay
         _stream = stream;
         Next = NextOf(item);
         Subtitle = PickSubtitle(stream, req);
-        _clock = stream.Mode is "direct" or "server" ? at : 0;
+        _clock = stream.Mode is "direct" or "server" ? at : Math.Max(0, at - stream.Offset);  // a remux starts at the keyframe before
         _clockAt = DateTime.UtcNow;
         try
         {
@@ -565,6 +565,10 @@ public sealed class CastPlay
         if (req.Subtitle is { } want && text.Any(t => t.Index == want))
         {
             return want;
+        }
+        if (r.SubtitlePick is { } picked && text.Any(t => t.Index == picked))
+        {
+            return picked;
         }
         var lang = r.Choice?.Subtitle ?? House.Host.Settings.SubtitleLanguages.FirstOrDefault();
         var match = lang == null ? null : text.Where(t => Streams.LangMatches(t.Language, lang)).OrderBy(t => t.Forced).FirstOrDefault();
@@ -868,8 +872,14 @@ public sealed class CastPlay
                     await MediaAsync(new JsonObject { ["type"] = "EDIT_TRACKS_INFO", ["activeTrackIds"] = track is { } i ? new JsonArray(i + 1) : new JsonArray() }, ct);
                     Subtitle = track;
                     _req = _req with { Subtitle = track, SubtitlesOff = track == null };
+                    House.Host.Library.Lists.RememberTracks(LibraryApi.ChoiceKey(Item), subtitlesOff: track == null,
+                        subtitleTrack: _stream.Subtitles.FirstOrDefault(t => t.Index == track) is { } on ? Streams.Mark(on) : null);
                     return null;
                 case "audio" when value is { } a:
+                    if (_stream.AudioTracks.FirstOrDefault(t => t.Index == (int)a) is { } heard)
+                    {
+                        House.Host.Library.Lists.RememberTracks(LibraryApi.ChoiceKey(Item), audioTrack: Streams.Mark(heard));
+                    }
                     return await StartAsync(Item, _req with { Audio = (int)a, Subtitle = Subtitle, SubtitlesOff = Subtitle == null }, Position, ct);
                 default:
                     return "That can't be done right now.";

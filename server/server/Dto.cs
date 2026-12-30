@@ -34,7 +34,8 @@ public sealed record ItemDto(
     IReadOnlyList<string> Directors,
     string? Added,
     string? Request = null,
-    IReadOnlyList<string>? Covers = null);
+    IReadOnlyList<string>? Covers = null,
+    bool? Anime = null);
 
 public sealed record RowDto(string Id, string Title, bool Wide, IReadOnlyList<ItemDto> Items);
 
@@ -65,7 +66,7 @@ public sealed class Mapper(AppHost host, Images images)
             i.Kind is MediaKind.Movie or MediaKind.Show && Lib.OnWatchlist(i),
             i.ContentRating, i.Rating, i.NotInLibrary, i.Collections, i.Directors,
             i.Added == default ? null : i.Added.ToString("O"),
-            Covers: covers);
+            Covers: covers, Anime: Lib.IsAnime(i) ? true : null);
     }
 
     public IReadOnlyList<ItemDto> Items(IEnumerable<MediaItem> items) => items.Select(Item).ToList();

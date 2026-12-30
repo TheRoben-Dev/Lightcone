@@ -1,5 +1,15 @@
 namespace Lightcone.Host.Library;
 
+/// <summary>Languages of a file's tracks ("jpn", "eng"); "und" for a track that doesn't say.</summary>
+public sealed record TrackLanguages(IReadOnlyList<string> Audio, IReadOnlyList<string> Subtitles)
+{
+    public static TrackLanguages Of(IEnumerable<(bool Audio, string? Language)> tracks)
+    {
+        var all = tracks.Select(t => (t.Audio, Language: t.Language is { Length: > 0 } l ? l.ToLowerInvariant() : "und")).Distinct().ToList();
+        return new([.. all.Where(t => t.Audio).Select(t => t.Language)], [.. all.Where(t => !t.Audio).Select(t => t.Language)]);
+    }
+}
+
 /// <summary>
 /// A place media comes from: a local folder (SD card and network shares included), a Jellyfin
 /// server or a Plex server. Implementations arrive per phase; the UI only talks to this.
@@ -86,6 +96,12 @@ public interface IMediaSource
     string? StreamUrl(MediaItem item, Lightcone.Playback.Quality quality) => null;
 
     /// <summary>
+    /// The same, with the sound from the file's stream number <paramref name="audio"/> (as ffprobe counts
+    /// them). Without it the server picks a track by its own rules, which can be another language.
+    /// </summary>
+    Task<string?> StreamUrlAsync(MediaItem item, Lightcone.Playback.Quality quality, int? audio, CancellationToken ct = default) => Task.FromResult(StreamUrl(item, quality));
+
+    /// <summary>
     /// A URL to download <paramref name="item"/> from: the original file, or converted to
     /// <paramref name="quality"/> as one progressive file. Null when the source can't.
     /// </summary>
@@ -109,6 +125,9 @@ public interface IMediaSource
 
     /// <summary>Seek preview thumbnails for an item, once <see cref="PrepareAsync"/> found them; null when the server has none.</summary>
     SeekPreview? PreviewOf(string itemId) => null;
+
+    /// <summary>The languages of an item's audio and subtitle tracks, or null when the source can't say.</summary>
+    Task<TrackLanguages?> LanguagesAsync(MediaItem item, CancellationToken ct = default) => Task.FromResult<TrackLanguages?>(null);
 
     Task RefreshAsync(CancellationToken ct = default) => Task.CompletedTask;
 

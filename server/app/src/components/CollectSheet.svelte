@@ -1,5 +1,6 @@
 <script lang="ts">
   // Collections of your own: tick the ones a title belongs in, or start a new one with it.
+  import { fold } from '../lib/motion';
   import { api, type MyCollection } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Sheet from './Sheet.svelte';
@@ -49,12 +50,12 @@
 <Sheet open={!!item} onclose={() => (app.collecting = null)} title="Your collections">
   <div class="list">
     {#each mine ?? [] as c (c.id)}
-      <button class="opt" role="checkbox" aria-checked={c.has} onclick={() => toggle(c)}>
+      <button transition:fold class="opt" role="checkbox" aria-checked={c.has} onclick={() => toggle(c)}>
         <span class="box" class:on={c.has}>{#if c.has}<Icon name="check" size={16} />{/if}</span>
         <span class="n" translate="no">{c.name}</span><span class="dim small">{c.count}</span>
       </button>
     {/each}
-    {#if mine && !mine.length}<p class="dim">No collections yet. Give your first one a name.</p>{/if}
+    {#if mine && !mine.length}<p transition:fold class="dim">No collections yet. Give your first one a name.</p>{/if}
   </div>
   <form onsubmit={create}>
     <input class="input" placeholder="New collection" bind:value={name} maxlength="80" />

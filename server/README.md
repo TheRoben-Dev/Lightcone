@@ -41,6 +41,9 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
   the API key from [its API settings](https://www.themoviedb.org/settings/api) and paste it in Settings › Server › Movie database. One key serves
   everyone on the server. The server needs to reach `api.themoviedb.org` and `image.tmdb.org`; browsers
   only talk to the server. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- **Online subtitles:** Jellyfin has no subtitle source of its own. Connect a free
+  [OpenSubtitles](https://www.opensubtitles.com) account in Settings › Server › Online subtitles; Lightcone installs Jellyfin's
+  official OpenSubtitles plugin and restarts Jellyfin once. OpenSubtitles limits how many subtitles an account downloads per day.
 - **Requests and notifications:** titles that aren't in the library get a Request button. The owner and
   admins see requests under Search › Requests. Notifications are turned on per device there or in Settings ›
   Account; they need the https address (see [below](#an-https-address-with-tailscale)), and on iPhone and iPad

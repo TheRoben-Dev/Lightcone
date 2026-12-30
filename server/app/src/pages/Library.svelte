@@ -12,6 +12,7 @@
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
+  import { appear, flow, fold } from '../lib/motion';
   import { app } from '../lib/store.svelte';
   import { fresh, libraryView, paths, peek } from '../lib/cache';
   import { whenNear } from '../lib/more';
@@ -80,7 +81,7 @@
 
 <!-- Filters in the open, as on any site; the sheet holds the sort orders. -->
 <div class="bar">
-  <h2 class="label">{shelves.length && filter === 'All' && sort === 'Title' ? allOf[kind] : filterLabels[filter] ?? filter}{#if items?.length}<span class="n">{items.length.toLocaleString(locale())}</span>{/if}</h2>
+  <h2 class="label">{shelves.length && filter === 'All' && sort === 'Title' ? allOf[kind] : filterLabels[filter] ?? filter}{#if items?.length}<span transition:fold class="n">{items.length.toLocaleString(locale())}</span>{/if}</h2>
   <div class="scroll-x filters" role="group" aria-label="Show">
     {#each filters as f (f)}
       <button class="chip" class:on={filter === f} aria-pressed={filter === f} onclick={() => { filter = f; limit = PART; }}>{filterLabels[f] ?? f}</button>
@@ -90,11 +91,11 @@
 </div>
 
 {#if items === null}
-  <div class="grid">{#each Array(12) as _}<div class="skeleton ph chamfer"></div>{/each}</div>
+  <div in:appear class="grid">{#each Array(12) as _}<div class="skeleton ph chamfer"></div>{/each}</div>
 {:else if items.length === 0}
-  <p class="dim empty">Nothing here{filter !== 'All' ? ' with this filter' : ''}.</p>
+  <p in:appear class="dim empty">Nothing here{filter !== 'All' ? ' with this filter' : ''}.</p>
 {:else}
-  <div class="grid" class:big={app.size === 'regular'}>
+  <div in:appear class="grid" class:big={app.size === 'regular'} use:flow>
     {#each items.slice(0, limit) as item (item.id)}
       <Poster {item} />
     {/each}
@@ -106,7 +107,7 @@
   <div class="chips">
     {#each sorts as s}
       <button class="chip" class:on={sort === s} onclick={() => pickSort(s)}>
-        {sortLabels[s] ?? s}{#if sort === s}<span class="dir">{desc ? '↓' : '↑'}</span>{/if}
+        {sortLabels[s] ?? s}{#if sort === s}<span transition:fold class="dir">{desc ? '↓' : '↑'}</span>{/if}
       </button>
     {/each}
   </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appear, flow } from '../lib/motion';
   import { type Item } from '../lib/api';
   import Poster from '../components/Poster.svelte';
   import PageHeader from '../components/PageHeader.svelte';
@@ -23,20 +24,20 @@
 
 <PageHeader title="Watchlist" />
 {#if items && items.length === 0 && off.length === 0 && saved.length === 0}
-  <div class="empty panel">
+  <div in:appear class="empty panel">
     <h2 class="label">Nothing saved yet</h2>
     <p class="dim">Long-press any movie or show and pick “Add to watchlist”. Your Plex watchlist syncs here too.</p>
   </div>
 {:else if items}
-  <div class="grid">
+  <div in:appear class="grid" use:flow>
     {#each items as item (item.id)}<Poster {item} />{/each}
   </div>
   {#if saved.length}<Row title="Not in Lightcone yet" items={saved} />{/if}
   {#if off.length}<Row title="On your Plex watchlist, not on your server" items={off} />{/if}
 {:else if error}
-  <p class="dim msg">{error}</p>
+  <p in:appear class="dim msg">{error}</p>
 {:else}
-  <div class="grid">{#each { length: 12 } as _}<div class="skeleton ph chamfer"></div>{/each}</div>
+  <div in:appear class="grid">{#each { length: 12 } as _}<div class="skeleton ph chamfer"></div>{/each}</div>
 {/if}
 
 <style>

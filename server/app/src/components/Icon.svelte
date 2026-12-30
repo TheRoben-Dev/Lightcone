@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { still } from '../lib/motion';
   let { name, size = 22, stroke = 2 }: { name: string; size?: number; stroke?: number } = $props();
 
   const paths: Record<string, string> = {
     home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
     film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
     tv: 'M3 6h18v12H3zM8 21h8M12 18v3',
+    anime: 'M12 9 4 3M12 9l8-6M12 9V5M6 9h12v7l-4 5h-4l-4-5zM9 13.5h1.5M13.5 13.5H15',
     music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
     search: 'M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM21 21l-4.6-4.6',
     download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
@@ -73,10 +75,18 @@
     'frame-fwd': 'M9 6l6 6-6 6M5 6v12',
     ticket: 'M3 7a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-3a2 2 0 0 0 0-4zM9 5v14',
   };
+  let svg = $state<SVGSVGElement>();
+  let was = '';
+  // One icon turning into another (play and pause, a filled bookmark) does it with a small pop.
+  $effect(() => {
+    if (was && was !== name && !still()) svg?.animate([{ opacity: 0.2, scale: 0.7 }, { opacity: 1, scale: 1 }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    was = name;
+  });
   const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd', 'prev', 'next']);
 </script>
 
 <svg
+  bind:this={svg}
   width={size}
   height={size}
   viewBox="0 0 24 24"

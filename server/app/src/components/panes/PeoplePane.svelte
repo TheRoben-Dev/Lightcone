@@ -1,6 +1,7 @@
 <script lang="ts">
   // Everyone in the household. Each account gets its own watchlist, progress, ticket box and
   // settings; Kids accounts only see titles up to the age rating chosen here.
+  import { fold } from '../../lib/motion';
   import { get, post, put, del, type Account } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import Avatar from '../Avatar.svelte';
@@ -69,10 +70,10 @@
 <div class="sp">
   <div class="group panel">
     {#each people as a (a.id)}
-      <button class="srow" onclick={() => edit(a)}>
+      <button transition:fold class="srow" onclick={() => edit(a)}>
         <Avatar account={a} size={36} />
         <span class="stext">
-          <span translate="no">{a.name}{#if a.id === app.account?.id}<span class="tag">You</span>{/if}</span>
+          <span translate="no">{a.name}{#if a.id === app.account?.id}<span transition:fold class="tag">You</span>{/if}</span>
           <span class="dim small">{roleNames[a.role]}{a.role === 'kids' && a.maxRating ? ` · up to ${a.maxRating}` : ''}{a.hasPin ? ' · PIN' : ''}{!a.hasPassword ? ' · no password' : ''}</span>
         </span>
         <Icon name="forward" size={16} />
@@ -85,20 +86,20 @@
 
 <Sheet open={!!form} onclose={() => (form = null)} wide title={form?.id ? `Edit ${form.displayName}` : 'Add someone'}>
   {#if form}
-    <form class="sp sheet" onsubmit={save}>
+    <form transition:fold class="sp sheet" onsubmit={save}>
       <div class="row2">
         <label class="field"><span class="dim">Name</span><input class="input" bind:value={form.displayName} maxlength="40" placeholder="Shown on Who’s watching" /></label>
         <label class="field"><span class="dim">User name</span><input class="input" bind:value={form.username} maxlength="32" autocapitalize="off" spellcheck="false" disabled={!!form.id} required /></label>
       </div>
       {#if form.role !== 'owner'}
-        <div class="seg" role="radiogroup">
+        <div transition:fold class="seg" role="radiogroup">
           {#each ['member', 'kids', 'admin'] as r}
-            <button type="button" class:on={form.role === r} onclick={() => (form!.role = r)}>{roleNames[r]}</button>
+            <button transition:fold type="button" class:on={form.role === r} onclick={() => (form!.role = r)}>{roleNames[r]}</button>
           {/each}
         </div>
       {/if}
       {#if form.role === 'kids'}
-        <label class="field"><span class="dim">Age rating</span>
+        <label transition:fold class="field"><span class="dim">Age rating</span>
           <select class="input" bind:value={form.maxRating}>
             {#each ratings as r}<option value={r.value}>{r.label}</option>{/each}
           </select>
@@ -110,12 +111,12 @@
         <label class="field"><span class="dim">PIN (optional)</span><input class="input" bind:value={form.pin} inputmode="numeric" maxlength="4" type="password" autocomplete="off" placeholder="4 digits" /></label>
       </div>
       {#if form.role === 'member' || form.role === 'admin'}
-        <label class="check"><input type="checkbox" bind:checked={form.mayUpload} /> May add media</label>
+        <label transition:fold class="check"><input type="checkbox" bind:checked={form.mayUpload} /> May add media</label>
       {/if}
       <div class="btns">
         <button class="btn primary" disabled={busy || !form.username}>{form.id ? 'Save' : 'Add'}</button>
         {#if form.id && form.role !== 'owner' && form.id !== app.account?.id}
-          <button type="button" class="btn ghost" onclick={remove}><Icon name="trash" size={18} />Remove</button>
+          <button transition:fold type="button" class="btn ghost" onclick={remove}><Icon name="trash" size={18} />Remove</button>
         {/if}
       </div>
     </form>

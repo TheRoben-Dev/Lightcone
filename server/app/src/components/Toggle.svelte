@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { fold } from '../lib/motion';
   let { label, hint, checked, onchange }: { label: string; hint?: string; checked: boolean; onchange: (v: boolean) => void } = $props();
 </script>
 
 <button class="row" role="switch" aria-checked={checked} onclick={() => { onchange(!checked); }}>
   <span class="text">
     <span class="l">{label}</span>
-    {#if hint}<span class="h dim">{hint}</span>{/if}
+    {#if hint}<span transition:fold class="h dim">{hint}</span>{/if}
   </span>
   <span class="sw" class:on={checked}><span class="knob"></span></span>
 </button>

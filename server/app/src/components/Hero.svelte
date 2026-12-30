@@ -1,6 +1,8 @@
 <script lang="ts">
   // The film up front on Home: the poster blown up into a soft backdrop with the
   // sharp poster, title and a Play button over it.
+  import { appear, fold } from '../lib/motion';
+  import Cover from './Cover.svelte';
   import type { Item } from '../lib/api';
   import Icon from './Icon.svelte';
   import { play } from '../lib/actions';
@@ -21,30 +23,35 @@
 <section class="hero chamfer" style="--tile: {tileColor(title, app.theme)}">
   {#if item.poster}
     {#key item.poster}
-      <div class="back" style="background-image: url({item.poster})"></div>
+      <div in:appear class="back"><Cover src={item.poster} /></div>
     {/key}
   {/if}
   <div class="shade"></div>
   <div class="content">
-    {#if item.poster && app.size !== 'compact'}
-      <img class="poster chamfer" src={item.poster} alt="" />
+    {#if item.poster}
+      <div transition:fold class="poster chamfer"><Cover src={item.poster} /></div>
     {/if}
     <div class="text">
       <span class="kicker label">{resume ? 'Continue watching' : 'Recently added'}</span>
       <h2 class="label" translate="no">{title}</h2>
       <p class="meta dim">{meta}</p>
-      {#if item.overview && app.size !== 'compact'}<p class="ov" translate="no">{item.overview}</p>{/if}
+      {#if item.overview && app.size !== 'compact'}<p transition:fold class="ov" translate="no">{item.overview}</p>{/if}
+      {#if app.size !== 'compact'}{@render buttons()}{/if}
+    </div>
+    {#if app.size === 'compact'}{@render buttons()}{/if}
+  </div>
+</section>
+
+{#snippet buttons()}
       <div class="buttons">
         {#if item.playable}
-          <button class="btn primary" onclick={() => play(item)}>
+          <button transition:fold class="btn primary" onclick={() => play(item)}>
             <Icon name="play" size={18} />{resume && left > 0 ? `Resume · ${fmtTime(left)} left` : 'Play'}
           </button>
         {/if}
         <button class="btn" onclick={() => app.navigate(itemPath(item.id))}><Icon name="info" size={18} />Details</button>
       </div>
-    </div>
-  </div>
-</section>
+{/snippet}
 
 <style>
   .hero {
@@ -63,11 +70,12 @@
   .back {
     position: absolute;
     inset: -12%;
-    background-size: cover;
-    background-position: center 30%;
     filter: blur(28px) saturate(1.35) brightness(0.75);
     transform: scale(1.1);
     z-index: -2;
+  }
+  .back :global(img) {
+    object-position: center 30%;
   }
   .shade {
     position: absolute;
@@ -86,8 +94,9 @@
   }
   .poster {
     width: clamp(130px, 16vw, 190px);
+    flex: none;
     aspect-ratio: 2/3;
-    object-fit: cover;
+    overflow: hidden;
     border-radius: var(--radius);
     box-shadow: 0 24px 50px -16px rgba(0, 0, 0, 0.9);
   }
@@ -129,5 +138,15 @@
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
+  }
+  /* Phones: the picture beside the title, the buttons under both. */
+  @media (max-width: 599.9px) {
+    .hero { min-height: 0; }
+    .content { flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px; }
+    .poster { width: 112px; }
+    h2 { font-size: 26px; line-height: 1.08; overflow-wrap: anywhere; }
+    .meta { margin: 0; line-height: 1.4; }
+    .buttons { flex: 1 0 100%; }
+    .buttons :global(.btn) { flex: 1 1 auto; padding-inline: 12px; white-space: nowrap; }
   }
 </style>

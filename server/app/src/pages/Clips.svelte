@@ -1,5 +1,6 @@
 <script lang="ts">
   // Shared game clips, newest first. Nothing here touches the movie and show library.
+  import { appear, flow, fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { clipView as v, clipQueue, clipsApi, ago, type Clip, type ClipSend } from '../lib/clips.svelte';
@@ -105,28 +106,28 @@
 <PageHeader title="Clips">
   {#snippet actions()}
     {#if v.all}
-      <button class="btn ghost" onclick={() => { sheet = true; }} aria-label="Sort and filter">
-        <Icon name="sort" size={20} />{#if app.size !== 'compact'}<span>{sorts[v.sort]}</span>{/if}
+      <button transition:fold class="btn ghost" onclick={() => { sheet = true; }} aria-label="Sort and filter">
+        <Icon name="sort" size={20} />{#if app.size !== 'compact'}<span transition:fold>{sorts[v.sort]}</span>{/if}
       </button>
     {/if}
     {#if v.info?.mayShare}
-      <button class="btn" class:round={app.size === 'compact'} onclick={() => input?.click()} aria-label="Add clip"><Icon name="plus" size={18} />{#if app.size !== 'compact'}Add clip{/if}</button>
-      <input bind:this={input} type="file" accept="video/*,.mkv,.ts,.m2ts,.mts,.flv" multiple hidden onchange={() => pick(input?.files)} />
+      <button transition:fold class="btn" class:round={app.size === 'compact'} onclick={() => input?.click()} aria-label="Add clip"><Icon name="plus" size={18} />{#if app.size !== 'compact'}Add clip{/if}</button>
+      <input transition:fold bind:this={input} type="file" accept="video/*,.mkv,.ts,.m2ts,.mts,.flv" multiple hidden onchange={() => pick(input?.files)} />
     {/if}
   {/snippet}
 </PageHeader>
 
 {#if clipQueue.list.length}
-  <div class="queue panel">
+  <div transition:fold class="queue panel">
     {#each clipQueue.list as s (s.key)}
-      <div class="q">
+      <div transition:fold class="q">
         <span class="qt">
           <span class="name" translate="no">{s.title || s.file.name}</span>
-          {#if s.state === 'failed'}<span class="bad small">{s.error}</span>
-          {:else}<span class="meter"><i style="width: {pct(s)}%"></i></span>{/if}
+          {#if s.state === 'failed'}<span in:appear class="bad small">{s.error}</span>
+          {:else}<span in:appear class="meter"><i style="width: {pct(s)}%"></i></span>{/if}
         </span>
-        {#if s.state === 'failed'}<button class="btn ghost small" onclick={() => clipQueue.retry(s)}>Try again</button>
-        {:else}<span class="dim small num">{s.state === 'queued' ? 'Waiting' : `${pct(s)}%`}</span>{/if}
+        {#if s.state === 'failed'}<button in:appear class="btn ghost small" onclick={() => clipQueue.retry(s)}>Try again</button>
+        {:else}<span in:appear class="dim small num">{s.state === 'queued' ? 'Waiting' : `${pct(s)}%`}</span>{/if}
         <button class="btn round ghost" onclick={() => clipQueue.cancel(s)} aria-label="Cancel {s.title}"><Icon name="x" size={18} /></button>
       </div>
     {/each}
@@ -134,10 +135,10 @@
 {/if}
 
 {#if v.all && v.all.length > 0}
-  <div class="bar">
+  <div transition:fold class="bar">
     <label class="find"><Icon name="search" size={18} /><input class="input" type="search" placeholder="Search clips" aria-label="Search clips" bind:value={v.q} /></label>
     {#if v.games.length > 1 || v.game}
-      <div class="chips scroll-x">
+      <div transition:fold class="chips scroll-x">
         <button class="chip" class:on={!v.game} onclick={() => { v.game = ''; }}>All games</button>
         {#each v.games as g (g.id)}
           <button class="chip" class:on={v.game === g.id} onclick={() => { v.game = v.game === g.id ? '' : g.id; }}>{g.name}<span class="n">{g.n}</span></button>
@@ -145,46 +146,46 @@
       </div>
     {/if}
     {#if v.by}
-      <button class="chip on person" onclick={() => (v.by = '')} aria-label="Stop filtering by {who}">Shared by {who}<Icon name="x" size={14} /></button>
+      <button transition:fold class="chip on person" onclick={() => (v.by = '')} aria-label="Stop filtering by {who}">Shared by {who}<Icon name="x" size={14} /></button>
     {/if}
   </div>
 {/if}
 
 {#if error && !v.all}
-  <div class="empty"><p>{error}</p><button class="btn" onclick={load}>Try again</button></div>
+  <div in:appear class="empty"><p>{error}</p><button class="btn" onclick={load}>Try again</button></div>
 {:else if v.all === null}
-  <div class="grid">{#each Array(8) as _}<div class="skeleton ph chamfer"></div>{/each}</div>
+  <div in:appear class="grid">{#each Array(8) as _}<div class="skeleton ph chamfer"></div>{/each}</div>
 {:else if v.info && !v.info.enabled}
-  <div class="empty">
+  <div in:appear class="empty">
     <Icon name="gamepad" size={44} stroke={1.4} />
     <p>Game clips are off on this server.</p>
-    {#if app.isAdmin}<button class="btn primary" onclick={() => app.navigate('/settings/clips')}>Set up game clips</button>{/if}
+    {#if app.isAdmin}<button transition:fold class="btn primary" onclick={() => app.navigate('/settings/clips')}>Set up game clips</button>{/if}
   </div>
 {:else if v.all.length === 0}
-  <div class="empty">
+  <div in:appear class="empty">
     <Icon name="gamepad" size={44} stroke={1.4} />
     <p>No clips yet.</p>
     {#if v.info?.mayShare}
-      <p class="dim">Send them from Savefile, or add a video here.</p>
-      <div class="btns">
+      <p transition:fold class="dim">Send them from Savefile, or add a video here.</p>
+      <div transition:fold class="btns">
         <button class="btn primary" onclick={() => app.navigate('/settings/clips')}>Connect Savefile</button>
         <button class="btn" onclick={() => input?.click()}>Add clip</button>
       </div>
     {/if}
   </div>
 {:else if shown.length === 0}
-  <div class="empty">
+  <div in:appear class="empty">
     <p>No clips match.</p>
-    {#if filtered}<button class="btn" onclick={() => { v.game = ''; v.by = ''; v.q = ''; }}>Show all clips</button>{/if}
+    {#if filtered}<button transition:fold class="btn" onclick={() => { v.game = ''; v.by = ''; v.q = ''; }}>Show all clips</button>{/if}
   </div>
 {:else}
-  <div class="grid">
+  <div in:appear class="grid" use:flow>
     {#each shown.slice(0, limit) as c, i (c.id)}<ClipTile clip={c} />{/each}
   </div>
   {#if shown.length > limit}<div bind:this={more} class="more"></div>{/if}
 {/if}
 
-{#if over}<div class="drop"><span>Drop to share</span></div>{/if}
+{#if over}<div transition:fold class="drop"><span>Drop to share</span></div>{/if}
 
 <Sheet open={sheet} onclose={() => (sheet = false)} title="Sort and filter">
   <h4 class="label dim">Sort by</h4>
@@ -201,7 +202,7 @@
     {/each}
   </div>
   {#if v.info?.mayShare}
-    <button class="btn ghost binbtn" onclick={openBin}><Icon name="trash" size={18} />Recently deleted</button>
+    <button transition:fold class="btn ghost binbtn" onclick={openBin}><Icon name="trash" size={18} />Recently deleted</button>
   {/if}
 </Sheet>
 
@@ -218,10 +219,10 @@
 
 <Sheet open={bin !== null} onclose={() => (bin = null)} title="Recently deleted">
   {#if bin?.length === 0}
-    <p class="dim none">Nothing here. Deleted clips stay for 7 days.</p>
+    <p in:appear class="dim none">Nothing here. Deleted clips stay for 7 days.</p>
   {:else}
     {#each bin ?? [] as c (c.id)}
-      <div class="q">
+      <div transition:fold class="q">
         <span class="qt"><span class="name" translate="no">{c.title}</span><span class="dim small" translate="no">{c.by.name} · deleted {ago(c.deleted!)} · {fmtBytes(c.size)}</span></span>
         <button class="btn small" onclick={() => act(c, false)}>Restore</button>
         <button class="btn round ghost" onclick={() => act(c, true)} aria-label="Delete {c.title} for good"><Icon name="trash" size={18} /></button>

@@ -1,5 +1,6 @@
 <script lang="ts">
   // A setting that goes up and down in steps, with the value between the buttons.
+  import { fold } from '../lib/motion';
   import Icon from './Icon.svelte';
   let { label, hint, value, step, min, max, format, onchange }: {
     label: string; hint?: string; value: number; step: number; min: number; max: number; format: (v: number) => string; onchange: (v: number) => void;
@@ -14,7 +15,7 @@
 <div class="row">
   <span class="text">
     <span class="l">{label}</span>
-    {#if hint}<span class="h dim">{hint}</span>{/if}
+    {#if hint}<span transition:fold class="h dim">{hint}</span>{/if}
   </span>
   <span class="ctl">
     <button onclick={() => go(-step)} aria-label="Less"><Icon name="minus" size={18} /></button>

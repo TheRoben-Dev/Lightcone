@@ -7,9 +7,8 @@ import { sound } from './sound';
 
 export type Route = { name: string; params: Record<string, string>; query: URLSearchParams };
 
-function parse(): Route {
-  const path = location.pathname;
-  const query = new URLSearchParams(location.search);
+function parse(at = location.pathname + location.search): Route {
+  const { pathname: path, searchParams: query } = new URL(at, location.origin);
   const seg = path.split('/').filter(Boolean);
   if (seg.length === 0) return { name: 'home', params: {}, query };
   if (seg[0] === 'item' && seg[1]) return { name: 'item', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
@@ -18,11 +17,31 @@ function parse(): Route {
   if (seg[0] === 'clips' && seg[1]) return { name: 'clip', params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'anime') return { name: 'anime', params: { section: seg[1] ?? '', pick: decodeURIComponent(seg.slice(2).join('/')) }, query };
   return { name: seg[0], params: {}, query };
 }
 
+/** Each page's note in the browser's history. A title's says which page it lies over, and how deep that one is. */
+type Mark = { depth: number; under?: string; at?: number } | null;
+const mark = () => history.state as Mark;
+const over = (r: Route) => r.name === 'item' || r.name === 'play';
+
 class AppState {
   route = $state<Route>(parse());
+  private pageUrl = '';
+  /** The page a title lies over. For every other address: the page itself. */
+  private page = $state<Route>(this.below(this.route));
+  /** TVs show a title as a page of its own: a remote steers better there. */
+  full = $state(false);
+  /** The page in the window, behind a title's pop-up if there is one. */
+  get here(): Route { return this.full ? this.route : this.page; }
+  /** A title is open over the page. */
+  get titled(): boolean { return !this.full && this.route.name === 'item'; }
+  /** How many steps the open title is from the page under it: more than one, and there is a Back. */
+  titleDepth = $state(1);
+  /** How far the open title is scrolled. Set by its window. */
+  titleY: (() => number) | null = null;
+  returningTitle = 0;
   width = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
   height = $state(typeof window !== 'undefined' ? window.innerHeight : 768);
   settings = $state<AppSettings | null>(null);
@@ -39,7 +58,13 @@ class AppState {
   /** Game clips are on for this server: their tab shows. */
   clips = $state(false);
   playing = $state(false);
+  /** What's typed in the search field: the one in the side menu, or the Search page's own. */
+  search = $state('');
+  /** The requests pop-up is open. */
+  requests = $state(false);
   controller = $state(false);
+  /** The title whose cover was tapped last: its window opens with it. */
+  tapped: import('./api').Item | null = null;
   /** Picking collections for this item (the sheet is open while set). */
   collecting = $state<import('./api').Item | null>(null);
   /** Picking what to download of this item. */
@@ -60,16 +85,47 @@ class AppState {
 
   /** Where each page of this visit was scrolled to, by its depth in the history. */
   private scrolls = new Map<number, number>();
-  private depth = history.state?.depth ?? 0;
+  private titleScrolls = new Map<number, number>();
+  private depth = mark()?.depth ?? 0;
+
+  /** The page this address shows, or for a title or the player the one it was opened from. */
+  private below(r: Route): Route {
+    const url = over(r) ? (mark()?.under ?? (this.pageUrl || '/')) : location.pathname + location.search;
+    if (url === this.pageUrl) return this.page;
+    this.pageUrl = url;
+    return parse(url);
+  }
+  private leave() {
+    this.scrolls.set(this.depth, window.scrollY);
+    if (this.titled) this.titleScrolls.set(this.depth, this.titleY?.() ?? 0);
+  }
 
   navigate(path: string, replace = false) {
     if (path === location.pathname + location.search) return;
+    this.wentBack = false;
+    this.leave();
+    // Pages may have noted a choice in their own address (Browse, Search).
+    if (!over(this.route)) this.pageUrl = location.pathname + location.search;
+    const next = parse(path);
+    // Back to where the page under a title was, when the player comes in between.
+    const y = over(next) ? (this.scrolls.get(over(this.route) ? (mark()?.at ?? -1) : this.depth) ?? 0) : 0;
+    this.returningTitle = 0;
     if (replace) history.replaceState(history.state, '', path);
     else {
-      this.scrolls.set(this.depth, window.scrollY);
-      history.pushState({ depth: ++this.depth }, '', path);
+      const m = mark();
+      const from = over(this.route) ? { under: m?.under, at: m?.at } : { under: location.pathname + location.search, at: this.depth };
+      this.titleScrolls.delete(this.depth + 1);
+      history.pushState({ depth: ++this.depth, ...(over(next) ? from : {}) }, '', path);
     }
-    this.show(0);
+    this.show(y);
+  }
+
+  /** Closes the open title, however many were opened from one another. */
+  closeTitle() {
+    const m = mark();
+    if (!this.titled) return;
+    if (m?.under && m.at !== undefined && m.depth > m.at) history.go(m.at - m.depth);
+    else this.navigate(this.pageUrl || '/', true);
   }
 
   back(fallback = '/') {
@@ -77,20 +133,64 @@ class AppState {
     else this.navigate(fallback, true);
   }
 
+  /** The last move was back to an earlier page. */
+  wentBack = false;
+
   onPop() {
-    this.scrolls.set(this.depth, window.scrollY);
-    this.depth = history.state?.depth ?? 0;
+    this.leave();
+    this.wentBack = (mark()?.depth ?? 0) < this.depth;
+    this.depth = mark()?.depth ?? 0;
+    this.returningTitle = this.titleScrolls.get(this.depth) ?? 0;
     this.show(this.scrolls.get(this.depth) ?? 0);
   }
 
   /** The scroll position the page being opened goes back to (0: the top), so lists draw far enough down. */
   returning = 0;
 
+  /** Loads the page being opened in the server's newer version of the app, if there is one (renew.ts). */
+  renew: ((y: number) => boolean) | null = null;
+
+  /** Before the page loads again: where it was scrolled to, and the pages behind it. */
+  private kept = false;
+  keepPlace(y: number) {
+    if (this.kept) return;
+    this.kept = true;
+    try {
+      sessionStorage.setItem('lc.place', JSON.stringify({ url: location.href, y, scrolls: [...this.scrolls], title: this.titleY?.() ?? 0, titles: [...this.titleScrolls] }));
+    } catch {
+      /* private mode: it opens at the top */
+    }
+  }
+  takePlace() {
+    try {
+      const p = JSON.parse(sessionStorage.getItem('lc.place') ?? 'null');
+      sessionStorage.removeItem('lc.place');
+      if (p?.url !== location.href) return;
+      this.scrolls = new Map(p.scrolls);
+      this.titleScrolls = new Map(p.titles);
+      this.returning = p.y;
+      if (p.y > 0) returnTo(p.y);
+    } catch {
+      /* it opens at the top */
+    }
+  }
+
   /** Swaps the page in one step: no transition, so the menu never moves and taps answer at once. */
   private show(y: number) {
+    const next = parse(), was = this.page, page = this.below(next);
+    const m = mark();
+    // Only a title opens, changes or closes: the page behind it stays exactly as it is.
+    const same = !this.full && page === was && this.route.name !== 'play' && next.name !== 'play';
+    if (!same && this.renew?.(y)) return;
+    const swap = () => {
+      this.route = next;
+      this.page = page;
+      if (next.name === 'item') this.titleDepth = m?.at === undefined ? 1 : m.depth - m.at;
+    };
+    if (same) return flushSync(swap);
     stopReturning();
     this.returning = y;
-    flushSync(() => (this.route = parse()));
+    flushSync(swap);
     window.scrollTo(0, y);
     if (y > 0 && Math.abs(window.scrollY - y) > 2) returnTo(y);
   }

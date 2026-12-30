@@ -1,5 +1,6 @@
 <script lang="ts">
   // Which rows Home shows, and in what order.
+  import { flow } from '../lib/motion';
   import { api } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
@@ -23,7 +24,7 @@
   }
 </script>
 
-<div class="group panel">
+<div class="group panel" use:flow>
   {#each rows as r, i (r.id)}
     <div class="hr" class:off={r.hidden}>
       <button class="n" role="switch" aria-checked={!r.hidden} onclick={() => toggle(i)}><Icon name={r.hidden ? 'plus' : 'check'} size={18} /><span>{r.name}</span></button>

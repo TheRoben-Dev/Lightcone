@@ -2,9 +2,13 @@
   // A poster, still or cover. With no artwork it draws the desktop's generated card: the item's own
   // colour, a projector-beam sweep and the title. Watched tick, unwatched count, watchlist ribbon
   // and a progress line along the bottom. A category (genre, decade...) shows a few of its titles.
+  import { appear, fold } from '../lib/motion';
+  import Cover from './Cover.svelte';
   import CaseBundle from './CaseBundle.svelte';
   import type { Item } from '../lib/api';
-  import { app, itemPath } from '../lib/store.svelte';
+  import { seen } from '../lib/covers';
+  import { app } from '../lib/store.svelte';
+  import { openItem } from '../lib/actions';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
@@ -14,15 +18,13 @@
     wide = false,
     showTitle = true,
     onpress,
-  }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void } = $props();
+    note,
+    flag,
+  }: { item: Item; wide?: boolean; showTitle?: boolean; onpress?: () => void; /** The line under the title, when it isn't the year. */ note?: string; /** A word on the art ("Airing"). */ flag?: string } = $props();
 
-  let loaded = $state(false);
+  // svelte-ignore state_referenced_locally
+  let loaded = $state(seen(item.poster));
   let failed = $state(false);
-  /** Seen before: it shows at once instead of fading in again. */
-  let ready = $state(false);
-  function already(img: HTMLImageElement) {
-    if (img.complete && img.naturalWidth) ready = loaded = true;
-  }
   const color = $derived(tileColor(item.title, app.theme));
   const bundle = $derived(!wide && item.covers && item.covers.length > 1 ? item.covers : null);
   const progress = $derived(item.position && item.duration ? Math.min(1, item.position / item.duration) : 0);
@@ -32,14 +34,14 @@
       : item.title,
   );
   const sub = $derived(
-    item.kind === 'episode'
+    note !== undefined ? note : item.kind === 'episode'
       ? `${item.season != null ? `S${item.season} · ` : ''}E${item.index ?? '?'}${item.title ? ' · ' + item.title : ''}`
       : (item.year ? String(item.year) : item.subtitle ?? ''),
   );
 
   function open() {
     if (onpress) onpress();
-    else app.navigate(itemPath(item.id));
+    else openItem(item);
   }
 </script>
 
@@ -53,38 +55,39 @@
   aria-label={item.title}
   data-raw
 >
-  <div class="art chamfer">
+  <div class="art chamfer" data-tilt>
     {#if bundle}
       <CaseBundle covers={bundle} />
     {:else if item.poster && !failed}
-      <img src={item.poster} alt="" loading="lazy" decoding="async" class:loaded class:ready use:already onload={() => (loaded = true)} onerror={() => (failed = true)} />
+      <Cover src={item.poster} onload={() => (loaded = true)} onerror={() => (failed = true)} />
     {/if}
     {#if !bundle && (!item.poster || failed || !loaded)}
       <div class="gen" class:hide={loaded && !failed}>
         {#if !item.poster || failed}
-          <div class="beam"></div>
-          <span class="gen-title label">{item.kind === 'episode' ? item.parentTitle ?? item.title : item.title}</span>
+          <div transition:fold class="beam"></div>
+          <span transition:fold class="gen-title label">{item.kind === 'episode' ? item.parentTitle ?? item.title : item.title}</span>
         {/if}
       </div>
     {/if}
     {#if item.onWatchlist}
-      <span class="ribbon" aria-label="On watchlist"></span>
+      <span transition:fold class="ribbon" aria-label="On watchlist"></span>
     {/if}
     {#if item.watched && item.kind !== 'show'}
-      <span class="badge tick" aria-label="Watched">✓</span>
+      <span in:appear class="badge tick" aria-label="Watched">✓</span>
     {:else if item.unwatched}
-      <span class="badge">{item.unwatched}</span>
+      <span in:appear class="badge">{item.unwatched}</span>
     {/if}
+    {#if flag}<span transition:fold class="flag">{flag}</span>{/if}
     {#if item.request === 'open'}
-      <span class="asked">Requested</span>
+      <span transition:fold class="asked">Requested</span>
     {/if}
     {#if progress > 0.01 && !item.watched}
-      <span class="progress"><span style="width: {progress * 100}%"></span></span>
+      <span transition:fold class="progress"><span style="width: {progress * 100}%"></span></span>
     {/if}
   </div>
   {#if showTitle}
-    <span class="cap label">{caption}</span>
-    {#if sub}<span class="sub">{sub}</span>{/if}
+    <span transition:fold class="cap label">{caption}</span>
+    {#if sub}<span transition:fold class="sub">{sub}</span>{/if}
   {/if}
 </button>
 
@@ -100,14 +103,14 @@
   .tile:active {
     transform: scale(0.975);
   }
-  /* With a mouse: a thin frame around the art, and nothing moves. */
+  /* With a mouse: a thin frame around the art, which leans towards the cursor (lib/tilt.ts). */
   @media (hover: hover) {
     .art::after {
       content: '';
       position: absolute;
       inset: 0;
       border-radius: inherit;
-      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 80%, transparent);
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 55%, transparent);
       opacity: 0;
       transition: opacity 0.15s;
       pointer-events: none;
@@ -143,20 +146,9 @@
   .wide .art {
     aspect-ratio: 16 / 9;
   }
-  img {
+  .art :global(.cover > img) {
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0;
-    transition: opacity 0.25s;
-  }
-  img.loaded {
-    opacity: 1;
-  }
-  img.ready {
-    transition: none;
   }
   .gen {
     position: absolute;
@@ -227,6 +219,18 @@
     font-size: 12px;
     font-weight: 700;
     text-align: center;
+  }
+  .flag {
+    position: absolute;
+    left: 7px;
+    bottom: 7px;
+    padding: 4px 8px;
+    border-radius: 11px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12px;
+    line-height: 1.15;
+    font-weight: 700;
   }
   .badge.tick {
     background: var(--accent);

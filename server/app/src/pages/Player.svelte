@@ -11,13 +11,13 @@
   import jassubFont from 'jassub/dist/default.woff2?url';
   import { PgsRenderer } from 'libpgs';
   import pgsWorker from 'libpgs/dist/libpgs.worker.js?url';
-  import { api, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult } from '../lib/api';
+  import { api, ApiError, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult, type SubtitleTrack } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
+  import { appear, fold, shrinkOut } from '../lib/motion';
   import ProjectorIntro from '../components/ProjectorIntro.svelte';
-  import FeatureCard from '../components/FeatureCard.svelte';
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
   import Toggle from '../components/Toggle.svelte';
@@ -57,6 +57,7 @@
   let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help'>('');
   // Subtitle search (through the media server).
   const subLangs = [['en', 'English'], ['sv', 'Swedish'], ['no', 'Norwegian'], ['da', 'Danish'], ['fi', 'Finnish'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['nl', 'Dutch'], ['pl', 'Polish'], ['pt', 'Portuguese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
+  let subSetup = $state(false);
   let subLang = $state(app.settings?.subtitleLanguages?.[0] || 'en');
   const subHeights = [{ value: 100, label: 'Bottom' }, { value: 95, label: 'A little higher' }, { value: 90, label: 'Higher' }, { value: 80, label: 'Much higher' }];
   const qualities = [
@@ -66,6 +67,8 @@
   let subFound = $state<SubResult[] | null>(null);
   let subErr = $state('');
   let subBusy = $state('');
+  /** The track automatic sync is working on. */
+  let syncing = $state<number | null>(null);
   let subIndex = $state<number | null>(null);
   let upNext = $state<number | null>(null);
   let airplay = $state(false);
@@ -94,14 +97,11 @@
   // The projector intro runs while the stream starts (Settings > Playback; off with reduce motion).
   let intro = $state(app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
   let firstFrame = $state(false);
-  // "Our feature presentation" before a film that starts from the top; the stream loads behind it.
-  let card = $state(false);
-  // The pre-show (desktop PreShow): trailers before a movie from the top, then the card, then the film.
+  // The pre-show (desktop PreShow): trailers before a movie from the top, then the film.
   let trailer = $state<Item | null>(null);
   let trailers = $state<Item[]>([]);
   let preTotal = $state(0);
   let featureStart = 0;
-  let cardAfter = false;
   const playId = $derived(trailer?.id ?? id);
   let vw = $state(0);
   let vh = $state(0);
@@ -124,11 +124,15 @@
   const offset = $derived(res?.offset ?? 0);
   const duration = $derived(res?.duration || item?.duration || 0);
   const now = $derived(scrubbing ?? offset + local);
+  /** Openings are skipped: as picked for this show, else as in Settings. */
+  const skipIntro = $derived(res?.choice?.skipIntro ?? !!app.settings?.autoSkipIntro);
+  let left = false;
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
   const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
+  const curSub = $derived(res?.subtitles.find((s) => s.index === subIndex) ?? null);
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
-  $effect(() => sound.setFilmPlaying(!paused || !!card));
+  $effect(() => sound.setFilmPlaying(!paused));
 
   onMount(() => {
     music.pause();
@@ -151,7 +155,7 @@
     }
     if (tv.on) {
       focus.player = {
-        shown: () => (controls && !intro && !card) || !!recap || still,
+        shown: () => (controls && !intro) || !!recap || still,
         show: poke,
         hide: () => { if (!paused) controls = false; },
         toggle,
@@ -273,12 +277,9 @@
         if (!go) return;
       }
       canCast = !!page.canCast && !extra && !native;
-      card = fromTop && app.settings?.featureCard !== false;
       if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
       if (pre.length) {
         featureStart = start;
-        cardAfter = card;
-        card = false;
         preTotal = pre.length;
         trailers = pre.slice(1);
         trailer = pre[0];
@@ -309,6 +310,9 @@
       audioDelay = r.choice?.audioDelay ?? 0;
     }
     local = 0;
+    // A remux begins at the keyframe before the asked moment: go on to the moment itself.
+    const ahead = r.mode === 'direct' || r.mode === 'server' ? start : Math.max(0, start - r.offset);
+    if (r.mode !== 'direct' && r.mode !== 'server') local = ahead;
     const isHls = r.url.includes('.m3u8') || r.mode === 'server';
     if (nv) {
       // Native: direct-played files switch tracks inside the player; the picked ones go along.
@@ -316,28 +320,24 @@
       nv.next = { title, audioOrder: audioOrder != null && audioOrder >= 0 ? audioOrder : null, textOrder: -1 };
       video.src = r.url;
     } else if (isHls && !caps.hls && Hls.isSupported()) {
-      hls = new Hls({ startPosition: 0, maxBufferLength: 60 });
+      hls = new Hls({ startPosition: r.mode === 'server' ? 0 : ahead, maxBufferLength: 60 });
       hls.loadSource(r.url);
       hls.attachMedia(video);
     } else {
       // Apple plays it natively, and AirPlay hands this address to the TV: use the one that needs no sign-in.
       video.src = caps.hls ? new URL(r.tvUrl, location.href).href : r.url;
     }
-    if (r.mode === 'direct' || r.mode === 'server') {
-      // The whole file is there: seek inside it.
-      video.addEventListener('loadedmetadata', () => { if (start > 0) video.currentTime = start; }, { once: true });
-      res = { ...r, offset: 0 };
-    }
+    if (!hls || r.mode === 'server') video.addEventListener('loadedmetadata', () => { if (ahead > 0) video.currentTime = ahead; }, { once: true });
+    // The whole file is there, on the film's own clock.
+    if (r.mode === 'direct' || r.mode === 'server') res = { ...r, offset: 0 };
     applyRate();
-    if (!card) {
-      try {
-        await video.play();
-      } catch {
-        paused = true;
-      }
+    try {
+      await video.play();
+    } catch {
+      paused = true;
     }
     // Subtitles: keep what was picked before a restart, else what's remembered or preferred.
-    const pick = subPicked ? (r.subtitles.some((s) => s.index === keepSub) ? keepSub : null) : r.choice?.subtitlesOff ? null : wantedSub();
+    const pick = subPicked ? (r.subtitles.some((s) => s.index === keepSub) ? keepSub : null) : r.signsOnly ? signs() : r.choice?.subtitlesOff ? null : wantedSub();
     if (pick != null) setSubtitle(pick);
     clearInterval(reportTimer);
     reportTimer = window.setInterval(() => report(paused ? 'paused' : 'playing'), 10000);
@@ -352,16 +352,20 @@
   /** The subtitle to show without being asked: the remembered language, the preferred one, or a forced track. */
   function wantedSub(): number | null {
     if (!res) return null;
+    if (res.subtitlePick != null) return res.subtitlePick;
     const lang = res.choice?.subtitle ?? app.settings?.subtitleLanguages?.[0];
     const track = lang ? (res.subtitles.find((s) => langIs(s.language, lang) && !s.forced) ?? res.subtitles.find((s) => langIs(s.language, lang))) : res.subtitles.find((s) => s.forced);
     return track?.index ?? null;
   }
+  /** A dub's track for signs and songs, if the file has one. */
+  const signs = () => (res?.subtitles.find((s) => s.forced || /\bsigns?\b|\bsongs?\b/i.test(s.title ?? ''))?.index ?? null);
   /** Picked by hand: shown, and remembered for this show or film. */
   function pickSub(index: number | null) {
     subPicked = true;
     setSubtitle(index);
+    if (res && index != null) res.subtitlePick = index;
     const track = res?.subtitles.find((s) => s.index === index);
-    if (item) void api.choice({ id: item.id, subtitlesOff: index == null, subtitle: track?.language ?? undefined }).catch(() => {});
+    if (item) void api.choice({ id: item.id, subtitlesOff: index == null, subtitleTrack: track && { index: track.index, language: track.language, title: track.title, forced: track.forced } }).catch(() => {});
     note(index == null ? 'Subtitles off' : `Subtitles: ${track?.title ?? (track?.language ?? 'on').toUpperCase()}`);
   }
 
@@ -387,7 +391,7 @@
     if (index == null || !res) return;
     const track = res.subtitles.find((s) => s.index === index);
     if (!track) return;
-    const url = `/api/subs/${res.session}/${index}?look=${lookKey}`;
+    const url = `/api/subs/${res.session}/${index}?look=${lookKey}&synced=${track.synced ?? ''}`;
     // The stream's clock starts at res.offset of the film; a delay shows lines later.
     const timeOffset = res.offset - subDelay;
     if (track.image) {
@@ -447,7 +451,8 @@
   /** Native player: embedded tracks of a direct-played file switch in place; otherwise the server's subtitle file is side-loaded. */
   function nativeSubtitle(index: number | null) {
     if (!nv || !res) return;
-    if (res.mode === 'direct') {
+    // (One found online isn't in the file.)
+    if (res.mode === 'direct' && (index == null || index < 1000) && !nv.next?.subtitleUrl) {
       nv.selectText(index == null ? -1 : res.subtitles.findIndex((s) => s.index === index));
       return;
     }
@@ -459,7 +464,7 @@
     }
     // Reopen at the same spot with the subtitle file alongside (the remux keeps running).
     const at = video.currentTime;
-    nv.next = { ...nv.next, subtitleUrl: track ? `/api/subs/${res.session}/${track.index}?shift=${(subDelay - res.offset).toFixed(2)}` : null, subtitleMime: 'text/x-ssa' };
+    nv.next = { ...nv.next, subtitleUrl: track && (res.mode !== 'direct' || track.index >= 1000) ? `/api/subs/${res.session}/${track.index}?shift=${(subDelay - res.offset).toFixed(2)}` : null, subtitleMime: 'text/x-ssa', textOrder: track && res.mode === 'direct' && track.index < 1000 ? res.subtitles.findIndex((s) => s.index === index) : -1 };
     nv.src = res.url;
     nv.currentTime = at;
     if (!paused) void nv.play();
@@ -587,8 +592,8 @@
     void startStream(now, index);
   }
   function rememberAudio(index: number) {
-    const lang = res?.audioTracks.find((a) => a.index === index)?.language;
-    if (item && lang) void api.choice({ id: item.id, audio: lang }).catch(() => {});
+    const t = res?.audioTracks.find((a) => a.index === index);
+    if (item && t) void api.choice({ id: item.id, audioTrack: { index: t.index, language: t.language, title: t.title } }).catch(() => {});
   }
 
   function playNext(auto = false) {
@@ -712,7 +717,16 @@
     local = video.currentTime;
     if (video.buffered.length) buffered = offset + video.buffered.end(video.buffered.length - 1);
     // Skip intro by itself when asked to.
-    if (marker?.kind === 'intro' && app.settings?.autoSkipIntro) seek(marker.end);
+    if (marker?.kind === 'intro' && skipIntro) seek(marker.end);
+    // This show's endings too: on to what's behind them, or to the next episode.
+    if (marker?.kind === 'credits' && res?.choice?.skipIntro && !session.sleepAtEnd && !still && !scrubbing) {
+      if (!marker.final) seek(marker.end);
+      else if (nextEp && !left) {
+        left = true;
+        autoNext();
+        return;
+      }
+    }
     // Up next card over the end credits.
     const secs = app.settings?.upNextSeconds ?? 10;
     const creditsStart = res?.markers.find((m) => m.kind === 'credits' && m.final)?.start ?? duration - 25;
@@ -739,9 +753,14 @@
     sheet = 'subsearch';
     subFound = null;
     subErr = '';
+    subSetup = false;
+    const lang = subLang;
     try {
-      subFound = await api.subSearch(item.id, subLang);
+      const found = await api.subSearch(item.id, lang);
+      if (lang === subLang) subFound = found;
     } catch (e) {
+      if (lang !== subLang) return;
+      subSetup = e instanceof ApiError && e.status === 409;
       subErr = (e as Error).message;
       subFound = [];
     }
@@ -755,12 +774,49 @@
       res = { ...res, subtitles: [...res.subtitles, track] };
       pickSub(track.index);
       sheet = '';
+      void autoSync(track.index, true);
     } catch (e) {
       subErr = (e as Error).message;
     } finally {
       subBusy = '';
     }
   }
+
+  function replaceSub(track: SubtitleTrack) {
+    if (!res) return;
+    res = { ...res, subtitles: res.subtitles.map((s) => (s.index === track.index ? track : s)) };
+    if (subIndex !== track.index) return;
+    if (subDelay !== 0) setSubDelay(0);
+    setSubtitle(track.index);
+  }
+
+  /** Lines the subtitle up with the film's sound; quiet: a downloaded one, checked without being asked. */
+  async function autoSync(index: number, quiet = false) {
+    if (!res || syncing != null) return;
+    const id = playId;
+    syncing = index;
+    if (!quiet) note('Listening to the film…');
+    try {
+      const track = await api.subSync(res.session, index);
+      if (id !== playId) return;
+      replaceSub(track);
+      note(Math.abs(track.synced ?? 0) < 0.1 ? 'Subtitles match the sound' : `Subtitles moved ${secs(track.synced ?? 0)}`);
+    } catch (e) {
+      if (!quiet && id === playId) app.notify((e as Error).message, 'error');
+    } finally {
+      syncing = null;
+    }
+  }
+  async function undoSync(index: number) {
+    if (!res) return;
+    try {
+      replaceSub(await api.subSync(res.session, index, true));
+      note('Original subtitle timing');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
+  const secs = (v: number) => `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} s`;
 
   /** Night mode / Clear voices: the server applies them, so the stream restarts where it is. */
   async function soundFx(patch: { nightMode?: boolean; clearVoices?: boolean }) {
@@ -771,7 +827,7 @@
     if (wasPaused) video.pause();
   }
 
-  /** A trailer ended or was skipped: the next one, else the card (or the film). */
+  /** A trailer ended or was skipped: the next one, else the film. */
   async function nextTrailer(all = false) {
     if (!trailer) return;
     if (all) trailers = [];
@@ -784,7 +840,6 @@
     }
     trailer = null;
     res = null;
-    card = cardAfter;
     await startStream(featureStart);
   }
 
@@ -979,7 +1034,7 @@
 <div
   class="player"
   class:native
-  class:hide-ui={!controls || intro || card}
+  class:hide-ui={!controls || intro}
   bind:this={stage}
   bind:clientWidth={sw}
   bind:clientHeight={sh}
@@ -994,7 +1049,6 @@
   <video
     bind:this={video}
     class:fill
-    class:veiled={card}
     playsinline
     {...{ 'x-webkit-airplay': 'allow' }}
     preload="auto"
@@ -1025,34 +1079,30 @@
   {#if matteBar > 0 && matte !== 'black'}
     <div class="matte {matte}" style="--bar: {matteBar * 100}%" aria-hidden="true"><i></i><i></i></div>
   {/if}
-  {#if grain !== 'off' && !intro && !card}
+  {#if grain !== 'off' && !intro}
     <div class="grain {grain}" aria-hidden="true"></div>
   {/if}
 
-  {#if card && item}
-    <FeatureCard {title} ondone={() => { card = false; video.play().catch(() => (paused = true)); }} />
-  {/if}
-
   {#if trailer}
-    <div class="preshow" class:dim-ui={!controls}>
+    <div transition:fold class="preshow" class:dim-ui={!controls}>
       <span class="label">Coming soon{preTotal > 1 ? ` · ${preTotal - trailers.length} of ${preTotal}` : ''}</span>
       <div class="pbtns">
-        {#if trailers.length}<button class="btn glass small" onclick={() => nextTrailer()}>Next trailer</button>{/if}
+        {#if trailers.length}<button transition:fold class="btn glass small" onclick={() => nextTrailer()}>Next trailer</button>{/if}
         <button class="btn glass small" onclick={() => nextTrailer(true)}>Skip pre-show</button>
       </div>
     </div>
   {/if}
 
-  {#if intro && item && !card && !trailer}
+  {#if intro && item && !trailer}
     <ProjectorIntro {video} {title} ready={firstFrame} ondone={() => { intro = false; controls = false; }} />
   {/if}
 
-  {#if loading && !error && !intro && !card}
-    <div class="spinner" aria-label="Loading"><span></span></div>
+  {#if loading && !error && !intro}
+    <div transition:fold class="spinner" aria-label="Loading"><span></span></div>
   {/if}
 
   {#if error}
-    <div class="err panel">
+    <div transition:fold class="err panel">
       <p>{error}</p>
       <button class="btn" onclick={close}>Back</button>
     </div>
@@ -1063,11 +1113,11 @@
       <button class="btn round glass" onclick={close} aria-label="Close"><Icon name="back" /></button>
       <div class="ttl">
         <span class="t label" translate="no">{title}</span>
-        {#if subtitle}<span class="s">{subtitle}</span>{/if}
+        {#if subtitle}<span transition:fold class="s">{subtitle}</span>{/if}
       </div>
-      {#if sleepText}<span class="sleep">{sleepText}</span>{/if}
-      {#if airplay}<button class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
-      {#if pipOk}<button class="btn round glass" onclick={pip} aria-label="Picture in Picture"><Icon name="pip" /></button>{/if}
+      {#if sleepText}<span transition:fold class="sleep">{sleepText}</span>{/if}
+      {#if airplay}<button transition:fold class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
+      {#if pipOk}<button transition:fold class="btn round glass" onclick={pip} aria-label="Picture in Picture"><Icon name="pip" /></button>{/if}
     </div>
 
     <div class="center">
@@ -1083,8 +1133,8 @@
     </div>
 
     <div class="bottom">
-      {#if marker && !(marker.kind === 'intro' && app.settings?.autoSkipIntro)}
-        <button class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
+      {#if marker && !(marker.kind === 'intro' && skipIntro)}
+        <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
       <div class="seek">
         <span class="time">{fmtTime(now)}</span>
@@ -1100,7 +1150,7 @@
           <div class="knob" class:big={scrubbing != null} style="left: {progress * 100}%"></div>
           {#if pointAt != null && duration}
             {@const c = chapterAt(pointAt)}
-            <div class="bubble" class:pic={!!frame} style="left: clamp({frame ? 112 : 30}px, {(pointAt / duration) * 100}%, calc(100% - {frame ? 112 : 30}px))">
+            <div transition:fold class="bubble" class:pic={!!frame} style="left: clamp({frame ? 112 : 30}px, {(pointAt / duration) * 100}%, calc(100% - {frame ? 112 : 30}px))">
               {#if frame}
                 {#if frame.width}
                   <span class="shot" style="height: {(200 * frame.height) / frame.width}px"><i style="width: {frame.width}px; height: {frame.height}px; background: url({frame.url}) -{frame.x}px -{frame.y}px; transform: scale({200 / frame.width})"></i></span>
@@ -1108,7 +1158,7 @@
                   <img class="shot" src={frame.url} alt="" />
                 {/if}
               {/if}
-              {#if c >= 0}<span class="chname">{chapterName(c)}</span>{/if}
+              {#if c >= 0}<span transition:fold class="chname">{chapterName(c)}</span>{/if}
               <span>{fmtTime(pointAt)}</span>
             </div>
           {/if}
@@ -1117,38 +1167,38 @@
       </div>
       <div class="tools">
         {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
-          <button class="btn ghost" onclick={() => { sheet = 'audio'; }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
+          <button transition:fold class="btn ghost" onclick={() => { sheet = 'audio'; }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
         {#if (canCast || airplay) && !trailer}
-          <button class="btn ghost" onclick={() => { video.pause(); casting = true; }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
+          <button transition:fold class="btn ghost" onclick={() => { video.pause(); casting = true; }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
         {/if}
         {#if res && !trailer && item && !id.startsWith('extra:')}
-          <button class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
+          <button transition:fold class="btn ghost" class:on={subIndex != null} onclick={() => { sheet = 'subs'; }}><Icon name="subtitles" size={20} />{#if app.size !== 'compact'}Subtitles{/if}</button>
         {/if}
         {#if chapters.length && !trailer}
-          <button class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
+          <button transition:fold class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
         {/if}
         <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
         {#if !trailer}
-          <button class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
+          <button transition:fold class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
         {/if}
-        {#if res}<span class="mode" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
+        {#if res}<span transition:fold class="mode" title={res.reason}>{res.mode === 'direct' ? 'Direct play' : res.mode === 'remux' ? 'Direct stream' : 'Converting'}</span>{/if}
         <span class="space"></span>
         {#if volumeOk}
-          <div class="vol">
+          <div transition:fold class="vol">
             <button class="btn ghost" onclick={toggleMute} aria-label={session.muted ? 'Unmute' : 'Mute'}><Icon name={session.muted || session.volume === 0 ? 'mute' : 'audio'} size={20} /></button>
             <input type="range" min="0" max="100" value={session.muted ? 0 : Math.round(session.volume * 100)} oninput={(e) => session.setVolume(Number(e.currentTarget.value) / 100)} style="--v: {session.muted ? 0 : session.volume * 100}%" aria-label="Volume" tabindex="-1" />
           </div>
         {/if}
         {#if fsOk}
-          <button class="btn ghost" onclick={toggleFs} aria-label={fs ? 'Leave full screen' : 'Full screen'} title={fs ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name={fs ? 'shrink' : 'expand'} size={20} /></button>
+          <button transition:fold class="btn ghost" onclick={toggleFs} aria-label={fs ? 'Leave full screen' : 'Full screen'} title={fs ? 'Leave full screen (F)' : 'Full screen (F)'}><Icon name={fs ? 'shrink' : 'expand'} size={20} /></button>
         {/if}
       </div>
     </div>
   </div>
 
   {#if upNext != null && nextEp}
-    <div class="upnext panel">
+    <div class="upnext panel" out:shrinkOut>
       <span class="label kicker">Up next in {upNext}</span>
       <span class="ntitle" translate="no">{nextEp.kind === 'episode' ? `${shuffle ? `S${nextEp.season ?? '?'} ` : ''}E${nextEp.index} · ` : ''}{nextEp.title}</span>
       <div class="nbtns">
@@ -1159,7 +1209,7 @@
   {/if}
 
   {#if still && nextEp}
-    <div class="ask">
+    <div transition:fold class="ask">
       <div class="upnext panel">
         <span class="label kicker">Still watching?</span>
         <span class="ntitle" translate="no">{nextEp.kind === 'episode' ? `E${nextEp.index} · ` : ''}{nextEp.title}</span>
@@ -1173,12 +1223,12 @@
 
   {#if recap && item}
     {@const prev = recap.episode}
-    <div class="ask">
+    <div transition:fold class="ask">
       <div class="upnext recap panel">
         <span class="label kicker">Previously</span>
         <span class="rtitle" translate="no">{item.parentTitle}</span>
         <div class="rrow">
-          {#if prev.poster}<img src={prev.poster} alt="" />{/if}
+          {#if prev.poster}<img transition:fold src={prev.poster} alt="" />{/if}
           <div>
             <span class="ntitle" translate="no">S{prev.season ?? '?'} · E{prev.index ?? '?'} · {prev.title}</span>
             <p class="dim" translate="no">{prev.overview ?? ''}</p>
@@ -1187,7 +1237,7 @@
         <div class="nbtns">
           <button class="btn primary" onclick={() => recapDone?.(true)}><Icon name="play" size={16} />Play S{item.season ?? '?'} E{item.index ?? '?'}</button>
           {#if (prev.duration ?? 0) > 300}
-            <button class="btn" onclick={() => { session.continued = true; app.navigate(`/play/${encodeURIComponent(prev.id)}?start=${Math.round((prev.duration ?? 0) - 210)}`, true); }}>See how it ended first</button>
+            <button transition:fold class="btn" onclick={() => { session.continued = true; app.navigate(`/play/${encodeURIComponent(prev.id)}?start=${Math.round((prev.duration ?? 0) - 210)}`, true); }}>See how it ended first</button>
           {/if}
           <button class="btn ghost" onclick={close}>Back</button>
         </div>
@@ -1236,8 +1286,8 @@
       <Choice label="Quality" value={res.quality} options={qualities} onchange={setQuality} hint="Lower it when the connection can’t keep up. Just for this title." />
     {/if}
   </div>
-  {#if res}<p class="dim small pad">{res.reason}</p>{/if}
-  {#if !tv.on}<button class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
+  {#if res}<p transition:fold class="dim small pad">{res.reason}</p>{/if}
+  {#if !tv.on}<button transition:fold class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
 </Sheet>
 
 <Sheet open={sheet === 'help'} onclose={() => (sheet = '')} title="Keyboard shortcuts">
@@ -1258,9 +1308,19 @@
     <button class="opt find" onclick={searchSubs}><span>Find subtitles online…</span><Icon name="search" size={18} /></button>
   </div>
   {#if subIndex != null}
-    <div class="group panel afx look">
+    <div transition:fold class="group panel afx look">
       {#if !(nv && res?.mode === 'direct')}
         <Stepper label="Subtitle delay" hint="Up if lines come too early, down if they come too late." value={subDelay} step={0.1} min={-30} max={30} format={(v) => (v === 0 ? 'In sync' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} s`)} onchange={setSubDelay} />
+      {/if}
+      {#if curSub && !curSub.image && !(nv && res?.mode === 'direct' && curSub.index < 1000)}
+        <div transition:fold class="sync">
+          <div class="stext">
+            <span class="sl">Match to the sound</span>
+            <span class="sh dim">{syncing === curSub.index ? 'Listening to parts of the film. This can take a minute.' : curSub.synced != null ? (Math.abs(curSub.synced) < 0.1 ? 'They match the sound.' : `Moved ${secs(curSub.synced)} to match the voices.`) : 'Finds the right timing by itself. Kept for next time.'}</span>
+          </div>
+          {#if curSub.synced != null && syncing == null}<button transition:fold class="btn small ghost" onclick={() => undoSync(curSub.index)}>Undo</button>{/if}
+          <button class="btn small" disabled={syncing != null} onclick={() => autoSync(curSub.index)}>{syncing === curSub.index ? 'Listening…' : curSub.synced != null ? 'Again' : 'Sync'}</button>
+        </div>
       {/if}
       {#if !nv && !res?.subtitles.find((s) => s.index === subIndex)?.image}
         <Choice label="Subtitle size" value={app.settings?.subtitleScale ?? 100} options={[75, 90, 100, 115, 130, 150].map((v) => ({ value: v, label: `${v}%` }))} onchange={(v) => setLook({ subtitleScale: v })} />
@@ -1278,11 +1338,12 @@
   </div>
   <div class="opts">
     {#if subFound == null}
-      <p class="dim pad">Searching…</p>
+      <p in:appear class="dim pad">Searching…</p>
     {:else if subErr}
-      <p class="dim pad">{subErr}</p>
+      <p in:appear class="dim pad">{subErr}</p>
+      {#if subSetup && app.isAdmin}<button transition:fold class="btn small" onclick={() => { sheet = ''; app.navigate('/settings/server'); }}>Open Settings</button>{/if}
     {:else if !subFound.length}
-      <p class="dim pad">Nothing found in this language.</p>
+      <p in:appear class="dim pad">Nothing found in this language.</p>
     {/if}
     {#each subFound ?? [] as r (r.id)}
       <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
@@ -1290,7 +1351,7 @@
           <span class="stitle" translate="no">{r.title}</span>
           <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
         </span>
-        {#if subBusy === r.id}<span class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
+        {#if subBusy === r.id}<span in:appear class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
       </button>
     {/each}
   </div>
@@ -1327,7 +1388,6 @@
     object-fit: contain;
     transition: object-fit 0.3s, opacity 0.6s;
   }
-  /* Under the Feature presentation card: black, so its fade hands over to the projector, not a raw frame. */
   .preshow {
     position: absolute;
     z-index: 6;
@@ -1343,10 +1403,6 @@
   .preshow .pbtns { display: flex; gap: 8px; }
   .preshow .btn.small { min-height: 38px; padding: 0 14px; font-size: 14px; }
   .preshow.dim-ui { opacity: 0.55; transform: translateY(70px); }
-  video.veiled {
-    opacity: 0;
-    transition: none;
-  }
   video.fill {
     object-fit: cover;
   }
@@ -1373,6 +1429,9 @@
   .hide-ui .ui {
     opacity: 0;
   }
+  .topbar, .bottom { transition: transform 0.35s var(--ease); }
+  .hide-ui .topbar { transform: translateY(-14px); }
+  .hide-ui .bottom { transform: translateY(18px); }
   .ui > * {
     pointer-events: auto;
   }
@@ -1729,6 +1788,11 @@
   .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 
   .sub .stext { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .sync { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 10px 12px 10px 16px; }
+  .sync .stext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .sync .sl { font-size: 16px; font-weight: 500; }
+  .sync .sh { font-size: 13px; line-height: 1.35; }
+  .sync .btn { flex: none; }
   .sub .stitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .small { font-size: 13px; }
   .pad { padding: 8px 14px; margin: 0; }

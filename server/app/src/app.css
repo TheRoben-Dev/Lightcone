@@ -23,6 +23,8 @@
   font-display: swap;
   unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
 }
+/* Only the characters of the labels in lib/anime.ts (seasons and genres on the paper strips). */
+@font-face { font-family: 'Zen Labels'; src: url('/fonts/ZenKakuGothicNew-labels.woff2') format('woff2'); font-weight: 900; font-display: swap; }
 @font-face { font-family: 'Inter'; src: url('/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: 'JetBrains Mono'; src: url('/fonts/JetBrainsMono.ttf') format('truetype'); font-weight: 100 800; font-display: swap; }
 @font-face { font-family: 'Instrument Serif'; src: url('/fonts/InstrumentSerif-Regular.ttf') format('truetype'); font-display: swap; }
@@ -119,6 +121,17 @@ img {
 html:not(.tv) {
   scrollbar-gutter: stable;
   scrollbar-color: var(--line) transparent;
+}
+/* Anything that changes colour does it softly. Parts with a transition of their own keep that. */
+:where(button, a, summary, input, select, textarea, label, .panel, .chip) {
+  transition: color 0.18s, background-color 0.18s, border-color 0.18s, opacity 0.18s, transform 0.2s var(--ease);
+}
+details::details-content {
+  opacity: 0;
+  transition: opacity 0.24s ease-out;
+}
+details[open]::details-content {
+  opacity: 1;
 }
 :where(button, a, select, [tabindex]):focus-visible {
   outline: 2px solid var(--accent-text);
@@ -235,6 +248,23 @@ html[data-theme='dossier'] {
 }
 .scroll-x::-webkit-scrollbar {
   display: none;
+}
+
+/* The light on the cover under the cursor (lib/tilt.ts). */
+.tilt-glass {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.tilt-glass i {
+  position: absolute;
+  inset: -60%;
+  background:
+    linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.05) 43%, rgba(255, 255, 255, 0.2) 49%, rgba(255, 255, 255, 0.07) 52%, transparent 58%),
+    radial-gradient(closest-side, rgba(255, 255, 255, 0.16), transparent 62%);
+  will-change: transform;
 }
 
 @keyframes rise {
@@ -404,12 +434,11 @@ html[data-theme='dossier'] {
   --accent-text: #eceae5;
   --accent-text-rgb: 236, 234, 229;
 }
-html[data-theme='dossier'] :is(h1, h2, .brand .word) {
+html[data-theme='dossier'] :is(h1, h2) {
   font-family: var(--serif);
   font-weight: 400;
   letter-spacing: -0.005em;
 }
-html[data-theme='dossier'] .brand .word { font-size: 25px; letter-spacing: 0; }
 html[data-theme='dossier'] h2 { font-size: 1.55em; }
 html[data-theme='dossier'] :is(h3, h4, .kicker, .sect, .badge, .sub, .meta, .genres, .time, .epmeta, .num, .tag) {
   font-family: var(--mono);
@@ -433,9 +462,8 @@ html[data-theme='dossier'] :is(.panel, .hero):not(.sheet) {
   background-size: 7px 1px, 1px 7px, 7px 1px, 1px 7px, 7px 1px, 1px 7px, 7px 1px, 1px 7px;
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
 }
-html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-right-color: var(--line); }
-html[data-theme='dossier'] .side .item.on { background: #2a2a2f; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
-html[data-theme='dossier'] .brand .word::after { content: '.'; color: var(--signal); }
+html[data-theme='dossier'] .side { background: color-mix(in srgb, var(--bg) 82%, transparent); border-color: var(--line); box-shadow: none; }
+html[data-theme='dossier'] .side :is(.mark, .item.on[data-requests]) { background: #2a2a2f; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
 html[data-theme='dossier'] .chip.on { background: var(--accent); color: var(--bg); }
 /* The accent is the colour of paper here, so what's printed on a ticket uses the red. */
 html[data-theme='dossier'] :is(.stub, .scribble) { --accent: #d0273a; }

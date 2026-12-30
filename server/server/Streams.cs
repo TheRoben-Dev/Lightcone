@@ -24,7 +24,11 @@ public sealed record DeviceCaps(bool Hls = true, bool Hevc = false, bool Av1 = f
 
 public sealed record AudioTrack(int Index, string Codec, int Channels, string? Language, string? Title, bool Default);
 
-public sealed record SubtitleTrack(int Index, string Codec, string? Language, string? Title, bool Default, bool Forced, bool Image);
+public sealed record SubtitleTrack(int Index, string Codec, string? Language, string? Title, bool Default, bool Forced, bool Image)
+{
+    /// <summary>Seconds automatic sync moved this track by (null: not synced).</summary>
+    public double? Synced { get; init; }
+}
 
 /// <param name="Bitrate">Overall bit rate in bits per second (0 when ffprobe didn't say).</param>
 public sealed record ProbeInfo(string Container, double Duration, string VideoCodec, int Width, int Height, bool Hdr, bool DolbyVision, IReadOnlyList<AudioTrack> Audio, IReadOnlyList<SubtitleTrack> Subtitles, long Bitrate = 0)
@@ -56,8 +60,14 @@ public sealed record PlayResponse(
 {
     public IReadOnlyList<Chapter> Chapters { get; init; } = [];
 
+    /// <summary>Dubbed anime: only a subtitle track for signs and songs shows by itself.</summary>
+    public bool SignsOnly { get; init; }
+
     /// <summary>Tracks, speed and delays remembered for this show or movie.</summary>
     public TrackChoice? Choice { get; init; }
+
+    /// <summary>The remembered subtitle in this file (null: none remembered, or nothing like it here).</summary>
+    public int? SubtitlePick { get; init; }
 
     /// <summary>Audio delay in effect, in seconds (0 when the server can't shift this stream).</summary>
     public double AudioDelay { get; init; }
@@ -87,12 +97,15 @@ public sealed class Streams : IDisposable
     private readonly ConcurrentDictionary<string, Session> _sessions = new();
     private readonly ConcurrentDictionary<string, ProbeInfo> _probes = new();
     private readonly Timer _reaper;
+    private readonly SubtitleStore _subs;
+    private readonly SemaphoreSlim _syncing = new(1);
 
     public Streams(AppHost host, WebOptions opts, HttpClient http)
     {
         _host = host;
         _opts = opts;
         _http = http;
+        _subs = new SubtitleStore(Path.Combine(opts.DataDir, "subtitles"));
         if (Directory.Exists(opts.StreamsDir))
         {
             try
@@ -346,8 +359,9 @@ public sealed class Streams : IDisposable
 
     /// <summary>
     /// The content type to direct play this file with, or null when it needs a remux: MP4 / MOV for
-    /// everyone, Matroska / WebM for players that say so, and the audio track must be playable (and the
-    /// only or default one, unless the player switches tracks itself).
+    /// everyone, Matroska / WebM for players that say so, and the audio track must be playable and,
+    /// unless the player switches tracks itself, the only one. Being flagged as the default isn't enough:
+    /// files flag several tracks or the wrong one, and browsers go by the track order or the system language.
     /// </summary>
     public static string? DirectOk(ProbeInfo p, AudioTrack? audio, DeviceCaps c)
     {
@@ -359,7 +373,7 @@ public sealed class Streams : IDisposable
         {
             return null;
         }
-        return audio == null || (AudioOk(audio, c) && (c.Tracks || p.Audio.Count == 1 || audio.Default)) ? type : null;
+        return audio == null || (AudioOk(audio, c) && (c.Tracks || p.Audio.Count == 1)) ? type : null;
     }
 
     /// <summary>The audio track to play: the asked one, else the first in a preferred language, else the default.</summary>
@@ -379,6 +393,19 @@ public sealed class Streams : IDisposable
         return p.Audio.FirstOrDefault(a => a.Default) ?? p.Audio.FirstOrDefault();
     }
 
+    internal static TrackMark Mark(AudioTrack t) => new(t.Index, t.Language, t.Title);
+
+    internal static TrackMark Mark(SubtitleTrack t) => new(t.Index, t.Language, t.Title, t.Forced);
+
+    internal static int? RememberedAudio(IReadOnlyList<AudioTrack> tracks, TrackChoice? choice) =>
+        choice?.AudioTrack?.Find(tracks.Select(Mark).ToList())?.Index;
+
+    /// <summary>The track picked last time; after one found online, another episode's own found one in that language.</summary>
+    internal static int? RememberedSubtitle(IReadOnlyList<SubtitleTrack> tracks, TrackChoice? choice) =>
+        choice?.SubtitleTrack is not { } mark ? null
+        : mark.Find(tracks.Select(Mark).ToList())?.Index
+          ?? (mark.Index >= 1000 ? tracks.LastOrDefault(t => t.Index >= 1000 && t.Language == mark.Language)?.Index : null);
+
     internal static bool LangMatches(string? track, string want) =>
         track != null && (track.StartsWith(want, StringComparison.OrdinalIgnoreCase) ||
                           (want == "en" && track == "eng") || (want == "sv" && track is "swe" or "sve"));
@@ -396,10 +423,26 @@ public sealed class Streams : IDisposable
         var choice = item.Kind is MediaKind.Movie or MediaKind.Episode && !Extras.Is(item.Id) ? _host.Library.Lists.TrackChoice(LibraryApi.ChoiceKey(item)) : null;
         var delay = Math.Clamp(req.AudioDelay ?? choice?.AudioDelay ?? 0, -10, 10);
         var res = await StartAsync(req, item, url, choice, delay, device, ct);
-        return res == null ? null : res with
+        if (res == null)
+        {
+            return null;
+        }
+        if (item.Kind is MediaKind.Movie or MediaKind.Episode && !Extras.Is(item.Id) && _sessions.TryGetValue(res.Session, out var playing))
+        {
+            // Subtitles found online earlier, and what automatic sync worked out.
+            var notes = _subs.Of(item.Id);
+            playing.Subtitles = [.. playing.Subtitles
+                .Concat(notes.Found.Where(f => File.Exists(_subs.FileOf(item.Id, f.Index))).Select(f => new SubtitleTrack(f.Index, "ass", f.Language, f.Title, false, false, false)))
+                .Select(t => t with { Synced = notes.Syncs.GetValueOrDefault(t.Index) is { } y && Math.Abs(y.Duration - res.Duration) < 1 ? y.Offset : null })];
+            res = res with { Subtitles = playing.Subtitles };
+        }
+        var (tracks, signs) = AnimeTracks.Subtitles(choice, _host.Settings, _host.Library.IsAnime(item), res.AudioTracks.FirstOrDefault(a => a.Index == res.Audio)?.Language);
+        return res with
         {
             Chapters = ProbeOf(item.Id)?.Chapters ?? [],
-            Choice = choice,
+            Choice = tracks,
+            SignsOnly = signs,
+            SubtitlePick = signs ? null : RememberedSubtitle(res.Subtitles, tracks),
             AudioDelay = res.Mode is "remux" or "transcode" ? delay : 0,
             Quality = QualityFor(req, item).Id,
             CanConvert = _host.Library.CanConvert(item),
@@ -442,7 +485,7 @@ public sealed class Streams : IDisposable
                     $"/stream/{id}/p?u={B64(conv)}", 0, duration, null, [], [], markers, "The file couldn't be read, so the media server converts it.");
         }
 
-        var audio = PickAudio(probe, req.Audio, choice?.Audio is { } lang ? [lang, .. _host.Settings.AudioLanguages] : _host.Settings.AudioLanguages);
+        var audio = PickAudio(probe, req.Audio ?? RememberedAudio(probe.Audio, choice), AnimeTracks.Audio(choice, _host.Settings, _host.Library.IsAnime(item)));
         // Music: the file as it is when the browser plays it, else AAC in an audio-only HLS stream.
         if (item.IsMusic)
         {
@@ -483,7 +526,7 @@ public sealed class Streams : IDisposable
         var lavfi = Lavfi(url);
 
         // A lower quality was asked for (away from home): the media server converts when it can.
-        if (lavfi == null && !quality.Original && source?.StreamUrl(item, quality) is { } q)
+        if (lavfi == null && !quality.Original && source != null && await source.StreamUrlAsync(item, quality, audio?.Index, ct) is { } q)
         {
             return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = q, RemoteBase = BaseOf(q) },
                 $"/stream/{id}/p?u={B64(q)}", 0, duration, audio?.Index, probe.Audio, [], markers, $"Converted by {source.Name} to {quality.Label}.");
@@ -495,7 +538,7 @@ public sealed class Streams : IDisposable
             return Register(s, $"/stream/{id}/direct", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, "Direct play: the file as it is.");
         }
 
-        if (lavfi == null && !videoOk && source?.StreamUrl(item, QualityPolicy.Find("20000")) is { } conv2)
+        if (lavfi == null && !videoOk && source != null && await source.StreamUrlAsync(item, QualityPolicy.Find("20000"), audio?.Index, ct) is { } conv2)
         {
             return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = conv2, RemoteBase = BaseOf(conv2) },
                 $"/stream/{id}/p?u={B64(conv2)}", 0, duration, audio?.Index, probe.Audio, [], markers,
@@ -527,8 +570,9 @@ public sealed class Streams : IDisposable
             Stop(id);
             return null;
         }
-        AppLog.Info($"web: {session.Mode} {item.Id} from {start:0}s for {device}");
-        return new PlayResponse(id, session.Mode, $"/stream/{id}/index.m3u8", start, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, reason);
+        var from = lavfi == null && videoOk && start > 0 ? await ActualStartAsync(session, start, ct) : start;
+        AppLog.Info(string.Create(CultureInfo.InvariantCulture, $"web: {session.Mode} {item.Id} from {start:0.0}s (picture from {from:0.00}s) for {device}"));
+        return new PlayResponse(id, session.Mode, $"/stream/{id}/index.m3u8", from, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, reason);
     }
 
     private PlayResponse Register(Session s, string url, double offset, double duration, int? audio, IReadOnlyList<AudioTrack> tracks, IReadOnlyList<SubtitleTrack> subs, IReadOnlyList<Marker> markers, string reason)
@@ -611,7 +655,68 @@ public sealed class Streams : IDisposable
             "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
             "-hls_flags", "independent_segments+temp_file", "-start_number", "0",
             "-hls_segment_filename", Path.Combine(dir, "seg%05d.m4s"), Path.Combine(dir, "index.m3u8")]);
+        if (videoOk && lavfi == null && start > 0)
+        {
+            // Notes where the copied picture really begins (see ActualStartAsync).
+            a.AddRange(["-map", "0:v:0", "-c:v", "copy", "-frames:v", "1", "-flush_packets", "1", "-f", "framecrc", Path.Combine(dir, "first.txt")]);
+        }
         return a;
+    }
+
+    /// <summary>
+    /// The moment of the film a remux's clock starts at. A copied picture can only begin at a keyframe, so
+    /// asking for 1:03 may start at 0:56; taking 1:03 as the start would put every subtitle (and the
+    /// position) that far off.
+    /// </summary>
+    private static async Task<double> ActualStartAsync(Session s, double asked, CancellationToken ct)
+    {
+        var note = Path.Combine(s.Dir, "first.txt");
+        try
+        {
+            for (var i = 0; i < 20 && !File.Exists(note); i++)
+            {
+                await Task.Delay(50, ct);
+            }
+            if (File.Exists(note) && FirstPacket(await File.ReadAllLinesAsync(note, ct)) is { } inFilm)
+            {
+                var psi = new ProcessStartInfo("ffprobe") { UseShellExecute = false, RedirectStandardOutput = true };
+                foreach (var x in new[] { "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#1", "-show_entries", "packet=pts_time", "-of", "csv=p=0",
+                    $"concat:{Path.Combine(s.Dir, "init.mp4")}|{Path.Combine(s.Dir, "seg00000.m4s")}" })
+                {
+                    psi.ArgumentList.Add(x);
+                }
+                using var p = Process.Start(psi)!;
+                var text = await p.StandardOutput.ReadToEndAsync(ct);
+                await p.WaitForExitAsync(ct);
+                var inStream = double.TryParse(text.Split('\n')[0].Trim().TrimEnd(','), NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? t : 0;
+                return Math.Max(0, asked + inFilm - inStream);
+            }
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception)
+        {
+            AppLog.Warn($"web: start of {s.ItemId}: {e.Message}");
+        }
+        AppLog.Warn($"web: couldn't tell where the picture of {s.ItemId} starts, subtitles may be off until the next seek");
+        return asked;
+    }
+
+    /// <summary>The time of the first packet in an ffmpeg framecrc file, in seconds.</summary>
+    internal static double? FirstPacket(IEnumerable<string> lines)
+    {
+        double unit = 0;
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("#tb 0:", StringComparison.Ordinal) && line[6..].Split('/') is [var n, var d] &&
+                double.TryParse(n, NumberStyles.Float, CultureInfo.InvariantCulture, out var num) && double.TryParse(d, NumberStyles.Float, CultureInfo.InvariantCulture, out var den) && den > 0)
+            {
+                unit = num / den;
+            }
+            else if (!line.StartsWith('#') && line.Split(',') is { Length: >= 6 } p && long.TryParse(p[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pts) && unit > 0)
+            {
+                return pts * unit;
+            }
+        }
+        return null;
     }
 
     internal static List<string> MusicArgs(string url, string? lavfi, double start, double duration, AudioTrack? audio, string dir)
@@ -856,8 +961,7 @@ public sealed class Streams : IDisposable
     /// <summary>A subtitle found online (a UTF-8 .srt / .ass / .vtt file): converted to .ass and added to the session as a track.</summary>
     public async Task<SubtitleTrack?> AddExternalAsync(Session s, string path, string language, string title, CancellationToken ct)
     {
-        var index = 1000 + s.Subtitles.Count(t => t.Index >= 1000);
-        var file = Path.Combine(s.Dir, $"sub{index}.ass");
+        var file = Path.Combine(s.Dir, $"found-{Guid.NewGuid():N}");
         var psi = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardError = true };
         foreach (var x in new[] { "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-c:s", "ass", "-f", "ass", file + ".tmp" })
         {
@@ -871,8 +975,9 @@ public sealed class Streams : IDisposable
             AppLog.Warn($"web: downloaded subtitle for {s.ItemId} couldn't be read: {AppLog.Scrub(await err)}");
             return null;
         }
-        File.Move(file + ".tmp", file, overwrite: true);
-        var track = new SubtitleTrack(index, "ass", language, title, false, false, false);
+        // Kept with the title, so it's still there after a seek restarts the stream, and next time.
+        var saved = _subs.Add(s.ItemId, file + ".tmp", language, title);
+        var track = new SubtitleTrack(saved.Index, "ass", language, title, false, false, false);
         s.Subtitles = [.. s.Subtitles, track];
         return track;
     }
@@ -883,6 +988,11 @@ public sealed class Streams : IDisposable
         if (track == null)
         {
             return null;
+        }
+        if (index >= 1000)
+        {
+            var found = _subs.FileOf(s.ItemId, index);
+            return File.Exists(found) ? (found, "text/plain; charset=utf-8") : null;
         }
         var ext = track.Image ? "sup" : "ass";
         var file = Path.Combine(s.Dir, $"sub{index}.{ext}");
@@ -904,6 +1014,54 @@ public sealed class Streams : IDisposable
             File.Move(file + ".tmp", file, overwrite: true);
         }
         return (file, track.Image ? "application/octet-stream" : "text/plain; charset=utf-8");
+    }
+
+    /// <summary>A text subtitle's lines, moved to where automatic sync put them.</summary>
+    public async Task<string?> SubtitleTextAsync(Session s, int index, CancellationToken ct)
+    {
+        if (await SubtitleAsync(s, index, ct) is not { } f)
+        {
+            return null;
+        }
+        var text = await File.ReadAllTextAsync(f.Path, ct);
+        return ProbeOf(s.ItemId) is { } probe && _subs.SyncOf(s.ItemId, index, probe.Duration) is { } y ? SubtitleStyling.Retime(text, y.Ratio, y.Offset) : text;
+    }
+
+    /// <summary>Lines a text subtitle up with the film's sound and remembers it. Null: no answer the film backs up.</summary>
+    public async Task<SubtitleTrack?> SyncSubtitleAsync(Session s, int index, CancellationToken ct)
+    {
+        if (s.Subtitles.FirstOrDefault(t => t.Index == index) is not { Image: false } || _host.Library.Find(s.ItemId) is not { PlayUrl: { } url } item ||
+            Lavfi(url) != null || await ProbeAsync(item, ct) is not { } probe)
+        {
+            return null;
+        }
+        var audio = probe.Audio.FirstOrDefault(a => a.Index == s.AudioIndex) ?? PickAudio(probe, null, []);
+        if (audio == null || await SubtitleAsync(s, index, ct) is not { } f)
+        {
+            return null;
+        }
+        // One at a time: the same machine may be converting video for someone.
+        await _syncing.WaitAsync(ct);
+        try
+        {
+            if (await SubtitleSync.RunAsync(url, audio, probe.Duration, await File.ReadAllTextAsync(f.Path, ct), ct) is not { } r)
+            {
+                return null;
+            }
+            return SetSync(s, index, new SubtitleStore.Sync(r.Offset, r.Ratio, probe.Duration));
+        }
+        finally
+        {
+            _syncing.Release();
+        }
+    }
+
+    /// <summary>Stores a sync (null: the file's own times again) and returns the track with it.</summary>
+    public SubtitleTrack? SetSync(Session s, int index, SubtitleStore.Sync? sync)
+    {
+        _subs.SetSync(s.ItemId, index, sync);
+        s.Subtitles = [.. s.Subtitles.Select(t => t.Index == index ? t with { Synced = sync?.Offset } : t)];
+        return s.Subtitles.FirstOrDefault(t => t.Index == index);
     }
 
     internal static string? BaseOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : null;

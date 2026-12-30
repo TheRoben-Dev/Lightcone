@@ -1,5 +1,7 @@
 <script lang="ts">
   // Your account: name and colour on Who's watching, password, PIN, and signing out.
+  import { fold } from '../../lib/motion';
+  import { dropCovers } from '../../lib/covers';
   import { api, avatarColors } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import Avatar from '../Avatar.svelte';
@@ -49,12 +51,13 @@
   async function signOut(forget: boolean) {
     if (forget && !confirm('Unpair this device? Signing in again needs your password or a pairing code.')) return;
     await api.logout(forget);
+    if (forget) dropCovers(true);
     location.reload();
   }
 </script>
 
 {#if app.account}
-  <div class="sp">
+  <div transition:fold class="sp">
     <div class="group panel padded me">
       <div class="who">
         <Avatar account={app.account} size={56} />
@@ -79,7 +82,7 @@
       <div class="pinrow">
         <input class="input pin" bind:value={pin} inputmode="numeric" maxlength="4" placeholder="4 digits" type="password" autocomplete="off" />
         <button class="btn" disabled={pin.length !== 4} onclick={() => savePin(pin)}>{app.account.hasPin ? 'Change PIN' : 'Set PIN'}</button>
-        {#if app.account.hasPin}<button class="btn ghost" onclick={() => savePin('')}>Remove</button>{/if}
+        {#if app.account.hasPin}<button transition:fold class="btn ghost" onclick={() => savePin('')}>Remove</button>{/if}
       </div>
     </div>
 
@@ -89,14 +92,14 @@
     <h3>Password</h3>
     <form class="group panel padded" onsubmit={changePassword}>
       {#if app.account.hasPassword}
-        <label class="field"><span class="dim">Current password</span><input class="input" type="password" bind:value={current} autocomplete="current-password" /></label>
+        <label transition:fold class="field"><span class="dim">Current password</span><input class="input" type="password" bind:value={current} autocomplete="current-password" /></label>
       {/if}
       <div class="row2">
         <label class="field"><span class="dim">New password</span><input class="input" type="password" bind:value={pw} autocomplete="new-password" minlength="8" /></label>
         <label class="field"><span class="dim">Again</span><input class="input" type="password" bind:value={pw2} autocomplete="new-password" minlength="8" /></label>
       </div>
       <button class="btn" disabled={busy || pw.length < 8}>{app.account.hasPassword ? 'Change password' : 'Set a password'}</button>
-      {#if !app.account.hasPassword}<p class="dim small">With a password you can sign in on any device without a pairing code.</p>{/if}
+      {#if !app.account.hasPassword}<p transition:fold class="dim small">With a password you can sign in on any device without a pairing code.</p>{/if}
     </form>
 
     <div class="group panel">

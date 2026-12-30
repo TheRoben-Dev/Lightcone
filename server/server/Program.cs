@@ -46,6 +46,7 @@ var updater = new WebUpdater(http, opts, () => webSettings);
 var adminKey = Pairing.AdminKey(adminKeyFile);
 var server = ServerOptions.FromEnvironment();
 var jellyfin = new JellyfinAdmin(server.JellyfinUrl, opts.DataDir, http);
+var onlineSubtitles = new OnlineSubtitles(jellyfin);
 var households = new Households(opts, images, http, jellyfin);
 var hostHelper = new HostHelper(server.HelperSocket);
 var ingest = new Ingest(server, jellyfin, households, Path.Combine(opts.DataDir, "inbox.json"));
@@ -54,6 +55,16 @@ var tmdb = new Tmdb(http, opts.DataDir, opts.CacheDir, server.MetadataLanguage, 
     Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_API"), Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_IMAGES"));
 var push = new WebPush(http, opts.DataDir);
 var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households);
+var animeLists = new AnimeLists(http, opts.DataDir, opts.CacheDir, Environment.GetEnvironmentVariable("LIGHTCONE_ANIME_LISTS"));
+var anime = new Anime(animeLists, tmdb, discover, opts.CacheDir);
+households.Opened = anime.Attach;
+animeLists.Changed += () =>
+{
+    foreach (var h in households.Loaded)
+    {
+        h.Host.Library.NotifyChanged();
+    }
+};
 var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
 var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
 clips.Start();
@@ -91,6 +102,17 @@ jellyfin.BecameReady += () =>
     {
         await EnsureDefaultLibrariesAsync();
         await households.EnsureAllSignedInAsync();
+        foreach (var a in accounts.All.Where(a => a.JellyfinUserId.Length > 0))
+        {
+            try
+            {
+                await jellyfin.AllowSubtitlesAsync(a.JellyfinUserId, CancellationToken.None);
+            }
+            catch (Exception e) when (e is HttpRequestException or JsonException)
+            {
+                AppLog.Warn($"server: couldn't let {a.Username} search for subtitles: {e.Message}");
+            }
+        }
     });
     ingest.Start();
 };
@@ -146,6 +168,11 @@ app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/stream") && !ctx.Reque
 
 // ---------------- security ----------------
 
+// Which build of the app the server has now, on every answer: a page of an older one loads itself again (renew.ts).
+var appBuild = File.Exists(Path.Combine(opts.WebRoot, "index.html"))
+    ? System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(opts.WebRoot, "index.html")), @"/assets/(index-[\w-]+\.js)").Groups[1].Value
+    : "";
+
 var jellyfinProxy = new JellyfinProxy(jellyfin, pairing, accounts, http);
 app.Use(async (ctx, next) =>
 {
@@ -159,6 +186,10 @@ app.Use(async (ctx, next) =>
         return;
     }
     var api = path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/stream/", StringComparison.Ordinal);
+    if (api && appBuild.Length > 0)
+    {
+        ctx.Response.Headers["X-Lightcone-App"] = appBuild;
+    }
     if (!api || ServerContext.IsOpen(path))
     {
         await next();
@@ -266,7 +297,9 @@ app.MapGet("/api/state", () => Results.Ok(new
     libraryVersion = Cur.Host.Library.StateVersion,
 }));
 
-app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows(Cur.Host.Settings.HomeOrder, Cur.Host.Settings.HomeHidden).Select(Cur.Map.Row)));
+// No Ticket box row here: the site keeps the tickets on its Memories page (the native app still shows it).
+app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows(Cur.Host.Settings.HomeOrder, Cur.Host.Settings.HomeHidden)
+    .Where(r => r.Id != "tickets").Select(Cur.Map.Row)));
 
 app.MapGet("/api/library/{kind}", (string kind, string? sort, bool? desc, string? filter) =>
 {
@@ -278,7 +311,8 @@ app.MapGet("/api/library/{kind}", (string kind, string? sort, bool? desc, string
     var wf = Enum.TryParse<WatchFilter>(filter, true, out var f) ? f : WatchFilter.All;
     return Results.Ok(new
     {
-        items = Cur.Map.Items(Cur.Host.Library.Section(k, sk, desc ?? false, wf)),
+        // Anime has a page of its own.
+        items = Cur.Map.Items(Cur.Host.Library.Section(k, sk, desc ?? false, wf).Where(i => !Cur.Host.Library.IsAnime(i))),
         shelves = k is MediaKind.Movie or MediaKind.Show ? Cur.Host.Library.CollectionShelves(k).Select(Cur.Map.Row) : [],
         sorts = Enum.GetNames<SortKey>(),
         filters = Enum.GetNames<WatchFilter>(),
@@ -946,6 +980,23 @@ app.MapDelete("/api/play/{sid}", (string sid) =>
     return Results.Ok();
 });
 
+// The OpenSubtitles account behind subtitle search in the server's own library.
+app.MapGet("/api/admin/subtitles", async (CancellationToken ct) => Results.Ok(await onlineSubtitles.StatusAsync(ct)));
+app.MapPost("/api/admin/subtitles", (SubtitleAccountBody b) =>
+{
+    if (string.IsNullOrWhiteSpace(b.Username) || string.IsNullOrEmpty(b.Password))
+    {
+        return Results.Json(new { error = "Type your OpenSubtitles user name and password." }, statusCode: 400);
+    }
+    onlineSubtitles.Start(b.Username.Trim(), b.Password);
+    return Results.Ok();
+});
+app.MapDelete("/api/admin/subtitles", async (CancellationToken ct) =>
+{
+    await onlineSubtitles.DisconnectAsync(ct);
+    return Results.Ok(await onlineSubtitles.StatusAsync(ct));
+});
+
 // Subtitle search: through the item's server (OpenSubtitles on Plex, Jellyfin's subtitle plugins).
 var subResults = new ConcurrentDictionary<string, (string ItemId, SubtitleResult Result)>();
 app.MapGet("/api/subsearch", async (string id, string? lang, CancellationToken ct) =>
@@ -959,6 +1010,10 @@ app.MapGet("/api/subsearch", async (string id, string? lang, CancellationToken c
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
+        if (jellyfin.ServerId.Length > 0 && src.Id.Contains(jellyfin.ServerId, StringComparison.Ordinal) && !await onlineSubtitles.ReadyAsync(cts.Token))
+        {
+            return Results.Json(new { error = "Subtitle search needs an OpenSubtitles account. An admin connects it once in Settings › Server.", setup = true }, statusCode: 409);
+        }
         var found = await src.SearchSubtitlesAsync(item, language, cts.Token);
         foreach (var r in found)
         {
@@ -1006,7 +1061,7 @@ app.MapPost("/api/subsearch/fetch", async (SubFetchBody b, CancellationToken ct)
 
 app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, double? shift, CancellationToken ct) =>
 {
-    if (Cur.Streams.Get(sid) is not { } s || await Cur.Streams.SubtitleAsync(s, index, ct) is not { } f)
+    if (Cur.Streams.Get(sid) is not { } s)
     {
         return Results.NotFound();
     }
@@ -1014,9 +1069,36 @@ app.MapGet("/api/subs/{sid}/{index:int}", async (string sid, int index, double? 
     {
         // shift: for players that can't move subtitles themselves (TV shells).
         var styled = track.Index < 1000 && track.Codec is "ass" or "ssa";
-        return Results.Text(SubtitleStyling.Apply(await File.ReadAllTextAsync(f.Path, ct), Cur.Host.Settings, styled, shift ?? 0), "text/plain; charset=utf-8");
+        return await Cur.Streams.SubtitleTextAsync(s, index, ct) is { } text
+            ? Results.Text(SubtitleStyling.Apply(text, Cur.Host.Settings, styled, shift ?? 0), "text/plain; charset=utf-8")
+            : Results.NotFound();
     }
-    return Results.File(f.Path, f.Type);
+    return await Cur.Streams.SubtitleAsync(s, index, ct) is { } f ? Results.File(f.Path, f.Type) : Results.NotFound();
+});
+
+// Lines a subtitle up with the film's sound (Reset: back to the file's own times).
+app.MapPost("/api/subsync", async (SubSyncBody b, CancellationToken ct) =>
+{
+    if (Cur.Streams.Get(b.Session) is not { } s)
+    {
+        return Results.NotFound();
+    }
+    if (b.Reset)
+    {
+        return Cur.Streams.SetSync(s, b.Index, null) is { } plain ? Results.Ok(plain) : Results.NotFound();
+    }
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMinutes(3));
+        return await Cur.Streams.SyncSubtitleAsync(s, b.Index, cts.Token) is { } track
+            ? Results.Ok(track)
+            : Results.Json(new { error = "Couldn't match these subtitles to the sound. They may be for another cut of the film." }, statusCode: 422);
+    }
+    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    {
+        return Results.Json(new { error = "Reading the film's sound took too long. Try again later." }, statusCode: 504);
+    }
 });
 
 app.MapGet("/stream/{sid}/direct", async (string sid, HttpContext ctx) =>
@@ -1099,8 +1181,8 @@ app.MapMethods("/tv/{key}/{file}", ["GET", "HEAD", "OPTIONS"], async (string key
         {
             return Results.Text(TvPlaylist.Subtitle(index, shift ?? 0, hit.House.Streams.ProbeOf(s.ItemId)?.Duration ?? 36000), "application/vnd.apple.mpegurl");
         }
-        return await hit.House.Streams.SubtitleAsync(s, index, ctx.RequestAborted) is { } f
-            ? Results.Text(SubtitleStyling.ToVtt(await File.ReadAllTextAsync(f.Path, ctx.RequestAborted), hit.House.Host.Settings, shift ?? 0, ctx.Request.Query.ContainsKey("hls")), "text/vtt; charset=utf-8")
+        return await hit.House.Streams.SubtitleTextAsync(s, index, ctx.RequestAborted) is { } lines
+            ? Results.Text(SubtitleStyling.ToVtt(lines, hit.House.Host.Settings, shift ?? 0, ctx.Request.Query.ContainsKey("hls")), "text/vtt; charset=utf-8")
             : Results.NotFound();
     }
     if (file == "index.m3u8" && File.Exists(Path.Combine(s.Dir, file)))
@@ -1156,6 +1238,8 @@ LibraryApi.Map(app, http);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
 discover.Map(app);
+anime.Map(app);
+_ = Task.Run(() => animeLists.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => discover.RunAsync(app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------
@@ -1283,6 +1367,9 @@ internal sealed record WatchedBody(string Id, bool On, DateTimeOffset? When);
 internal sealed record CastBody(string Id, string Target, double Position);
 internal sealed record CastAddressBody(string? Address);
 internal sealed record CastControlBody(string Target, string Command);
+internal sealed record SubSyncBody(string Session, int Index, bool Reset = false);
+
+internal sealed record SubtitleAccountBody(string? Username, string? Password);
 internal sealed record SubFetchBody(string Session, string Result);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);
 internal sealed record RateBody(string Id, int Stars);
