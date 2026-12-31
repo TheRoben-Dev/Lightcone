@@ -257,7 +257,7 @@
     {#if filtered}<button transition:fold class="btn" onclick={() => { v.game = ''; v.by = ''; v.seen = ''; v.q = ''; }}>Show all clips</button>{/if}
   </div>
 {:else if feed}
-  <div in:appear><ClipFeed clips={shown.slice(0, limit)} /></div>
+  <div in:appear><ClipFeed clips={shown.slice(0, limit)} onsort={() => { picking = true; window.scrollTo({ top: 0 }); }} /></div>
   {#if shown.length > limit}<div use:whenNear={() => (limit += part)} class="more"></div>{/if}
 {:else}
   <div in:appear class="grid" class:under={picking} use:flow>

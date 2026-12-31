@@ -5,7 +5,7 @@
   import { onDestroy } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
-  import { clipView as v, clipsApi, sourceOf, copyText, ago, type Clip } from '../lib/clips.svelte';
+  import { clipView as v, clipsApi, sourceOf, copyText, ago, nameOf, type Clip } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
   import { tv } from '../lib/tv';
   import { music } from '../lib/music.svelte';
@@ -23,6 +23,9 @@
   let time = $state(0);
   let length = $state(0);
   let bad = $state('');
+  // On wide windows the comments stand beside the player.
+  let room = $state(app.width - (app.size === 'regular' ? 232 : 0));
+  const beside = $derived(room >= 1120 && !tv.on);
 
   const remember = (k: string, d: string) => { try { return localStorage.getItem('lc.clip.' + k) ?? d; } catch { return d; } };
   const keep = (k: string, x: string) => { try { localStorage.setItem('lc.clip.' + k, x); } catch { /* private mode */ } };
@@ -180,7 +183,8 @@
 {#if error}
   <div in:appear class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>
 {:else}
-  <div in:appear class="page">
+  <div bind:clientWidth={room}><div in:appear class="page" class:beside>
+    <div class="main">
     <div class="stage chamfer" class:fs class:idle bind:this={stage} onpointermove={wake} role="group" aria-label="Clip player">
       <div class="screen" class:tall={!!clip && clip.height > clip.width}>
         {#if src && clip}
@@ -238,7 +242,7 @@
     {#if clip}
       <div transition:fold class="info">
         <div class="head">
-          <h1 translate="no">{clip.title}</h1>
+          <h1 translate="no">{nameOf(clip)}</h1>
           <div class="acts">
             <ClipLike {clip} onchange={(c) => (clip = c)} />
             {#if clip.mine}
@@ -261,13 +265,16 @@
         {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; v.seen = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
         <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
         {#if clip.state === 'processing' && src}<p transition:fold class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
-        <section class="talk">
-          <h2 class="label">Comments{#if clip.comments}<span transition:fold class="dim">{clip.comments}</span>{/if}</h2>
-          <ClipComments {clip} onchange={(c) => (clip = c)} />
-        </section>
       </div>
     {/if}
-  </div>
+    </div>
+    {#if clip}
+      <section class="talk" class:panel={beside}>
+        <h2 class="label">Comments{#if clip.comments}<span transition:fold class="dim">{clip.comments}</span>{/if}</h2>
+        {#key beside}<ClipComments {clip} chat={beside} onchange={(c) => (clip = c)} />{/key}
+      </section>
+    {/if}
+  </div></div>
 {/if}
 
 <Sheet open={choosing} onclose={() => (choosing = false)} title="Who can see this clip?">
@@ -352,7 +359,11 @@
   .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
   h1 { margin: 6px 0 0; font-size: clamp(20px, 2.6vw, 27px); line-height: 1.2; flex: 1 1 260px; overflow-wrap: anywhere; }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-  .talk { margin-top: 28px; max-width: 720px; }
+  .page.beside { display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 26%, 420px); gap: 20px; max-width: 1760px; }
+  .main { min-width: 0; }
+  .talk { margin-top: 28px; padding: 0 2px; max-width: 720px; }
+  .beside .talk { position: sticky; top: calc(14px + var(--safe-top)); display: flex; flex-direction: column; height: min(calc(100dvh - 90px), 860px); margin: 0; padding: 0; border-radius: var(--radius-lg); overflow: hidden; }
+  .beside h2 { margin: 0; padding: 16px 16px 10px; font-size: 17px; }
   h2 { display: flex; gap: 10px; margin: 0 0 14px; font-size: 19px; }
   @media (max-width: 480px) { .acts { gap: 2px; } .acts .btn:not(.round) { padding: 0 13px; } .acts .btn.round { width: 40px; } }
   .vis { display: inline-flex; align-items: center; gap: 8px; }

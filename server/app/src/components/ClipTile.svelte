@@ -2,7 +2,7 @@
   import { appear } from '../lib/motion';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
-  import { ago, sourceOf, type Clip } from '../lib/clips.svelte';
+  import { ago, nameOf, sourceOf, type Clip } from '../lib/clips.svelte';
   import Icon from './Icon.svelte';
 
   let { clip, picking = false, picked = false, onpick }: { clip: Clip; /** Tapping picks the clip instead of opening it. */ picking?: boolean; picked?: boolean; onpick?: (e: MouseEvent) => void } = $props();
@@ -26,8 +26,8 @@
     {#if picking && clip.mine}<span in:appear class="check">{#if picked}<span in:appear><Icon name="check" size={16} stroke={2.6} /></span>{/if}</span>{/if}
     <span class="hover"><Icon name="play" size={26} /></span>
   </span>
-  <span class="t" translate="no">{clip.title}</span>
-  <span class="s dim"><span translate="no">{clip.game && clip.title !== `${clip.game} clip` ? `${clip.game} · ` : ''}{clip.by.name}{' · '}</span><span>{ago(clip.added)}</span></span>
+  <span class="t" translate="no">{nameOf(clip)}</span>
+  <span class="s dim"><span translate="no">{clip.game && clip.named ? `${clip.game} · ` : ''}{clip.by.name}{' · '}</span><span>{ago(clip.added)}</span></span>
 </button>
 
 <style>

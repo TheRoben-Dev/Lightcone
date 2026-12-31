@@ -1,4 +1,4 @@
-import { locale } from './i18n.svelte';
+import { clock, locale, t } from './i18n.svelte';
 // Shared game clips: their own list and their own endpoints, apart from the media library, and the
 // queue for clips added in the browser (Savefile sends its clips straight to the server).
 import { del, get, patch, post, put, deviceCaps } from './api';
@@ -238,6 +238,14 @@ class ClipQueue {
 }
 
 export const clipQueue = new ClipQueue();
+
+/** Its title, or for a clip without one the game and when it was recorded, so two of the same game differ. */
+export function nameOf(c: Clip): string {
+  if (c.named) return c.title;
+  const d = new Date(c.captured), now = new Date();
+  const day = d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  return `${c.game ?? t('Clip')} · ${day}, ${clock(d)}`;
+}
 
 export function ago(iso: string): string {
   const d = new Date(iso);

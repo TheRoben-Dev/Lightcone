@@ -32,12 +32,14 @@ public static class ClipsApi
     private static object Dto(ServerContext s, HttpContext ctx, Clip c)
     {
         var by = s.Accounts.Get(c.AccountId);
+        var name = Clips.IsMadeUp(c.Title) ? null : c.Title;
         return new
         {
             c.Id,
             url = $"/clips/{c.Id}",
-            title = c.Title ?? (c.Game == null ? "Clip" : $"{c.Game} clip"),
-            named = c.Title != null,
+            title = name ?? (c.Game == null ? "Clip" : $"{c.Game} clip"),
+            // False when there is no title, or only a file name that says nothing. The site then shows the game and the date.
+            named = name != null,
             c.Game,
             c.Description,
             c.Tags,

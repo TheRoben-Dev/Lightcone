@@ -102,6 +102,26 @@ public sealed class ClipException(string message, int status = 400) : Exception(
 /// </summary>
 public sealed class Clips
 {
+    /// <summary>Whether a title is only a random file name, such as PdzRiPSzrx3QGkBwkOhD19c or a GUID. It has to look
+    /// clearly random: real names in one word (MyFortniteClip2026) are left alone.</summary>
+    public static bool IsMadeUp(string? title)
+    {
+        if (title == null || title.Length < 16 || !title.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')) return false;
+        if (Guid.TryParse(title, out _)) return true;
+        if (!title.Any(char.IsAsciiDigit) || !title.Any(char.IsAsciiLetter)) return false;
+        title = title.Replace("-", "").Replace("_", "");   // what separates words and dates says nothing
+        static int Kind(char ch) => char.IsAsciiLetterLower(ch) ? 0 : char.IsAsciiLetterUpper(ch) ? 1 : 2;
+        int turns = 0, run = 0, longest = 0;
+        for (var i = 0; i < title.Length; i++)
+        {
+            run = Kind(title[i]) == 0 ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+            if (i > 0 && Kind(title[i]) != Kind(title[i - 1])) turns++;
+        }
+        var share = turns / (double)(title.Length - 1);
+        return share >= 0.42 || share >= 0.28 && longest <= 3;
+    }
+
     public const string MetaName = ".lightcone-clips";
     public const int ChunkBytes = 16 * 1024 * 1024;
     private const long Reserve = 1L << 30;

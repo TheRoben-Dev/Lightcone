@@ -27,6 +27,20 @@ public sealed class ClipsTests : IDisposable
         return clip!;
     }
 
+    [Theory]
+    [InlineData("PdzRiPSzrx3QGkBwkOhD19c", true)]
+    [InlineData("0c9d1f7e-3b1a-4a52-9f0e-5d1f3c2b7a66", true)]
+    [InlineData("9f86d081884c7d659a2feaa0c55ad015", true)]
+    [InlineData("MyCoolFortniteClip2026", false)]
+    [InlineData("Replay_2026-12-31_14-20-11", false)]
+    [InlineData("Warframe_2026_12_31_14_20", false)]
+    [InlineData("counterstrike2highlights", false)]
+    [InlineData("Triple kill on the bridge", false)]
+    [InlineData("2026-12-31 14-20-11", false)]
+    [InlineData("ACE", false)]
+    [InlineData(null, false)]
+    public void Random_file_names_are_no_titles(string? title, bool random) => Assert.Equal(random, Clips.IsMadeUp(title));
+
     [Fact]
     public async Task UploadResumesAfterARestartAndNeverDuplicates()
     {
