@@ -18,7 +18,7 @@ let touched = Date.now();
 /** Loading again would take something away: a film, a song, an upload, an open dialog, half-typed words. */
 function busy(leaving: boolean): boolean {
   if (!app.account || !app.settings || app.switching || app.playing || music.current || app.review) return true;
-  if ([...uploads.list, ...clipQueue.list].some((u) => ['queued', 'uploading', 'paused'].includes(u.state))) return true;
+  if ([...uploads.list, ...clipQueue.list].some((u) => ['queued', 'uploading', 'sending', 'paused'].includes(u.state))) return true;
   if (document.querySelector('[role=dialog]:not([data-title])')) return true;
   if (document.activeElement?.matches('input, textarea, select, [contenteditable]')) return true;
   // A page with fields may hold choices that aren't saved yet. Leaving it is another matter.

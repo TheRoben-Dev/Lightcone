@@ -27,6 +27,20 @@ public sealed class ClipsTests : IDisposable
         return clip!;
     }
 
+    [Theory]
+    [InlineData("PdzRiPSzrx3QGkBwkOhD19c", true)]
+    [InlineData("0c9d1f7e-3b1a-4a52-9f0e-5d1f3c2b7a66", true)]
+    [InlineData("9f86d081884c7d659a2feaa0c55ad015", true)]
+    [InlineData("MyCoolFortniteClip2026", false)]
+    [InlineData("Replay_2026-12-31_14-20-11", false)]
+    [InlineData("Warframe_2026_12_31_14_20", false)]
+    [InlineData("counterstrike2highlights", false)]
+    [InlineData("Triple kill on the bridge", false)]
+    [InlineData("2026-12-31 14-20-11", false)]
+    [InlineData("ACE", false)]
+    [InlineData(null, false)]
+    public void Random_file_names_are_no_titles(string? title, bool random) => Assert.Equal(random, Clips.IsMadeUp(title));
+
     [Fact]
     public async Task UploadResumesAfterARestartAndNeverDuplicates()
     {
@@ -157,8 +171,66 @@ public sealed class ClipsTests : IDisposable
     [InlineData("GET", "/api/clips/0123456789ab", false)]
     [InlineData("GET", "/api/clips/0123456789ab/video", false)]
     [InlineData("POST", "/api/clips/code", false)]
+    [InlineData("POST", "/api/clips/batch", false)]
+    [InlineData("POST", "/api/clips/0123456789ab/like", false)]
+    [InlineData("DELETE", "/api/clips/0123456789ab/comments/0123456789ab", false)]
     [InlineData("DELETE", "/api/clips/keys/0123456789ab", false)]
     [InlineData("GET", "/api/home", false)]
     [InlineData("PUT", "/api/admin/clips", false)]
     public void KeysOnlySendClips(string method, string path, bool allowed) => Assert.Equal(allowed, ClipKeys.Allows(method, path));
+
+    [Fact]
+    public async Task PrivateFollowsTheSendersLastWord()
+    {
+        var c = Make();
+        Assert.False((await Send(c, Body("open"), Ann)).Private);
+        var hidden = await Send(c, Body("mine") with { Private = true }, Ann);
+        Assert.True(hidden.Private);
+
+        // Asked again while it was on its way.
+        var (u, _) = c.StartUpload(Body("late"), Ann, null);
+        c.StartUpload(Body("late") with { Private = true }, Ann, null);
+        var (_, late) = await c.AppendAsync(u!, 0, new MemoryStream(new byte[10]), default);
+        Assert.True(late!.Private);
+
+        // Sending a clip again leaves it as it is; only a deleted one comes back the way it is sent now.
+        Assert.True(c.StartUpload(Body("mine") with { Private = false }, Ann, null).Clip!.Private);
+        c.Delete(hidden.Id);
+        Assert.True(c.StartUpload(Body("mine"), Ann, null).Clip!.Private);
+        c.Delete(hidden.Id);
+        Assert.False(c.StartUpload(Body("mine") with { Private = false }, Ann, null).Clip!.Private);
+        Assert.True(new Clips(Path.Combine(_dir, "data")).Get(late.Id)!.Private);
+    }
+
+    [Fact]
+    public async Task LikesCountOnceAndCommentsCanGo()
+    {
+        var c = Make();
+        var clip = await Send(c, Body(), Ann);
+        c.Like(clip.Id, "bo", true);
+        c.Like(clip.Id, "bo", true);
+        Assert.Equal(["bo"], c.Get(clip.Id)!.Likes);
+        Assert.Throws<ClipException>(() => c.Comment(clip.Id, Bo, "  "));
+        c.Comment(clip.Id, Bo, " nice one ");
+        c.Comment(clip.Id, Ann, "thanks");
+        var kept = new Clips(Path.Combine(_dir, "data")).Get(clip.Id)!;
+        Assert.Equal(["nice one", "thanks"], kept.Comments.Select(x => x.Text));
+        c.Uncomment(clip.Id, kept.Comments[0].Id);
+        c.ForgetAccount("bo");
+        Assert.Equal(["thanks"], c.Get(clip.Id)!.Comments.Select(x => x.Text));
+        Assert.Empty(c.Get(clip.Id)!.Likes);
+    }
+
+    [Fact]
+    public async Task ARemovedAccountTakesItsPrivateClipsAlong()
+    {
+        var c = Make();
+        var open = await Send(c, Body("a"), Ann);
+        var hidden = await Send(c, Body("b") with { Private = true }, Ann);
+        var other = await Send(c, Body("c") with { Private = true }, Bo);
+        c.ForgetAccount("ann");
+        Assert.Null(c.Get(open.Id)!.Deleted);
+        Assert.NotNull(c.Get(hidden.Id)!.Deleted);
+        Assert.Null(c.Get(other.Id)!.Deleted);
+    }
 }

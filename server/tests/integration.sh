@@ -135,6 +135,9 @@ for _ in $(seq 1 30); do api GET /api/clips | grep -q '"state":"ready"' && break
 api GET /api/clips | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin)["clips"]; assert len(c)==1 and c[0]["state"]=="ready" and c[0]["copy"] and c[0]["thumb"] and c[0]["game"]=="Warframe", c' || fail "clip wasn't prepared"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/clips" -H "authorization: Bearer $ckey")" = 403 ] || fail "clip key could browse"
 curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&searchTerm=CI%20clip" -H "X-Emby-Authorization: $auth" | grep -q '"TotalRecordCount":0' || fail "a clip reached Jellyfin"
+clipid="$(api GET /api/clips | python3 -c 'import json,sys; print(json.load(sys.stdin)["clips"][0]["id"])')"
+clip PATCH "/api/clips/$clipid" -H 'content-type: application/json' -d '{"private":true}' | grep -q '"private":true' || fail "clip key couldn't make its clip private"
+api GET /api/clips | grep -q "$clipid" || fail "the owner lost sight of a private clip"
 
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies

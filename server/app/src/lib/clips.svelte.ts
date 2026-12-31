@@ -1,4 +1,4 @@
-import { locale } from './i18n.svelte';
+import { clock, locale, t } from './i18n.svelte';
 // Shared game clips: their own list and their own endpoints, apart from the media library, and the
 // queue for clips added in the browser (Savefile sends its clips straight to the server).
 import { del, get, patch, post, put, deviceCaps } from './api';
@@ -12,6 +12,10 @@ export interface Clip {
   game?: string | null;
   description?: string | null;
   tags: string[];
+  /** Only you see it. */
+  private: boolean;
+  /** You shared it, so you decide who sees it. */
+  mine: boolean;
   captured: string;
   added: string;
   by: { id: string; name: string; color: number };
@@ -30,9 +34,17 @@ export interface Clip {
   thumb: boolean;
   fileName: string;
   canEdit: boolean;
+  likes: number;
+  liked: boolean;
+  /** A few others who like it. */
+  likers: string[];
+  comments: number;
+  /** The latest two comments, oldest first. */
+  lately: ClipComment[];
   deleted?: string | null;
   goneAt?: string | null;
 }
+export interface ClipComment { id: string; text: string; at: string; by: { id: string; name: string; color: number }; mine: boolean; canDelete: boolean }
 export interface ClipList { enabled: boolean; mayShare: boolean; maxBytes: number; extensions: string[]; clips: Clip[] }
 export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number }
 export interface ClipAdmin {
@@ -43,9 +55,14 @@ export interface ClipAdmin {
 export const clipsApi = {
   list: () => get<ClipList>('/api/clips'),
   one: (id: string) => get<Clip>(`/api/clips/${id}`),
-  edit: (id: string, b: { title?: string; game?: { name: string }; description?: string; tags?: string[] }) => patch<Clip>(`/api/clips/${id}`, b),
+  edit: (id: string, b: { title?: string; game?: { name: string }; description?: string; tags?: string[]; private?: boolean }) => patch<Clip>(`/api/clips/${id}`, b),
   remove: (id: string, forever = false) => del(`/api/clips/${id}${forever ? '?forever=true' : ''}`),
   restore: (id: string) => post<Clip>(`/api/clips/${id}/restore`),
+  like: (id: string, on: boolean) => post<Clip>(`/api/clips/${id}/like`, { on }),
+  comments: (id: string) => get<ClipComment[]>(`/api/clips/${id}/comments`),
+  comment: (id: string, text: string) => post<Clip>(`/api/clips/${id}/comments`, { text }),
+  uncomment: (id: string, comment: string) => del<Clip>(`/api/clips/${id}/comments/${comment}`),
+  batch: (ids: string[], action: 'delete' | 'restore' | 'private' | 'public' | 'game', game?: string) => post<{ done: string[]; skipped: number; problem?: string | null }>('/api/clips/batch', { ids, action, game }),
   deleted: () => get<Clip[]>('/api/clips/deleted'),
   code: () => post<{ code: string; minutes: number }>('/api/clips/code'),
   keys: () => get<ClipKey[]>('/api/clips/keys'),
@@ -64,18 +81,38 @@ export function sourceOf(c: Clip): string | null {
 
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+/** Picks the clips without a game. */
+export const NO_GAME = '\u0000';
+
 /** What's picked on the Clips page. Kept here so the clip player's next and previous follow the same list. */
+const recall = (k: string) => { try { return localStorage.getItem('lc.clips.' + k); } catch { return null; } };
 class ClipView {
   all = $state<Clip[] | null>(null);
   info = $state<Omit<ClipList, 'clips'> | null>(null);
   game = $state('');
   by = $state('');
+  seen = $state<'' | 'public' | 'private'>('');
   q = $state('');
   sort = $state<'added' | 'captured' | 'longest'>('added');
 
-  async load() {
+  /** Clips that arrived while the feed was being read; they wait for a tap so nothing jumps. */
+  waiting = $state(0);
+  /** The feed's sound is off until asked for, and then on for every clip. */
+  quiet = $state(true);
+  /** How many were drawn, for coming back to the same place. */
+  drawn = 0;
+  autoplay = $state(recall('autoplay') !== '0');
+  setAutoplay(on: boolean) {
+    this.autoplay = on;
+    try { localStorage.setItem('lc.clips.autoplay', on ? '1' : '0'); } catch { /* private mode */ }
+  }
+
+  /** `hold`: clips that aren't on the page yet are only counted. */
+  async load(hold = false) {
     const { clips, ...info } = await clipsApi.list();
-    this.all = clips;
+    const known = new Set(this.all?.map((c) => c.id));
+    this.waiting = hold && this.all ? clips.filter((c) => !known.has(c.id)).length : 0;
+    this.all = this.waiting ? clips.filter((c) => known.has(c.id)) : clips;
     this.info = info;
   }
 
@@ -87,7 +124,8 @@ class ClipView {
     const words = fold(this.q).split(/\s+/).filter(Boolean);
     const list = (this.all ?? []).filter(
       (c) =>
-        (!this.game || c.game === this.game) &&
+        (!this.game || (c.game ?? NO_GAME) === this.game) &&
+        (!this.seen || c.private === (this.seen === 'private')) &&
         (!this.by || c.by.id === this.by) &&
         (words.length === 0 || ((hay) => words.every((w) => hay.includes(w)))(fold([c.title, c.game, c.description, c.by.name, ...c.tags].filter(Boolean).join(' ')))),
     );
@@ -119,13 +157,13 @@ export const clipView = new ClipView();
 
 // ---------------- adding clips in the browser ----------------
 
-export interface ClipSend { key: string; file: File; title: string; game: string; sent: number; state: 'queued' | 'sending' | 'failed'; error?: string; id?: string }
+export interface ClipSend { key: string; file: File; title: string; game: string; hide: boolean; sent: number; state: 'queued' | 'sending' | 'failed'; error?: string; id?: string }
 
 class ClipQueue {
   list = $state<ClipSend[]>([]);
   private running = false;
 
-  add(items: { file: File; title: string; game: string }[]) {
+  add(items: { file: File; title: string; game: string; hide: boolean }[]) {
     for (const i of items) {
       const key = `web:${i.file.name}|${i.file.size}|${i.file.lastModified}`;
       if (this.list.some((x) => x.key === key && x.state !== 'failed')) continue;
@@ -164,6 +202,7 @@ class ClipQueue {
         size: s.file.size,
         title: s.title.trim() || null,
         game: s.game.trim() ? { name: s.game.trim() } : null,
+        private: s.hide,
         capturedAt: new Date(s.file.lastModified).toISOString(),
       });
       s.id = start.id;
@@ -199,6 +238,14 @@ class ClipQueue {
 }
 
 export const clipQueue = new ClipQueue();
+
+/** Its title, or for a clip without one the game and when it was recorded, so two of the same game differ. */
+export function nameOf(c: Clip): string {
+  if (c.named) return c.title;
+  const d = new Date(c.captured), now = new Date();
+  const day = d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  return `${c.game ?? t('Clip')} · ${day}, ${clock(d)}`;
+}
 
 export function ago(iso: string): string {
   const d = new Date(iso);

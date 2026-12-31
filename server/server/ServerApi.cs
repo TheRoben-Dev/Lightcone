@@ -611,6 +611,7 @@ public static class ServerApi
             c.Accounts.Remove(id);
             c.Pairing.ForgetAccount(id);
             c.ClipKeys.ForgetAccount(id);
+            c.Clips.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");
             return Results.Ok();

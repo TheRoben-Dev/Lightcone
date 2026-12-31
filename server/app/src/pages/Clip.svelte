@@ -5,11 +5,13 @@
   import { onDestroy } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
-  import { clipView as v, clipsApi, sourceOf, copyText, ago, type Clip } from '../lib/clips.svelte';
+  import { clipView as v, clipsApi, sourceOf, copyText, ago, nameOf, type Clip } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
   import { tv } from '../lib/tv';
   import { music } from '../lib/music.svelte';
   import Icon from '../components/Icon.svelte';
+  import ClipComments from '../components/ClipComments.svelte';
+  import ClipLike from '../components/ClipLike.svelte';
   import Sheet from '../components/Sheet.svelte';
 
   let { id }: { id: string } = $props();
@@ -21,6 +23,9 @@
   let time = $state(0);
   let length = $state(0);
   let bad = $state('');
+  // On wide windows the comments stand beside the player.
+  let room = $state(app.width - (app.size === 'regular' ? 232 : 0));
+  const beside = $derived(room >= 1120 && !tv.on);
 
   const remember = (k: string, d: string) => { try { return localStorage.getItem('lc.clip.' + k) ?? d; } catch { return d; } };
   const keep = (k: string, x: string) => { try { localStorage.setItem('lc.clip.' + k, x); } catch { /* private mode */ } };
@@ -128,7 +133,7 @@
 
   // ---- actions
   async function link() {
-    if (await copyText(location.origin + clip!.url)) app.notify('Link copied. It opens for anyone signed in here.', 'good');
+    if (await copyText(location.origin + clip!.url)) app.notify(clip!.private ? 'Link copied. Only you can open it while the clip is private.' : 'Link copied. It opens for anyone signed in here.', 'good');
     else app.notify(location.origin + clip!.url);
   }
   let editing = $state<{ title: string; game: string; description: string; tags: string } | null>(null);
@@ -141,6 +146,19 @@
       editing = null;
     } catch (err) {
       app.notify((err as Error).message, 'error');
+    }
+  }
+  // ---- who can see it
+  let choosing = $state(false);
+  async function show(hide: boolean) {
+    if (hide === clip!.private) return void (choosing = false);
+    try {
+      clip = await clipsApi.edit(id, { private: hide });
+      v.put(clip);
+      choosing = false;
+      app.notify(hide ? 'Private. Only you see this clip now.' : 'Public. Everyone here can see this clip now.', 'good');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
     }
   }
   async function remove() {
@@ -165,7 +183,8 @@
 {#if error}
   <div in:appear class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>
 {:else}
-  <div in:appear class="page">
+  <div bind:clientWidth={room}><div in:appear class="page" class:beside>
+    <div class="main">
     <div class="stage chamfer" class:fs class:idle bind:this={stage} onpointermove={wake} role="group" aria-label="Clip player">
       <div class="screen" class:tall={!!clip && clip.height > clip.width}>
         {#if src && clip}
@@ -223,9 +242,13 @@
     {#if clip}
       <div transition:fold class="info">
         <div class="head">
-          <h1 translate="no">{clip.title}</h1>
+          <h1 translate="no">{nameOf(clip)}</h1>
           <div class="acts">
-            <button class="btn" onclick={link}><Icon name="link" size={18} />Copy link</button>
+            <ClipLike {clip} onchange={(c) => (clip = c)} />
+            {#if clip.mine}
+              <button transition:fold class="btn" onclick={() => (choosing = true)} aria-label="Who can see this clip" title="Who can see this clip">{#key clip.private}<span in:appear class="vis"><Icon name={clip.private ? 'lock' : 'people'} size={18} />{clip.private ? 'Private' : 'Public'}</span>{/key}</button>
+            {/if}
+            <button class="btn" class:round={app.size === 'compact'} class:ghost={app.size === 'compact'} onclick={link} aria-label="Copy link" title="Copy link"><Icon name="link" size={18} />{#if app.size !== 'compact'}Copy link{/if}</button>
             {#if !tv.on}<a transition:fold class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the original" title="Download the original"><Icon name="update" size={19} /></a>{/if}
             {#if clip.canEdit}
               <button transition:fold class="btn ghost round" onclick={() => (editing = { title: clip!.named ? clip!.title : '', game: clip!.game ?? '', description: clip!.description ?? '', tags: clip!.tags.join(', ') })} aria-label="Edit" title="Edit"><Icon name="edit" size={19} /></button>
@@ -234,18 +257,37 @@
           </div>
         </div>
         <p class="meta">
-          {#if clip.game}<button transition:fold class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
-          <span class="dim">Shared by</span> <button class="lnk" onclick={() => { v.by = clip!.by.id; v.game = ''; v.q = ''; app.navigate('/clips'); }}>{clip.by.name}</button>
+          {#if clip.game}<button transition:fold class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.seen = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
+          <span class="dim">Shared by</span> <button class="lnk" onclick={() => { v.by = clip!.by.id; v.game = ''; v.seen = ''; v.q = ''; app.navigate('/clips'); }}>{clip.by.name}</button>
           <span class="dim">{ago(clip.added)}</span>
         </p>
         {#if clip.description}<p transition:fold class="desc">{clip.description}</p>{/if}
-        {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
+        {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; v.seen = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
         <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
         {#if clip.state === 'processing' && src}<p transition:fold class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
       </div>
     {/if}
-  </div>
+    </div>
+    {#if clip}
+      <section class="talk" class:panel={beside}>
+        <h2 class="label">Comments{#if clip.comments}<span transition:fold class="dim">{clip.comments}</span>{/if}</h2>
+        {#key beside}<ClipComments {clip} chat={beside} onchange={(c) => (clip = c)} />{/key}
+      </section>
+    {/if}
+  </div></div>
 {/if}
+
+<Sheet open={choosing} onclose={() => (choosing = false)} title="Who can see this clip?">
+  {#if clip}
+    {#each [false, true] as hide}
+      <button class="opt" class:on={clip.private === hide} aria-pressed={clip.private === hide} onclick={() => show(hide)}>
+        <Icon name={hide ? 'lock' : 'people'} size={21} />
+        <span class="ot"><b>{hide ? 'Private' : 'Public'}</b><span class="dim">{hide ? 'Only you. It disappears for everyone else, admins too.' : 'Everyone on this Lightcone.'}</span></span>
+        {#if clip.private === hide}<span in:appear><Icon name="check" size={20} /></span>{/if}
+      </button>
+    {/each}
+  {/if}
+</Sheet>
 
 <Sheet open={!!editing} onclose={() => (editing = null)} title="Edit clip">
   {#if editing}
@@ -316,7 +358,19 @@
   .info { padding: 18px 2px 0; }
   .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
   h1 { margin: 6px 0 0; font-size: clamp(20px, 2.6vw, 27px); line-height: 1.2; flex: 1 1 260px; overflow-wrap: anywhere; }
-  .acts { display: flex; align-items: center; gap: 2px; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .page.beside { display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 26%, 420px); gap: 20px; max-width: 1760px; }
+  .main { min-width: 0; }
+  .talk { margin-top: 28px; padding: 0 2px; max-width: 720px; }
+  .beside .talk { position: sticky; top: calc(14px + var(--safe-top)); display: flex; flex-direction: column; height: min(calc(100dvh - 90px), 860px); margin: 0; padding: 0; border-radius: var(--radius-lg); overflow: hidden; }
+  .beside h2 { margin: 0; padding: 16px 16px 10px; font-size: 17px; }
+  h2 { display: flex; gap: 10px; margin: 0 0 14px; font-size: 19px; }
+  @media (max-width: 480px) { .acts { gap: 2px; } .acts .btn:not(.round) { padding: 0 13px; } .acts .btn.round { width: 40px; } }
+  .vis { display: inline-flex; align-items: center; gap: 8px; }
+  .opt { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 12px; border-radius: var(--radius); text-align: left; transition: background-color 0.2s; }
+  .opt.on { background: var(--panel-hi); color: var(--accent-text); }
+  .ot { flex: 1; display: grid; gap: 3px; font-size: 16px; }
+  .ot .dim { font-size: 13.5px; line-height: 1.35; }
   .meta { margin: 8px 0 0; font-size: 15px; }
   .lnk { font-weight: 600; color: var(--accent-text); min-height: 32px; }
   .desc { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin: 12px 0 0; max-width: 72ch; }

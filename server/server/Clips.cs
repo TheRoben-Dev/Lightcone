@@ -23,6 +23,9 @@ public sealed record Clip
     public int? SteamAppId { get; init; }
     public string? Description { get; init; }
     public List<string> Tags { get; init; } = [];
+
+    /// <summary>Only the person who shared it sees it, not admins either. Everyone here sees the others.</summary>
+    public bool Private { get; init; }
     public DateTime Captured { get; init; }
     public DateTime Added { get; init; } = DateTime.UtcNow;
 
@@ -53,7 +56,14 @@ public sealed record Clip
     public string State { get; init; } = "processing";
     public string? Error { get; init; }
     public DateTime? Deleted { get; init; }
+
+    /// <summary>The accounts that like it, in the order they did.</summary>
+    public List<string> Likes { get; init; } = [];
+    /// <summary>Oldest first.</summary>
+    public List<ClipComment> Comments { get; init; } = [];
 }
+
+public sealed record ClipComment(string Id, string AccountId, string AccountName, string Text, DateTime At);
 
 public sealed record ClipSettings
 {
@@ -71,7 +81,7 @@ public sealed record ClipsFile
 public sealed record ClipGame(string? Name, int? SteamAppId);
 
 /// <summary>What the sender says about a clip.</summary>
-public sealed record ClipUploadBody(string? ClientId, string? FileName, long Size, string? Title, ClipGame? Game, DateTime? CapturedAt, string? Description, List<string>? Tags);
+public sealed record ClipUploadBody(string? ClientId, string? FileName, long Size, string? Title, ClipGame? Game, DateTime? CapturedAt, string? Description, List<string>? Tags, bool? Private = null);
 
 public sealed record ClipUpload(string Id, string Root, ClipUploadBody Body, string AccountId, string AccountName, string? KeyId, string? Via, DateTime Started);
 
@@ -92,6 +102,26 @@ public sealed class ClipException(string message, int status = 400) : Exception(
 /// </summary>
 public sealed class Clips
 {
+    /// <summary>Whether a title is only a random file name, such as PdzRiPSzrx3QGkBwkOhD19c or a GUID. It has to look
+    /// clearly random: real names in one word (MyFortniteClip2026) are left alone.</summary>
+    public static bool IsMadeUp(string? title)
+    {
+        if (title == null || title.Length < 16 || !title.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')) return false;
+        if (Guid.TryParse(title, out _)) return true;
+        if (!title.Any(char.IsAsciiDigit) || !title.Any(char.IsAsciiLetter)) return false;
+        title = title.Replace("-", "").Replace("_", "");   // what separates words and dates says nothing
+        static int Kind(char ch) => char.IsAsciiLetterLower(ch) ? 0 : char.IsAsciiLetterUpper(ch) ? 1 : 2;
+        int turns = 0, run = 0, longest = 0;
+        for (var i = 0; i < title.Length; i++)
+        {
+            run = Kind(title[i]) == 0 ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+            if (i > 0 && Kind(title[i]) != Kind(title[i - 1])) turns++;
+        }
+        var share = turns / (double)(title.Length - 1);
+        return share >= 0.42 || share >= 0.28 && longest <= 3;
+    }
+
     public const string MetaName = ".lightcone-clips";
     public const int ChunkBytes = 16 * 1024 * 1024;
     private const long Reserve = 1L << 30;
@@ -274,10 +304,22 @@ public sealed class Clips
             // Sent before: the same clip again never makes a duplicate, and brings a deleted one back.
             if (_data.Clips.FirstOrDefault(c => c.AccountId == who.Id && c.ClientId == clientId && c.Size == b.Size) is { } have)
             {
-                return (null, have.Deleted == null ? have : Restore(have.Id));
+                if (have.Deleted == null)
+                {
+                    return (null, have);
+                }
+                // Coming back, it follows what the sender says now; it must not turn up in front of everyone by surprise.
+                var back = Restore(have.Id);
+                return (null, b.Private is { } hide && back!.Private != hide ? Update(have.Id, x => x with { Private = hide }) : back);
             }
             if (_uploads.Values.FirstOrDefault(u => u.AccountId == who.Id && u.Body.ClientId == clientId && u.Body.Size == b.Size && File.Exists(PartPath(u))) is { } going)
             {
+                if (b.Private is { } now && going.Body.Private != now)
+                {
+                    going = going with { Body = going.Body with { Private = now } };
+                    File.WriteAllText(UploadMeta(going.Id), JsonSerializer.Serialize(going, Json.Options));
+                    _uploads[going.Id] = going;
+                }
                 return (going, null);
             }
             var root = s.Folder!;
@@ -350,7 +392,8 @@ public sealed class Clips
                     have += n;
                 }
             }
-            return have < u.Body.Size ? (have, null) : (have, Finish(u));
+            // The sender may have changed its mind about private or public while this piece arrived.
+            return have < u.Body.Size ? (have, null) : (have, Finish(Upload(u.Id) ?? u));
         }
         finally
         {
@@ -398,7 +441,7 @@ public sealed class Clips
         var captured = u.Body.CapturedAt?.ToUniversalTime() ?? DateTime.UtcNow;
         var clip = new Clip
         {
-            Id = id, Root = u.Root, File = rel, Title = u.Body.Title, Game = game, SteamAppId = u.Body.Game?.SteamAppId, Description = u.Body.Description, Tags = u.Body.Tags ?? [],
+            Id = id, Root = u.Root, File = rel, Title = u.Body.Title, Game = game, SteamAppId = u.Body.Game?.SteamAppId, Description = u.Body.Description, Tags = u.Body.Tags ?? [], Private = u.Body.Private == true,
             Captured = captured > DateTime.UtcNow.AddDays(1) ? DateTime.UtcNow : captured,
             AccountId = u.AccountId, AccountName = u.AccountName, KeyId = u.KeyId, Via = u.Via, ClientId = u.Body.ClientId!, Size = u.Body.Size,
         };
@@ -408,7 +451,7 @@ public sealed class Clips
             Save();
         }
         Forget(u);
-        AppLog.Info($"clips: {clip.AccountName} shared {rel} ({Ingest.Gb(clip.Size)}){(clip.Via == null ? "" : " from " + clip.Via)}");
+        AppLog.Info($"clips: {clip.AccountName} {(clip.Private ? "added a private clip" : "shared " + rel)} ({Ingest.Gb(clip.Size)}){(clip.Via == null ? "" : " from " + clip.Via)}");
         _work.Writer.TryWrite(id);
         return clip;
     }
@@ -429,6 +472,32 @@ public sealed class Clips
             _data = _data with { Clips = list };
             Save();
             return list[i];
+        }
+    }
+
+    public const int MaxComments = 1000;
+
+    public Clip? Like(string id, string accountId, bool on) =>
+        Update(id, c => c.Likes.Contains(accountId) == on ? c : c with { Likes = on ? [.. c.Likes, accountId] : c.Likes.Where(x => x != accountId).ToList() });
+
+    public Clip? Comment(string id, Account who, string? text)
+    {
+        var clean = Clean(text, 1000) ?? throw new ClipException("Write something first.");
+        return Update(id, c => c.Comments.Count >= MaxComments
+            ? throw new ClipException("This clip has all the comments it can hold.")
+            : c with { Comments = [.. c.Comments, new ClipComment(Guid.NewGuid().ToString("N")[..12], who.Id, who.Name, clean, DateTime.UtcNow)] });
+    }
+
+    public Clip? Uncomment(string id, string commentId) =>
+        Update(id, c => c with { Comments = c.Comments.Where(x => x.Id != commentId).ToList() });
+
+    /// <summary>The same change to several clips, written to disk once.</summary>
+    public void UpdateMany(IReadOnlySet<string> ids, Func<Clip, Clip> change)
+    {
+        lock (_gate)
+        {
+            _data = _data with { Clips = _data.Clips.Select(c => ids.Contains(c.Id) ? change(c) : c).ToList() };
+            Save();
         }
     }
 
@@ -478,8 +547,25 @@ public sealed class Clips
             TryDelete(ThumbPath(c));
             _data = _data with { Clips = _data.Clips.Where(x => x.Id != id).ToList() };
             Save();
-            AppLog.Info($"clips: removed {c.File}");
+            AppLog.Info($"clips: removed {(c.Private ? "a private clip" : c.File)}");
             return true;
+        }
+    }
+
+    /// <summary>An account was removed: nobody can see its private clips any more, so they go with it (for good after a week), and so do its likes. Its comments stay, with the name.</summary>
+    public void ForgetAccount(string accountId)
+    {
+        UpdateMany(All.Where(c => c.Likes.Contains(accountId)).Select(c => c.Id).ToHashSet(), c => c with { Likes = c.Likes.Where(x => x != accountId).ToList() });
+        foreach (var c in All.Where(c => c.AccountId == accountId && c.Private && c.Deleted == null))
+        {
+            try
+            {
+                Delete(c.Id);
+            }
+            catch (ClipException e)
+            {
+                AppLog.Warn($"clips: a removed account's private clip is still there: {e.Message}");
+            }
         }
     }
 

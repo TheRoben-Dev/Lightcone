@@ -42,7 +42,8 @@ export function t(s: string): string {
   return /^\s*/.exec(s)![0] + out + /\s*$/.exec(s)![0];
 }
 
-const own = (el: Element | null) => !el || !!el.closest('[translate="no"], script, style, textarea');
+const named = (el: Element) => !!el.closest('[translate="no"], script, style');
+const own = (el: Element | null) => !el || named(el) || !!el.closest('textarea');
 
 function text(n: Text) {
   const seen = texts.get(n);
@@ -56,7 +57,7 @@ function text(n: Text) {
 
 function attr(el: Element, name: string) {
   const v = el.getAttribute(name);
-  if (!v || el.hasAttribute('data-raw') || own(el)) return;
+  if (!v || el.hasAttribute('data-raw') || named(el)) return;
   const seen = attrs.get(el)?.[name];
   if (seen && v === seen.to) return;
   const to = t(v);

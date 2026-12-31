@@ -54,6 +54,11 @@
     user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
     people: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7M18 14a7 7 0 0 1 4 7',
     trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14',
+    select: 'M9 11l3 3 8-9M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9',
+    heart: 'M12 20.5S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.5 2.5c0 6.1-8.5 11.2-8.5 11.2z',
+    'heart-fill': 'M12 20.5S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.5 2.5c0 6.1-8.5 11.2-8.5 11.2z',
+    comment: 'M20.5 11.7a8 8 0 0 1-11.9 7L3.5 20.5l1.7-4.8a8 8 0 1 1 15.3-4z',
+    send: 'M12 20V4M5 11l7-7 7 7',
     edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
     image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5a1.5 1.5 0 1 0 0-.01',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
@@ -82,7 +87,7 @@
     if (was && was !== name && !still()) svg?.animate([{ opacity: 0.2, scale: 0.7 }, { opacity: 1, scale: 1 }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
     was = name;
   });
-  const filled = new Set(['play', 'pause', 'bookmark-fill', 'skip-back', 'skip-fwd', 'prev', 'next']);
+  const filled = new Set(['play', 'pause', 'bookmark-fill', 'heart-fill', 'skip-back', 'skip-fwd', 'prev', 'next']);
 </script>
 
 <svg

@@ -56,7 +56,7 @@
   }
   async function remove() {
     if (!form?.id) return;
-    if (!confirm(`Remove ${form.displayName}? Their watchlist, progress and settings go too. Media stays.`)) return;
+    if (!confirm(`Remove ${form.displayName}? Their watchlist, progress, settings and private clips go too. Media stays.`)) return;
     try {
       await del(`/api/admin/accounts/${form.id}`);
       form = null;
