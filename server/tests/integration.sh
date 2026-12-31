@@ -216,6 +216,14 @@ jf /Plugins/4b9ed42f-5185-48b5-9803-6ff2989014c4/Configuration | python3 -c 'imp
 jitem="${mid2##*:}"
 curl -fsS "$URL/jellyfin/Items/$jitem/RemoteSearch/Subtitles/eng" -H "X-Emby-Authorization: $auth" | grep -q '^\[' || fail "Jellyfin refused the subtitle search"
 
+step "Deleting a film from a local folder that was shared read-only"
+[ "$(stat -c %U "$LOCAL/Sintel (2010)")" = root ] || fail "the test folder should belong to someone else"
+[ "$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X DELETE "$URL/api/admin/item/${two##*:}?password=wrong")" = 403 ] || fail "deleted without the password"
+test -f "$LOCAL/Sintel (2010)/Sintel (2010).mp4" || fail "a wrong password deleted the film"
+api DELETE "/api/admin/item/${two##*:}?password=ci-password-1" || fail "the film couldn't be deleted"
+[ ! -e "$LOCAL/Sintel (2010)" ] || fail "the film is still on disk"
+[ -d "$LOCAL" ] || fail "the library folder went with the film"
+
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
 as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)

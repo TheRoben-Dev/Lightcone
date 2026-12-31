@@ -7,7 +7,8 @@ one request per connection. Every input is checked against a strict pattern befo
 command line or a file, and the socket is only reachable by the `lightcone` group.
 
 Commands: status, mounts.list, mounts.add, mounts.remove, samba.status, samba.enable,
-samba.disable, folders.list, folders.check, folders.add, folders.remove, folders.grant, update.
+samba.disable, folders.list, folders.check, folders.add, folders.remove, folders.grant,
+folders.unlock, update.
 Also from a shell as root: lightcone-host.py add-folder|grant <path> (what `lightcone-server
 add-folder` runs).
 """
@@ -24,7 +25,7 @@ import subprocess
 import sys
 import urllib.request
 
-VERSION = "3"
+VERSION = "4"
 SOCKET = os.environ.get("LIGHTCONE_HOST_SOCKET", "/run/lightcone/host.sock")
 INSTALL = os.environ.get("LIGHTCONE_INSTALL_DIR", "/opt/lightcone-server")
 ETC = "/etc/lightcone"
@@ -414,6 +415,29 @@ def grant(path):
     return readable_by_lightcone(path)
 
 
+def unlock(path, parent):
+    """Lets lightcone-media remove what's in a folder (and the folder itself, with parent). Only the
+    folders get write access: the files keep theirs, and so does the rest of the library."""
+    kind = fs_type(path)
+    if kind in NETWORK_FS:
+        raise Refused("The NAS only lets Lightcone Server read that folder. Give the share's user write access on the NAS, "
+                      "or connect the share again under Storage without read-only.")
+    if kind in NO_PERMS_FS:
+        _, gid = ids()
+        raise Refused(f"That disk is {kind} (NTFS/exFAT/FAT) and mounted without write access for Lightcone Server. "
+                      f"Mount it with gid={gid},umask=002 (in /etc/fstab or its mount unit), then try again.")
+    if not shutil.which("setfacl"):
+        apt_install("acl")
+    _, gid = ids()
+    acl = ("setfacl", "-m", f"g:{gid}:rwx")
+    p = run("find", path, "-type", "d", "-exec", *acl, "{}", "+", timeout=600, check=False)
+    if p.returncode == 0 and parent:
+        p = run(*acl, os.path.dirname(path), check=False)
+    if p.returncode != 0:
+        last = ((p.stderr or "").strip().splitlines() or ["setfacl failed"])[-1]
+        raise Refused(f"its permissions couldn't be changed ({last.rsplit(': ', 1)[-1]}).")
+
+
 def readable_by_lightcone_pass(path):
     return run("runuser", "-u", "lightcone", "--", "test", "-x", path, check=False).returncode == 0
 
@@ -459,6 +483,16 @@ def folders_remove(req):
 def folders_grant(req):
     path = clean_path(req.get("path"))
     return {"path": path, "readable": grant(path)}
+
+
+def folders_unlock(req):
+    """Before a delete an admin confirmed: write access on that title's folders."""
+    path = clean_path(req.get("path"))
+    parent = bool(req.get("parent", False))
+    if not visible(path) or path in STACK_ROOTS or parent and not visible(os.path.dirname(path)):
+        raise Refused(f"{path} isn't inside a folder shared with Lightcone Server.")
+    unlock(path, parent)
+    return {"path": path}
 
 
 # ------------------------------------------------------------------ updates
@@ -635,6 +669,7 @@ COMMANDS = {
     "folders.add": folders_add,
     "folders.remove": folders_remove,
     "folders.grant": folders_grant,
+    "folders.unlock": folders_unlock,
     "update": update,
 }
 

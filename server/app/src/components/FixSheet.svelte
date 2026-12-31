@@ -160,15 +160,22 @@
     app.notify('Split. The library updates in a moment.', 'good');
   }
   let delPw = $state('');
+  let delError = $state('');   // shown in the box itself: a toast covers it on a phone
+  let deleting = $state(false);
   async function remove() {
     if (!confirm(`Delete “${item.title}” and its files from the server's disk? This can't be undone.`)) return;
+    delError = '';
+    deleting = true;
     try {
       await del(`/api/admin/item/${jfId}?password=${encodeURIComponent(delPw)}`);
+      app.dirty++;
       app.notify('Deleted.', 'good');
       onclose();
       app.back();
     } catch (e) {
-      app.notify((e as Error).message, 'error');
+      delError = (e as Error).message;
+    } finally {
+      deleting = false;
     }
   }
 </script>
@@ -264,8 +271,9 @@
           <p class="small"><b>Delete from the server</b>: removes the files from disk.</p>
           <div class="line">
             <input class="input" type="password" bind:value={delPw} placeholder="Your password or PIN" autocomplete="current-password" />
-            <button class="btn" disabled={!delPw} onclick={remove}><Icon name="trash" size={18} />Delete</button>
+            <button class="btn" disabled={!delPw || deleting} onclick={remove}><Icon name="trash" size={18} />{deleting ? 'Deleting…' : 'Delete'}</button>
           </div>
+          {#if delError}<p transition:fold class="small err" role="alert">{delError}</p>{/if}
         </div>
       {/if}
     {/if}
@@ -453,6 +461,7 @@
   .path {
     word-break: break-all;
   }
+  .err { margin: 0; color: var(--bad); overflow-wrap: anywhere; }
   .danger {
     display: flex;
     flex-direction: column;

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lightcone.Host;
@@ -840,9 +841,22 @@ public static class ServerApi
             {
                 return Error("Enter your password to delete files.", 403);
             }
-            await c.Jellyfin.DeleteItemAsync(id, ctx.RequestAborted);
+            if (await EnsureDeletableAsync(c, id, ctx.RequestAborted) is { } why)
+            {
+                return Error(why, 409);
+            }
+            try
+            {
+                await c.Jellyfin.DeleteItemAsync(id, ctx.RequestAborted);
+            }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.InternalServerError)
+            {
+                AppLog.Warn($"server: deleting item {id}: {e.Message}");
+                return Error("Jellyfin couldn't delete the files. Its log says why: run lightcone-server logs jellyfin on the server.", 502);
+            }
             AppLog.Info($"server: {me.Username} deleted item {id}");
-            Later(c, 3);
+            await Cur.Host.Jellyfin.RefreshAllAsync();   // so the page they go back to no longer has it
+            Later(c, 0);
             return Results.Ok();
         });
 
@@ -990,6 +1004,66 @@ public static class ServerApi
             return true;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Library folders on this machine are shared read-only, so Jellyfin can't remove files from them.
+    /// Opens just the folders of this title through the helper. Null when it can be deleted.
+    /// </summary>
+    private static async Task<string?> EnsureDeletableAsync(ServerContext c, string id, CancellationToken ct)
+    {
+        if ((await c.Jellyfin.ItemAsync(id, ct))?["Path"]?.GetValue<string>() is not { Length: > 0 } path)
+        {
+            return null;
+        }
+        var roots = (await c.Jellyfin.LibrariesAsync(ct)).EnumerateArray()
+            .Where(l => l.TryGetProperty("Locations", out _))
+            .SelectMany(l => l.GetProperty("Locations").EnumerateArray().Select(x => x.GetString() ?? "")).ToList();
+        var (dir, whole) = DeleteScope(path, Directory.Exists(path), roots);
+        try
+        {
+            if (!Directory.Exists(dir) || Deletable(dir, whole))
+            {
+                return null;
+            }
+            await c.Helper.CallAsync("folders.unlock", new { path = dir, parent = whole }, TimeSpan.FromMinutes(10), ct);
+            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to delete files in {dir}. Check the folder's permissions.";
+        }
+        catch (HostHelperException e)
+        {
+            return $"Lightcone Server isn't allowed to delete files in {dir}: {e.Message}";
+        }
+    }
+
+    /// <summary>
+    /// The folder a title is deleted from, and whether Jellyfin may remove that folder too: it does when
+    /// the title has it to itself. A library's own folder always stays.
+    /// </summary>
+    internal static (string Dir, bool Whole) DeleteScope(string path, bool isFolder, IEnumerable<string> libraryRoots)
+    {
+        var dir = (isFolder ? path : Path.GetDirectoryName(path) ?? path).TrimEnd('/');
+        return (dir, !libraryRoots.Any(r => r.TrimEnd('/') == dir));
+    }
+
+    private static bool Deletable(string dir, bool whole)
+    {
+        if (!Ingest.Writable(dir))
+        {
+            return false;
+        }
+        if (!whole)
+        {
+            return true;
+        }
+        try
+        {
+            return Ingest.Writable(Path.GetDirectoryName(dir) ?? dir)
+                && Directory.EnumerateDirectories(dir, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint }).All(Ingest.Writable);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
         {
             return false;
         }
