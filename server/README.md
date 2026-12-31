@@ -54,7 +54,8 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
   `LIGHTCONE_CAST_URL` (such as `http://192.168.1.10:8650`) in the `.env` next to the compose file if it picks the wrong one.
 - **Dashboards (Nightgrid, Homepage, scripts):** Settings › Server › Monitoring › New monitor key gives a
   read-only key for `GET /api/stats` (who is watching, library counts, health). See [docs/stats-api.md](docs/stats-api.md).
-- **Game clips**: a Clips page shared with everyone on the server, apart from movies and shows. Off until an admin turns it
+- **Game clips**: a feed of clips shared with everyone on the server, with likes and comments, apart from movies and shows. A clip
+  can be private to whoever added it, and then admins don't see it either. Off until an admin turns it
   on and picks a folder in Settings › Game clips. Savefile sends clips straight there. See [docs/clips-api.md](docs/clips-api.md).
 
 ## An https address with Tailscale

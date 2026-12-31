@@ -4,7 +4,11 @@ namespace Lightcone.Web;
 
 public sealed record ClipConnectBody(string? Code, string? App, string? DeviceName);
 /// <summary>Only the fields that are sent change; an empty text clears one.</summary>
-public sealed record ClipEditBody(string? Title, ClipGame? Game, string? Description, List<string>? Tags);
+public sealed record ClipEditBody(string? Title, ClipGame? Game, string? Description, List<string>? Tags, bool? Private = null);
+public sealed record ClipLikeBody(bool On);
+public sealed record ClipCommentBody(string? Text);
+/// <param name="Action">"delete", "restore", "private", "public" or "game" (sets <paramref name="Game"/>, empty clears it).</param>
+public sealed record ClipBatchBody(List<string>? Ids, string? Action, string? Game);
 public sealed record ClipSettingsBody(bool Enabled, string? Folder, long? MaxBytes);
 
 /// <summary>Game clips over HTTP: the Clips pages, and the receiving side for Savefile (server/docs/clips-api.md).</summary>
@@ -15,9 +19,15 @@ public static class ClipsApi
     private static bool MayShare(Account a) => a.IsAdmin || a.MayUpload;
     private static IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
 
-    /// <summary>The person who shared it and admins; an app only the clips it sent itself.</summary>
+    /// <summary>A private clip exists only for the person who shared it. For everyone else, admins too, the answers are those of a clip that isn't there.</summary>
+    private static bool MaySee(HttpContext ctx, Clip c) => !c.Private || c.AccountId == Me(ctx).Id;
+
+    /// <summary>The person who shared it and, unless it is private, admins; an app only the clips it sent itself.</summary>
     private static bool MayChange(HttpContext ctx, Clip c) =>
-        Key(ctx) is { } k ? c.KeyId == k.Id && c.AccountId == k.AccountId : Me(ctx).IsAdmin || c.AccountId == Me(ctx).Id;
+        Key(ctx) is { } k ? c.KeyId == k.Id && c.AccountId == k.AccountId : c.AccountId == Me(ctx).Id || Me(ctx).IsAdmin && !c.Private;
+
+    /// <summary>People share devices, so a browser asks again before it shows a private clip from its cache.</summary>
+    private static string Keep(Clip c, int seconds) => c.Private ? "private, no-cache" : $"private, max-age={seconds}";
 
     private static object Dto(ServerContext s, HttpContext ctx, Clip c)
     {
@@ -31,6 +41,8 @@ public static class ClipsApi
             c.Game,
             c.Description,
             c.Tags,
+            c.Private,
+            mine = c.AccountId == Me(ctx).Id,
             captured = c.Captured,
             added = c.Added,
             by = new { id = c.AccountId, name = by?.Name ?? c.AccountName, color = by?.Color ?? 7 },
@@ -49,10 +61,33 @@ public static class ClipsApi
             c.Thumb,
             fileName = Path.GetFileName(c.File),
             canEdit = MayChange(ctx, c),
+            likes = c.Likes.Count,
+            liked = c.Likes.Contains(Me(ctx).Id),
+            // The latest few others by name; the person's own like is in liked.
+            likers = c.Likes.Where(x => x != Me(ctx).Id).Reverse().Select(x => s.Accounts.Get(x)?.Name).OfType<string>().Take(2).ToList(),
+            comments = c.Comments.Count,
+            lately = c.Comments.TakeLast(2).Select(x => CommentDto(s, ctx, c, x)).ToList(),
             deleted = c.Deleted,
             goneAt = c.Deleted + Clips.TrashLife,
         };
     }
+
+    private static object CommentDto(ServerContext s, HttpContext ctx, Clip c, ClipComment x)
+    {
+        var by = s.Accounts.Get(x.AccountId);
+        return new
+        {
+            x.Id,
+            x.Text,
+            x.At,
+            by = new { id = x.AccountId, name = by?.Name ?? x.AccountName, color = by?.Color ?? 7 },
+            mine = x.AccountId == Me(ctx).Id,
+            canDelete = MayUncomment(ctx, c, x),
+        };
+    }
+
+    /// <summary>Whoever wrote it, the person whose clip it is, and admins.</summary>
+    private static bool MayUncomment(HttpContext ctx, Clip c, ClipComment x) => x.AccountId == Me(ctx).Id || c.AccountId == Me(ctx).Id || Me(ctx).IsAdmin;
 
     private static async Task<IResult> Guard(Func<Task<IResult>> f)
     {
@@ -112,6 +147,8 @@ public static class ClipsApi
                 maxBytes = set.MaxBytes,
                 freeBytes = set.Folder is { } f && Clips.Online(f) ? Ingest.FreeBytes(f) : null,
                 extensions = Clips.Extensions,
+                // Older servers don't know private clips and would show them to everyone, so an app looks here first.
+                privateClips = true,
             });
         });
 
@@ -153,13 +190,17 @@ public static class ClipsApi
 
         app.MapPatch("/api/clips/{id}", (HttpContext ctx, string id, ClipEditBody b) =>
         {
-            if (s.Clips.Get(id) is not { Deleted: null } c)
+            if (s.Clips.Get(id) is not { Deleted: null } c || !MaySee(ctx, c))
             {
                 return Error("That clip isn't here any more.", 404);
             }
             if (!MayChange(ctx, c))
             {
                 return Error("Only the person who shared a clip, or an admin, can change it.", 403);
+            }
+            if (b.Private is { } hide && hide != c.Private && c.AccountId != Me(ctx).Id)
+            {
+                return Error("Only the person who shared a clip can make it private or public.", 403);
             }
             var game = b.Game == null ? c.Game : s.Clips.GameName(b.Game.Name);
             var done = s.Clips.Update(id, x => x with
@@ -169,13 +210,14 @@ public static class ClipsApi
                 SteamAppId = b.Game == null ? x.SteamAppId : b.Game.SteamAppId,
                 Description = b.Description == null ? x.Description : Clips.Clean(b.Description, 2000),
                 Tags = b.Tags == null ? x.Tags : Clips.CleanTags(b.Tags),
+                Private = b.Private ?? x.Private,
             });
             return done == null ? Error("That clip isn't here any more.", 404) : Results.Ok(Dto(s, ctx, done));
         });
 
         app.MapDelete("/api/clips/{id}", (HttpContext ctx, string id, bool? forever) => Guard(() =>
         {
-            if (s.Clips.Get(id) is not { } c)
+            if (s.Clips.Get(id) is not { } c || !MaySee(ctx, c))
             {
                 return Results.Ok();
             }
@@ -202,14 +244,14 @@ public static class ClipsApi
             mayShare = s.Clips.Enabled && MayShare(Me(ctx)),
             maxBytes = s.Clips.Settings.MaxBytes,
             extensions = Clips.Extensions,
-            clips = s.Clips.Enabled ? s.Clips.All.Where(c => c.Deleted == null).OrderByDescending(c => c.Added).Select(c => Dto(s, ctx, c)) : [],
+            clips = s.Clips.Enabled ? s.Clips.All.Where(c => c.Deleted == null && MaySee(ctx, c)).OrderByDescending(c => c.Added).Select(c => Dto(s, ctx, c)) : [],
         }));
 
         app.MapGet("/api/clips/deleted", (HttpContext ctx) =>
             Results.Ok(s.Clips.All.Where(c => c.Deleted != null && MayChange(ctx, c)).OrderByDescending(c => c.Deleted).Select(c => Dto(s, ctx, c))));
 
         app.MapGet("/api/clips/{id}", (HttpContext ctx, string id) =>
-            s.Clips.Enabled && s.Clips.Get(id) is { Deleted: null } c ? Results.Ok(Dto(s, ctx, c)) : Error("That clip isn't here any more.", 404));
+            s.Clips.Enabled && s.Clips.Get(id) is { Deleted: null } c && MaySee(ctx, c) ? Results.Ok(Dto(s, ctx, c)) : Error("That clip isn't here any more.", 404));
 
         app.MapPost("/api/clips/{id}/restore", (HttpContext ctx, string id) => Guard(() =>
         {
@@ -220,10 +262,53 @@ public static class ClipsApi
             return Results.Ok(Dto(s, ctx, s.Clips.Restore(id)!));
         }));
 
+        MapTalking(app, s);
+
+        // Several at once, from the Clips page. Clips that aren't the person's own are left alone and counted as skipped;
+        // only restoring follows the Recently deleted list, where admins find other people's public clips too.
+        app.MapPost("/api/clips/batch", (HttpContext ctx, ClipBatchBody b) => Guard(() =>
+        {
+            if (b.Action is not ("delete" or "restore" or "private" or "public" or "game"))
+            {
+                return Error("Unknown action.");
+            }
+            var ids = (b.Ids ?? []).Distinct().ToList();
+            var mine = ids.Select(s.Clips.Get).OfType<Clip>()
+                .Where(c => b.Action == "restore" ? c.Deleted != null && MayChange(ctx, c) : c.Deleted == null && c.AccountId == Me(ctx).Id)
+                .Select(c => c.Id).ToHashSet();
+            string? problem = null;
+            if (b.Action is "delete" or "restore")
+            {
+                foreach (var id in mine.ToList())
+                {
+                    try
+                    {
+                        _ = b.Action == "delete" ? s.Clips.Delete(id) : s.Clips.Restore(id);
+                    }
+                    catch (ClipException e)
+                    {
+                        // One drive can be away while the others answer: do what can be done, and say what couldn't.
+                        problem = e.Message;
+                        mine.Remove(id);
+                    }
+                }
+            }
+            else
+            {
+                var game = b.Action == "game" ? s.Clips.GameName(b.Game) : null;
+                s.Clips.UpdateMany(mine, c => b.Action switch
+                {
+                    "game" => c with { Game = game, SteamAppId = game == c.Game ? c.SteamAppId : null },
+                    _ => c with { Private = b.Action == "private" },
+                });
+            }
+            return Results.Ok(new { done = mine, skipped = ids.Count - mine.Count, problem });
+        }));
+
         // ?copy=true: the version that plays everywhere. ?download=true: the original as a download.
         app.MapGet("/api/clips/{id}/video", (HttpContext ctx, string id, bool? copy, bool? download) =>
         {
-            if (!s.Clips.Enabled || s.Clips.Get(id) is not { Deleted: null } c || copy == true && !c.Copy)
+            if (!s.Clips.Enabled || s.Clips.Get(id) is not { Deleted: null } c || !MaySee(ctx, c) || copy == true && !c.Copy)
             {
                 return Error("That clip isn't here any more.", 404);
             }
@@ -232,26 +317,51 @@ public static class ClipsApi
             {
                 return Clips.Online(c.Root) ? Error("The clip's file is gone from the clips folder.", 404) : Error("The clips drive isn't connected right now.", 503);
             }
-            ctx.Response.Headers.CacheControl = "private, max-age=3600";
+            ctx.Response.Headers.CacheControl = Keep(c, 3600);
             return Results.File(file, Clips.ContentType(file), download == true ? Path.GetFileName(c.File) : null, File.GetLastWriteTimeUtc(file), enableRangeProcessing: true);
         });
 
         app.MapGet("/api/clips/{id}/thumb", (HttpContext ctx, string id) =>
         {
-            if (s.Clips.Get(id) is not { } c || !s.Clips.Enabled && !Me(ctx).IsAdmin || c.Deleted != null && !MayChange(ctx, c) || !File.Exists(s.Clips.ThumbPath(c)))
+            if (s.Clips.Get(id) is not { } c || !MaySee(ctx, c) || !s.Clips.Enabled && !Me(ctx).IsAdmin || c.Deleted != null && !MayChange(ctx, c) || !File.Exists(s.Clips.ThumbPath(c)))
             {
                 return Results.NotFound();
             }
-            ctx.Response.Headers.CacheControl = "private, max-age=604800";
+            ctx.Response.Headers.CacheControl = Keep(c, 604800);
             return Results.File(s.Clips.ThumbPath(c), "image/jpeg");
         });
+    }
+
+    // ------------------------------------------------------------------ likes and comments
+
+    private static void MapTalking(WebApplication app, ServerContext s)
+    {
+        // Whoever can watch a clip can like it and say something about it.
+        IResult On(HttpContext ctx, string id, Func<Clip, IResult> f) => Guard(() =>
+            s.Clips.Enabled && s.Clips.Get(id) is { Deleted: null } c && MaySee(ctx, c) ? f(c) : Error("That clip isn't here any more.", 404));
+
+        app.MapPost("/api/clips/{id}/like", (HttpContext ctx, string id, ClipLikeBody b) =>
+            On(ctx, id, _ => Results.Ok(Dto(s, ctx, s.Clips.Like(id, Me(ctx).Id, b.On)!))));
+
+        // Newest first, as the site shows them.
+        app.MapGet("/api/clips/{id}/comments", (HttpContext ctx, string id) =>
+            On(ctx, id, c => Results.Ok(c.Comments.AsEnumerable().Reverse().Select(x => CommentDto(s, ctx, c, x)))));
+
+        app.MapPost("/api/clips/{id}/comments", (HttpContext ctx, string id, ClipCommentBody b) =>
+            On(ctx, id, _ => Results.Ok(Dto(s, ctx, s.Clips.Comment(id, Me(ctx), b.Text)!))));
+
+        app.MapDelete("/api/clips/{id}/comments/{cid}", (HttpContext ctx, string id, string cid) => On(ctx, id, c =>
+            c.Comments.FirstOrDefault(x => x.Id == cid) is { } x && !MayUncomment(ctx, c, x)
+                ? Error("You can only delete your own comments.", 403)
+                : Results.Ok(Dto(s, ctx, s.Clips.Uncomment(id, cid)!))));
     }
 
     // ------------------------------------------------------------------ settings
 
     private static void MapSettings(WebApplication app, ServerContext s)
     {
-        object KeyDto(ClipKey k) => new { k.Id, k.App, k.Device, account = s.Accounts.Get(k.AccountId)?.Name, k.Created, k.LastUsed, sent = s.Clips.All.Count(c => c.KeyId == k.Id && c.Deleted == null) };
+        // Counts leave out what the person asking can't see.
+        object KeyDto(HttpContext ctx, ClipKey k) => new { k.Id, k.App, k.Device, account = s.Accounts.Get(k.AccountId)?.Name, k.Created, k.LastUsed, sent = s.Clips.All.Count(c => c.KeyId == k.Id && c.Deleted == null && MaySee(ctx, c)) };
 
         app.MapPost("/api/clips/code", (HttpContext ctx) =>
             !s.Clips.Enabled ? Error("Game clips are turned off on this server.", 403)
@@ -260,7 +370,7 @@ public static class ClipsApi
 
         // Your own connected apps; admins see everyone's.
         app.MapGet("/api/clips/keys", (HttpContext ctx) =>
-            Results.Ok(s.ClipKeys.All.Where(k => Me(ctx).IsAdmin || k.AccountId == Me(ctx).Id).OrderByDescending(k => k.Created).Select(KeyDto)));
+            Results.Ok(s.ClipKeys.All.Where(k => Me(ctx).IsAdmin || k.AccountId == Me(ctx).Id).OrderByDescending(k => k.Created).Select(k => KeyDto(ctx, k))));
 
         app.MapDelete("/api/clips/keys/{id}", (HttpContext ctx, string id) =>
         {
@@ -272,23 +382,24 @@ public static class ClipsApi
             return Results.Ok();
         });
 
-        app.MapGet("/api/admin/clips", async (CancellationToken ct) => Results.Ok(await AdminAsync(s, ct)));
+        app.MapGet("/api/admin/clips", async (HttpContext ctx, CancellationToken ct) => Results.Ok(await AdminAsync(s, ctx, ct)));
 
-        app.MapPut("/api/admin/clips", (ClipSettingsBody b, CancellationToken ct) => Guard(async () =>
+        app.MapPut("/api/admin/clips", (HttpContext ctx, ClipSettingsBody b, CancellationToken ct) => Guard(async () =>
         {
             if (b.Folder is { Length: > 0 } folder && folder.TrimEnd('/') != s.Clips.Settings.Folder)
             {
                 await CheckFolderAsync(s, Path.GetFullPath(folder).TrimEnd('/'), ct);
             }
             s.Clips.Configure(b.Enabled, b.Folder ?? s.Clips.Settings.Folder, b.MaxBytes ?? s.Clips.Settings.MaxBytes);
-            return Results.Ok(await AdminAsync(s, ct));
+            return Results.Ok(await AdminAsync(s, ctx, ct));
         }));
     }
 
-    private static async Task<object> AdminAsync(ServerContext s, CancellationToken ct)
+    private static async Task<object> AdminAsync(ServerContext s, HttpContext ctx, CancellationToken ct)
     {
         var set = s.Clips.Settings;
-        var all = s.Clips.All;
+        // The space used counts every clip; the numbers only those the admin can see.
+        var all = s.Clips.All.Where(c => MaySee(ctx, c)).ToList();
         return new
         {
             set.Enabled,
