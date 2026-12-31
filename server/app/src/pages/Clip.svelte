@@ -354,6 +354,7 @@
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .talk { margin-top: 28px; max-width: 720px; }
   h2 { display: flex; gap: 10px; margin: 0 0 14px; font-size: 19px; }
+  @media (max-width: 480px) { .acts { gap: 2px; } .acts .btn:not(.round) { padding: 0 13px; } .acts .btn.round { width: 40px; } }
   .vis { display: inline-flex; align-items: center; gap: 8px; }
   .opt { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 12px; border-radius: var(--radius); text-align: left; transition: background-color 0.2s; }
   .opt.on { background: var(--panel-hi); color: var(--accent-text); }

@@ -27,7 +27,7 @@
     <span class="hover"><Icon name="play" size={26} /></span>
   </span>
   <span class="t" translate="no">{clip.title}</span>
-  <span class="s dim"><span translate="no">{clip.game && clip.title !== `${clip.game} clip` ? `${clip.game} · ` : ''}{clip.by.name} · </span><span>{ago(clip.added)}</span></span>
+  <span class="s dim"><span translate="no">{clip.game && clip.title !== `${clip.game} clip` ? `${clip.game} · ` : ''}{clip.by.name}{' · '}</span><span>{ago(clip.added)}</span></span>
 </button>
 
 <style>
