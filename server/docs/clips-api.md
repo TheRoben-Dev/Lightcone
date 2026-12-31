@@ -1,6 +1,6 @@
 # Game clips API
 
-How an app such as Savefile sends game clips to Lightcone Server. In place since 0.1.0-test.10; `private` since 1.0.1-test.2.
+How an app such as Savefile sends game clips to Lightcone Server. In place since 0.1.0-test.10; `private` since 1.0.1.
 
 Clips have their own store (`clips.json`) and their own folder. They never enter Jellyfin, search, the watchlist or any movie and show filter, and everyone with an account sees all public ones. A private clip is there only for the person who shared it: for everyone else, admins and the owner included, every request answers as if it didn't exist. (Whoever can open the server's disks can still find the file.)
 
@@ -59,9 +59,9 @@ Call it when settings open and before a queue starts. `enabled: false` means tha
 
 Required: `clientId`, `fileName`, `size`. Everything else is optional. Without a title, Lightcone uses the game name and the capture time. `steamAppId` is stored for later use; nothing shows it yet.
 
-`title` is for a name a person gave the clip; leave it out when there is only a file name. Lightcone then shows the game and the recording date. It does the same when the title is clearly a random file name, such as `PdzRiPSzrx3QGkBwkOhD19c` (since 1.0.1-test.3; the answer has `"named": false`). So always send `game` and `capturedAt` when you know them.
+`title` is for a name a person gave the clip; leave it out when there is only a file name. Lightcone then shows the game and the recording date. It does the same when the title is clearly a random file name, such as `PdzRiPSzrx3QGkBwkOhD19c` (since 1.0.1; the answer has `"named": false`). So always send `game` and `capturedAt` when you know them.
 
-`private` (since 1.0.1-test.2): `true` means that only the person who sent the clip sees it in Lightcone, and nobody else does, admins and the server's owner included. Without it, or with `false`, everyone on that Lightcone sees the clip. An older server ignores the field and shares the clip with everyone, so check `private` in the answer (see Bytes).
+`private` (since 1.0.1): `true` means that only the person who sent the clip sees it in Lightcone, and nobody else does, admins and the server's owner included. Without it, or with `false`, everyone on that Lightcone sees the clip. An older server ignores the field and shares the clip with everyone, so check `private` in the answer (see Bytes).
 
 Answer: `{ "id": "upload id", "offset": 0, "chunkBytes": 16777216 }`
 
