@@ -72,6 +72,8 @@ jobs:
           npm run build
       - name: Companion and tests
         run: |
+          # The screenshot tests run the real thing; the server itself uses the ffmpeg in its container.
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
           dotnet build server/server/Lightcone.Server.csproj -c Release -p:Version=${{ steps.v.outputs.version }}
           dotnet test server/tests/Lightcone.Server.Tests.csproj -c Release
           dotnet test tests/Lightcone.Core.Tests --filter 'FullyQualifiedName~LightconeServerTests' -c Release
