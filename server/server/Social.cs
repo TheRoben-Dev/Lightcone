@@ -46,6 +46,9 @@ public sealed record Review
     public int Stars { get; init; }
     public string? Text { get; init; }
 
+    /// <summary>It gives something away: covered until it is tapped, or for whoever has seen the title.</summary>
+    public bool Spoiler { get; init; }
+
     /// <summary>Show reviews that aren't shared stay here for their writer alone; a movie's text then goes on its ticket.</summary>
     public bool Shared { get; init; } = true;
     public DateTime Added { get; init; } = DateTime.UtcNow;

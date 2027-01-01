@@ -30,8 +30,8 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Lightcone app:** Sources › Lightcone Server › sign in, or use a pairing code (web app ›
   Settings › Devices). A code signs the device in as the person who made it. Switch profiles from the same source.
 - **Browser:** open the address and sign in, or make an account: anyone who can open the site can. Who's watching
-  lists the people who have signed in on that device, and switching takes their password. Admins see everyone,
-  reset passwords under Settings › People.
+  lists the people who have signed in on that device, and switching takes their password. Admins see everyone
+  and reset passwords under Settings › People.
 - **Add media:** the Add media button (pick Movie / TV show and which library folder or drive it goes to;
   the upload is written straight onto that drive and resumes after a dropped connection), the Inbox
   network share (Settings › Storage), or a watched folder. Files are sorted into

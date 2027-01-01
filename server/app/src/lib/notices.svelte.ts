@@ -5,7 +5,7 @@ import type { Review } from './social.svelte';
 
 export interface Notice {
   id: string;
-  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll';
+  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'sent' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll';
   at: string;
   seen: boolean;
   about?: 'clip' | 'review' | null;

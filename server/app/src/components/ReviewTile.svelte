@@ -1,13 +1,15 @@
 <script lang="ts">
   // A review on someone's page: the ticket (or the show's poster) with the first lines of what they said.
-  import type { Review } from '../lib/social.svelte';
+  import { social, type Review } from '../lib/social.svelte';
   import { ago } from '../lib/clips.svelte';
+  import { fold } from '../lib/motion';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Stars from './Stars.svelte';
   import TicketStub from './TicketStub.svelte';
 
   let { review, onclick }: { review: Review; onclick: () => void } = $props();
+  const hid = $derived(social.covered(review));
 </script>
 
 <button class="tile panel" {onclick}>
@@ -18,11 +20,14 @@
       <span class="txt"><b translate="no">{review.title}</b><span class="dim m" translate="no">{[review.year, review.genre].filter(Boolean).join(' · ')}</span>{#if review.stars}<Stars value={review.stars} size={19} />{/if}</span>
     </span>
   {/if}
-  {#if review.text}<span class="say" translate="no">{review.text}</span>{/if}
+  {#if review.text}<span class="words"><span class="say" class:hid aria-hidden={hid} translate="no">{review.text}</span>{#if hid}<span transition:fold class="pill">Spoilers</span>{/if}</span>{/if}
   <span class="foot dim">{#if !review.shared}<Icon name="lock" size={14} />{/if}<span>{ago(review.added)}</span>{#if review.likes}<span class="n"><Icon name="heart-fill" size={13} />{review.likes}</span>{/if}{#if review.comments}<span class="n"><Icon name="comment" size={14} />{review.comments}</span>{/if}</span>
 </button>
 
 <style>
+  .words { position: relative; display: block; min-height: 34px; }
+  .hid { filter: blur(6px); opacity: 0.55; }
+  .pill { position: absolute; inset: 0; margin: auto; width: fit-content; height: 28px; line-height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 650; color: #fff; background: rgba(12, 9, 14, 0.72); }
   .tile { display: flex; flex-direction: column; gap: 12px; width: 100%; height: 100%; padding: 14px; border-radius: var(--radius-lg); text-align: left; }
   @media (hover: hover) { .tile:hover { background: var(--panel-hi); } }
   .tile:active { transform: scale(0.985); }

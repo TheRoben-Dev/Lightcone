@@ -1,6 +1,27 @@
 // Svenska. Keys are the English texts exactly as the site writes them (a text node, label or tooltip);
 // anything missing here stays English. Terms follow the desktop app's Swedish.
 export const table: Record<string, string> = {
+  // Friends on title pages, spoilers, sending a title
+  "The comments may give something away too.": "Kommentarerna kan också avslöja något.",
+  "The comments may give something away too. They show with the review.": "Kommentarerna kan också avslöja något. De visas med recensionen.",
+  "Show them": "Visa dem",
+  "Spoilers. Tap to read": "Spoilers. Tryck för att läsa",
+  "Spoilers": "Spoilers",
+  "Contains spoilers": "Innehåller spoilers",
+  "Covered until people tap it or have watched the show.": "Döljs tills någon trycker på den eller har sett serien.",
+  "Covered until people tap it or have seen the movie.": "Döljs tills någon trycker på den eller har sett filmen.",
+  "From people you follow": "Från personer du följer",
+  "from 1 person you follow": "från 1 person du följer",
+  "Open the review": "Öppna recensionen",
+  "Send to a friend": "Skicka till en vän",
+  "Find in your people": "Sök bland dina personer",
+  "Why should they watch it? Optional.": "Varför ska de se den? Valfritt.",
+  "Note": "Meddelande",
+  "You can send titles to people you follow and people who follow you. Nobody yet.": "Du kan skicka titlar till personer du följer och personer som följer dig. Ingen än.",
+  "sent you": "skickade dig",
+  "Pick who to send it to.": "Välj vem du vill skicka till.",
+  "Only movies and shows can be sent.": "Bara filmer och serier kan skickas.",
+  "They have a lot from you already. Wait until they’ve had a look.": "De har redan fått mycket från dig. Vänta tills de har tittat.",
   // Notifications and votes
   "Requested titles": "Önskade titlar",
   "Hide answered": "Dölj besvarade",
@@ -1392,6 +1413,11 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
+  // Friends on title pages, spoilers, sending a title
+  "from {0} people you follow": "från {0} personer du följer",
+  "Sent to {0} people": "Skickat till {0} personer",
+  "Send to {0} people": "Skicka till {0} personer",
+  "Sent to {0}": "Skickat till {0}",
   // Notifications and votes
   "Show answered ({0})": "Visa besvarade ({0})",
   "Frees {0}": "Frigör {0}",

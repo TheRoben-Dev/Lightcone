@@ -26,6 +26,10 @@ export interface Review {
   added: string;
   edited?: string | null;
   mine: boolean;
+  /** It gives something away. */
+  spoiler: boolean;
+  /** And you haven't watched the title. */
+  cover: boolean;
   by: By;
   poster?: string | null;
   ticket?: Ticket | null;
@@ -45,6 +49,8 @@ export interface Page { person: Person; bio: string; banner?: string | null; ope
 export interface MyPage { bio: string; private: boolean; hideDates: boolean; picture?: string | null; banner?: string | null; favorites: Favorite[]; savefile: boolean }
 export interface Summary { requests: Person[]; loved: Review[]; following: number; savefile: boolean }
 export interface Follows { following: Person[]; followers: Person[]; asked: Person[] }
+/** What the people you follow made of one title. */
+export interface About { stars?: number | null; rated: number; reviews: Review[] }
 type Saved = { ticket: Ticket | null; review: Review | null };
 
 async function picture(path: string, file: Blob): Promise<MyPage> {
@@ -67,8 +73,9 @@ export const socialApi = {
   review: (id: string) => get<Review>(`/api/social/reviews/${id}`),
   /** What was written about a title before, and its ticket. */
   before: (id: string, number?: number) => get<Saved>(`/api/social/review?id=${encodeURIComponent(id)}${number ? `&number=${number}` : ''}`),
-  save: (b: { itemId: string; number?: number; stars: number; text: string; share: boolean }) => post<Saved>('/api/social/reviews', b),
+  save: (b: { itemId: string; number?: number; stars: number; text: string; share: boolean; spoiler: boolean }) => post<Saved>('/api/social/reviews', b),
   remove: (id: string) => del(`/api/social/reviews/${id}`),
+  send: (b: { to: string[]; itemId: string; note: string }) => post<{ sent: number }>('/api/social/send', b),
 };
 
 export const socialPaths = {
@@ -76,6 +83,7 @@ export const socialPaths = {
   me: '/api/social/me',
   follows: '/api/social/follows',
   page: (username: string) => `/api/social/people/${encodeURIComponent(username)}`,
+  about: (i: Item) => `/api/social/about?id=${encodeURIComponent(i.id)}&kind=${i.kind}&title=${encodeURIComponent(i.title)}${i.year ? `&year=${i.year}` : ''}`,
   feed: (kind: string, who = '', before = '') => `/api/social/feed?kind=${kind}${who ? `&who=${who}` : ''}${before ? `&before=${encodeURIComponent(before)}` : ''}`,
 };
 export const pagePath = (username: string) => `/u/${encodeURIComponent(username)}`;
@@ -113,6 +121,10 @@ class Social {
   /** New posts that came while the feed was being read; they wait for a tap so nothing jumps. */
   waiting = $state(0);
   kind = $state<'' | 'clips' | 'reviews'>('');
+  /** Spoilers you chose to read. */
+  private read = $state.raw<string[]>([]);
+  covered = (r: Review) => r.cover && !this.read.includes(r.id);
+  uncover = (id: string) => (this.read = [...this.read, id]);
 
   key = (kind: string, who = '') => `${kind}|${who}`;
   list(kind: string, who = ''): Part | undefined {
@@ -194,6 +206,7 @@ class Social {
     this.info = null;
     this.waiting = 0;
     this.kind = '';
+    this.read = [];
   }
 }
 export const social = new Social();

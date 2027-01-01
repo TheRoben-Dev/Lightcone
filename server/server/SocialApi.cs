@@ -7,7 +7,8 @@ public sealed record FollowBody(bool On);
 public sealed record AnswerBody(bool Accept);
 /// <summary>Only what is sent changes.</summary>
 public sealed record PageBody(string? Bio, bool? Private, bool? HideDates, List<string>? Favorites, bool? Savefile);
-public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share);
+public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share, bool Spoiler = false);
+public sealed record SendBody(List<string>? To, string ItemId, string? Note);
 
 /// <summary>The Social tab: the feed, people and their pages, follow requests, and reviews with their tickets.</summary>
 public static class SocialApi
@@ -44,9 +45,10 @@ public static class SocialApi
         var mine = r.AccountId == me;
         var hide = !mine && s.Social.Of(r.AccountId).HideDates;
         var item = Here(r.ItemId, r.Kind, r.Title, r.Year);
+        var spoiler = r.Spoiler && !string.IsNullOrEmpty(r.Text);
         return new
         {
-            r.Id, r.Kind, r.Title, r.Year, r.Stars, r.Text, r.Shared, r.Genre, added = r.Added, edited = r.Edited, mine,
+            r.Id, r.Kind, r.Title, r.Year, r.Stars, r.Text, r.Shared, r.Genre, added = r.Added, edited = r.Edited, mine, spoiler, cover = spoiler && !mine && !Seen(r, item),
             by = By(s, r.AccountId),
             poster = Poster(s, r.PosterUrl),
             ticket = r.Kind != "movie" ? null : new
@@ -68,13 +70,19 @@ public static class SocialApi
     internal static string? Poster(ServerContext s, string? url) => url != null && url.StartsWith("/api/", StringComparison.Ordinal) ? url : s.Images.Link(url);
 
     /// <summary>The same title in the library of the person looking, who may have it from another server.</summary>
-    private static MediaItem? Here(string id, string kind, string title, int? year)
+    internal static MediaItem? Here(string id, string kind, string title, int? year)
     {
         var lib = Cur.Host.Library;
         var want = kind == "show" ? MediaKind.Show : MediaKind.Movie;
+        var number = Discover.Number(id);
         return lib.Find(id) is { Kind: MediaKind.Movie or MediaKind.Show } i ? i
+            : number != null && lib.All.FirstOrDefault(x => x.Kind == want && x.TmdbId == number) is { } m ? m
             : lib.All.FirstOrDefault(x => x.Kind == want && x.Year == year && string.Equals(x.Title, title, StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>Whether the person looking has watched it, here or somewhere else.</summary>
+    private static bool Seen(Review r, MediaItem? item) =>
+        item != null && Cur.Host.Library.IsWatched(item) || r.Kind == "movie" && (Cur.Host.Tickets.Of(r.ItemId) ?? (item == null ? null : Cur.Host.Tickets.Of(item.Id))) != null;
 
     private static bool MaySee(ServerContext s, HttpContext ctx, Review r) => r.AccountId == Me(ctx).Id || r.Shared && s.Social.MaySee(Me(ctx).Id, r.AccountId);
 
@@ -97,6 +105,7 @@ public static class SocialApi
         MapPeople(app, s);
         MapMine(app, s);
         MapReviews(app, s);
+        MapTitles(app, s);
     }
 
     /// <summary>Puts it under the person's notifications, and on their devices when there is a message with it.</summary>
@@ -374,7 +383,7 @@ public static class SocialApi
             if (item?.Kind == MediaKind.Show)
             {
                 await RateAsync(item, stars);
-                var r = s.Social.Put(new Review { Id = Social.NewId(), AccountId = me.Id, ItemId = item.Id, Kind = "show", Title = item.Title, Year = item.Year, PosterUrl = item.PosterUrl, Genre = item.Genres.FirstOrDefault(), Stars = stars, Text = text, Shared = b.Share });
+                var r = s.Social.Put(new Review { Id = Social.NewId(), AccountId = me.Id, ItemId = item.Id, Kind = "show", Title = item.Title, Year = item.Year, PosterUrl = item.PosterUrl, Genre = item.Genres.FirstOrDefault(), Stars = stars, Text = text, Shared = b.Share, Spoiler = b.Spoiler });
                 return Results.Ok(new { ticket = (object?)null, review = ReviewDto(s, ctx, r) });
             }
             var ticket = TicketOf(b.ItemId, b.Number);
@@ -410,7 +419,7 @@ public static class SocialApi
             var shared = s.Social.Put(new Review
             {
                 Id = Social.NewId(), AccountId = me.Id, ItemId = ticket.ItemId, Kind = "movie", Title = ticket.Title, Year = ticket.Year, PosterUrl = ticket.PosterUrl, Genre = ticket.Genre,
-                Stars = stars, Text = text, Number = ticket.Number, Seat = ticket.Seat, When = ticket.When, Runtime = ticket.Runtime, Marked = ticket.Marked,
+                Stars = stars, Text = text, Number = ticket.Number, Seat = ticket.Seat, When = ticket.When, Runtime = ticket.Runtime, Marked = ticket.Marked, Spoiler = b.Spoiler,
             });
             return Results.Ok(new { ticket = TicketDto(ticket), review = (object?)ReviewDto(s, ctx, shared) });
         });
@@ -458,6 +467,62 @@ public static class SocialApi
             r.Comments.FirstOrDefault(x => x.Id == cid) is { } x && !ClipsApi.MayUncomment(ctx, r.AccountId, x)
                 ? Error("You can only delete your own comments.", 403)
                 : Now(ctx, s.Social.Uncomment(id, cid))));
+    }
+
+    // ------------------------------------------------------------------ on a title's page
+
+    private const int MaxNote = 300;
+
+    /// <summary>More from one person than this, unseen, and the rest has to wait.</summary>
+    private const int MaxUnseen = 10;
+
+    private static void MapTitles(WebApplication app, ServerContext s)
+    {
+        // What the people you follow made of a title. Someone who saw it twice shows with their latest.
+        app.MapGet("/api/social/about", (HttpContext ctx, string id, string kind, string title, int? year) =>
+        {
+            var me = Me(ctx).Id;
+            var following = s.Social.Following(me).ToHashSet();
+            var ids = new HashSet<string> { id };
+            if (Cur.Host.Library.Find(id) is { TmdbId: { } n })
+            {
+                ids.Add($"tmdb:{(kind == "show" ? "tv" : "movie")}:{n}");
+            }
+            var reviews = s.Social.Reviews.Where(r => r.Shared && r.Kind == kind && following.Contains(r.AccountId)
+                    && (ids.Contains(r.ItemId) || r.Year == year && string.Equals(r.Title, title, StringComparison.OrdinalIgnoreCase)) && MaySee(s, ctx, r))
+                .OrderByDescending(r => r.Added).DistinctBy(r => r.AccountId).ToList();
+            var rated = reviews.Where(r => r.Stars > 0).ToList();
+            return Results.Ok(new { stars = rated.Count == 0 ? (double?)null : Math.Round(rated.Average(r => r.Stars), 1), rated = rated.Count, reviews = reviews.Select(r => ReviewDto(s, ctx, r)) });
+        });
+
+        // A title for friends: people you follow, or who follow you.
+        app.MapPost("/api/social/send", async (HttpContext ctx, SendBody b) =>
+        {
+            var me = Me(ctx);
+            var to = (b.To ?? []).Distinct().Where(x => x != me.Id).ToList();
+            if (to.Count is 0 or > 20 || to.Any(x => s.Accounts.Get(x) == null || s.Social.Follows(me.Id, x) != true && s.Social.Follows(x, me.Id) != true))
+            {
+                return Error("Pick who to send it to.");
+            }
+            (string Kind, string Title, int? Year, string? Poster)? what =
+                Cur.Host.Library.Find(b.ItemId) is { Kind: MediaKind.Movie or MediaKind.Show } i ? (i.Kind == MediaKind.Show ? "show" : "movie", i.Title, i.Year, i.PosterUrl)
+                : await s.Discover.NameAsync(b.ItemId, ctx.RequestAborted);
+            if (what is not { } w)
+            {
+                return Error("Only movies and shows can be sent.", 404);
+            }
+            var note = Clips.Clean(b.Note, MaxNote);
+            var full = to.Where(x => s.Notices.Of(x).Count(n => n.Kind == "sent" && !n.Seen && n.People.Contains(me.Id) && n.Sent?.Id != b.ItemId) >= MaxUnseen).ToList();
+            foreach (var x in to.Except(full))
+            {
+                // A kids account may not be allowed this title: it only shows under Notifications, and only if it is.
+                if (s.Notices.Send(x, me.Id, new SentTitle(b.ItemId, w.Kind, w.Year), w.Title, w.Poster, note) && s.Accounts.Get(x)!.Role != Role.Kids)
+                {
+                    Push(s, x, new PushMessage($"{me.Name} sent you {w.Title}", note ?? "Have a look at it in Lightcone.", "/notifications", $"sent:{me.Id}:{b.ItemId}"));
+                }
+            }
+            return full.Count == to.Count ? Error("They have a lot from you already. Wait until they’ve had a look.", 429) : Results.Ok(new { sent = to.Count - full.Count });
+        });
     }
 
     private static Ticket? TicketOf(string id, int? number) =>

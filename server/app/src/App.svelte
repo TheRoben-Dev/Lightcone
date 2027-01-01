@@ -43,6 +43,7 @@
   import SeenSheet from './components/SeenSheet.svelte';
   import MemorySheet from './components/MemorySheet.svelte';
   import DownloadSheet from './components/DownloadSheet.svelte';
+  import SendSheet from './components/SendSheet.svelte';
   import ReviewSheet from './components/ReviewSheet.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
   import ShellUpdate from './components/ShellUpdate.svelte';
@@ -281,6 +282,7 @@
   <SeenSheet />
   {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
   {#if app.review && !playing}<ReviewSheet />{/if}
+  <SendSheet />
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}
 <Toast />

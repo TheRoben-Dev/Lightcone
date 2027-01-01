@@ -39,6 +39,21 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
 
     public static bool IsDatabaseId(string id) => id.StartsWith(Prefix, StringComparison.Ordinal);
 
+    /// <summary>What a movie database title is called, for showing it somewhere else.</summary>
+    public async Task<(string Kind, string Title, int? Year, string? Poster)?> NameAsync(string id, CancellationToken ct)
+    {
+        if (Parse(id) is not { } t)
+        {
+            return null;
+        }
+        var d = await DetailsAsync(t, ct);
+        return (Tmdb.Str(d, "title") ?? Tmdb.Str(d, "name")) is not { } title ? null
+            : (t.Kind == MediaKind.Show ? "show" : "movie", title, Tmdb.Year(Tmdb.Str(d, "release_date") ?? Tmdb.Str(d, "first_air_date")), Tmdb.Image(Tmdb.Str(d, "poster_path"), "w342"));
+    }
+
+    /// <summary>The number in a movie database id.</summary>
+    public static string? Number(string id) => Parse(id) is { } t ? t.Id.ToString(CultureInfo.InvariantCulture) : null;
+
     private static TitleId? Parse(string id)
     {
         var p = id.Split(':');

@@ -173,6 +173,16 @@ friend GET /api/notices | grep -q '"polls":1' || fail "the poll didn't reach a m
 friend POST "/api/polls/$pid/vote" -d "{\"ids\":[\"$tid\"]}" | grep -q '"voted":1' || fail "voting didn't work"
 api DELETE "/api/admin/polls/$pid" >/dev/null
 
+step "Friends on a title's page, a covered spoiler, and a title sent to a friend"
+oid="$(api GET /api/me | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+friend POST "/api/social/people/$oid/follow" -d '{"on":true}' >/dev/null
+q="$(friend GET /api/library/movie | python3 -c 'import json,sys,urllib.parse as u; i=json.load(sys.stdin)["items"][0]; print(i["id"]); print(u.urlencode({"id":i["id"],"kind":"movie","title":i["title"],"year":i["year"]}))')"
+mid="$(head -1 <<<"$q")"; q="$(tail -1 <<<"$q")"
+api POST /api/social/reviews -d "{\"itemId\":\"$mid\",\"stars\":4,\"text\":\"The gardener did it\",\"share\":true,\"spoiler\":true}" >/dev/null || fail "couldn't share a review"
+friend GET "/api/social/about?$q" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["stars"]==4 and d["reviews"][0]["cover"], d' || fail "the friend's page doesn't show the covered review"
+friend POST /api/social/send -d "{\"to\":[\"$oid\"],\"itemId\":\"$mid\",\"note\":\"Watch this\"}" | grep -q '"sent":1' || fail "couldn't send a title"
+api GET /api/notices | grep -q '"text":"Watch this"' || fail "the title didn't arrive"
+
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"

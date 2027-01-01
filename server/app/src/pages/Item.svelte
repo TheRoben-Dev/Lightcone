@@ -23,6 +23,9 @@
   import CastSheet from '../components/CastSheet.svelte';
   import AnimeGuide from '../components/AnimeGuide.svelte';
   import { animeChoice, animeTitlePath, nameOf, type AnimeTitle } from '../lib/anime';
+  import FriendsSay from '../components/FriendsSay.svelte';
+  import Avatar from '../components/Avatar.svelte';
+  import { socialPaths, type About as Said } from '../lib/social.svelte';
   let casting = $state(false);
 
   let { id }: { id: string } = $props();
@@ -81,6 +84,18 @@
     if (have) guide = have;
     fresh<AnimeTitle | null>(path).then((r) => { if (r && current === id) guide = r.data; }).catch(() => {});
   });
+  // What the people you follow made of it.
+  let said = $state.raw<Said | null>(null);
+  const saidPath = $derived(item && (item.kind === 'movie' || item.kind === 'show') && !hint ? socialPaths.about(item) : '');
+  $effect(() => {
+    void app.dirty;
+    const path = saidPath;
+    if (!path) return;
+    const have = peek<Said>(path);
+    if (have) said = have;
+    fresh<Said>(path).then((r) => { if (r && path === saidPath) said = r.data; }).catch(() => {});
+  });
+  let saidAt = $state<HTMLElement | null>(null);
   const title = $derived(item ? (guide ? nameOf({ title: item.title, romaji: guide.romaji, japanese: guide.japanese }) : item.title) : '');
   /** The other name, under the title: Japanese, or the library's own when that one is on top. */
   const otherName = $derived(!guide || !item ? '' : title === guide.japanese ? item.title : (guide.japanese ?? ''));
@@ -292,6 +307,9 @@
           {#if !tv.on}<button transition:fold class="btn round" onclick={() => writeReview(item!)} aria-label="Write a review" title="Write a review"><Icon name="star" size={19} /></button>{/if}
           <button transition:fold class="btn round" onclick={() => { app.collecting = item!; }} aria-label="Your collections" title="Your collections"><Icon name="collection" size={19} /></button>
         {/if}
+        {#if (item.kind === 'movie' || item.kind === 'show') && !tv.on}
+          <button transition:fold class="btn round" onclick={() => { app.sending = item!; }} aria-label="Send to a friend" title="Send to a friend"><Icon name="plane" size={19} /></button>
+        {/if}
         {#if page?.canDownload && !tv.on}
           <button transition:fold class="btn round" onclick={() => { app.downloading = item!; }} aria-label="Download" title="Download to this device"><Icon name="download" size={19} /></button>
         {/if}
@@ -305,6 +323,13 @@
           </button>
         {/if}
       </div>
+      {#if said?.reviews.length}
+        <button transition:fold class="said" onclick={() => saidAt?.scrollIntoView({ behavior: app.settings?.reduceMotion ? 'auto' : 'smooth', block: 'center' })}>
+          <span class="faces">{#each said.reviews.slice(0, 3) as r (r.id)}<span><Avatar account={r.by} size={28} /></span>{/each}</span>
+          {#if said.stars}<b><Icon name="star" size={15} />{said.stars.toLocaleString(locale(), { minimumFractionDigits: 1 })}</b>{/if}
+          <span class="dim">{said.reviews.length === 1 ? 'from 1 person you follow' : `from ${said.reviews.length} people you follow`}</span>
+        </button>
+      {/if}
       {#if about?.request?.status === 'declined' && item.source === 'tmdb'}<p transition:fold class="dim credit">An earlier request for this was declined.</p>{/if}
       {#if missing.length && !guide?.order.some((s) => s.kind === 'season' && !s.owned)}
         <div transition:fold class="missing panel">
@@ -392,6 +417,7 @@
     {/if}
 
     <div class="rows">
+      {#if said?.reviews.length}<div transition:fold bind:this={saidAt}><FriendsSay about={said} /></div>{/if}
       {#if guide && item.kind === 'movie'}<div transition:fold class="inrows"><AnimeGuide id={item.id} {title} {guide} /></div>{/if}
       {#if tracks.length}
         <ol in:appear class="tracks panel">
@@ -745,6 +771,13 @@
     overflow: hidden;
   }
 
+  .said { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; font-size: 15px; text-align: left; }
+  .said b { display: inline-flex; align-items: center; gap: 4px; }
+  .said b :global(svg) { fill: var(--accent); color: var(--accent); }
+  .faces { display: flex; }
+  .faces > span { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+  .faces > span + span { margin-left: -9px; }
+  @media (hover: hover) { .said:hover .dim { text-decoration: underline; text-underline-offset: 3px; } }
   .rows { padding-top: 26px; }
   .grid {
     display: grid;

@@ -24,6 +24,7 @@
   let hover = $state(0);
   let text = $state('');
   let share = $state(recall());
+  let spoiler = $state(false);
   let chosen = false;
   /** Something was written or shared about it before. */
   let had = $state(false);
@@ -47,6 +48,7 @@
       if (was.review) share = was.review.shared;
       else if (was.ticket?.note && !chosen) share = false;
       if (!text) text = was.review?.text ?? was.ticket?.note ?? '';
+      if (was.review) spoiler = was.review.spoiler;
       had = !!was.review;
     } catch {
       /* it opens empty */
@@ -73,7 +75,7 @@
     if (busy) return;
     busy = true;
     try {
-      const got = await socialApi.save({ itemId: ticket?.itemId ?? r.item.id, number: ticket?.number, stars, text, share });
+      const got = await socialApi.save({ itemId: ticket?.itemId ?? r.item.id, number: ticket?.number, stars, text, share, spoiler });
       if (got.ticket) ticket = got.ticket;
       app.notify(share ? 'Shared in Social' : show ? 'Saved for yourself' : 'Saved on your ticket', 'good');
       if (got.review) social.put(got.review);
@@ -119,7 +121,8 @@
     {#if writing}
       <div transition:fold class="write">
         <textarea rows="4" maxlength="2000" bind:value={text} disabled={busy} placeholder={show ? 'What did you think of it? Optional.' : 'What did you think? Optional.'} aria-label="Your review"></textarea>
-        <div class="panel share"><Toggle label="Share in Social" hint={share ? (show ? 'The people who follow you see your stars and review.' : 'The people who follow you see your ticket, stars and review.') : show ? 'Only you see it.' : 'Only you see it. It stays on your ticket.'} checked={share} onchange={flip} /></div>
+        <div class="panel share"><Toggle label="Share in Social" hint={share ? (show ? 'The people who follow you see your stars and review.' : 'The people who follow you see your ticket, stars and review.') : show ? 'Only you see it.' : 'Only you see it. It stays on your ticket.'} checked={share} onchange={flip} />
+          {#if share && text.trim()}<div transition:fold class="spoil"><Toggle label="Contains spoilers" hint={show ? 'Covered until people tap it or have watched the show.' : 'Covered until people tap it or have seen the movie.'} checked={spoiler} onchange={(on) => (spoiler = on)} /></div>{/if}</div>
       </div>
     {/if}
     <div class="actions">
@@ -153,6 +156,7 @@
   textarea { width: 100%; min-height: 108px; padding: 13px 15px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); outline: none; font-size: 16px; line-height: 1.5; resize: vertical; }
   textarea:focus { border-color: var(--accent); }
   .share { overflow: hidden; }
+  .spoil { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
   .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
   @keyframes fade { from { opacity: 0; } }
   @keyframes out { to { opacity: 0; } }

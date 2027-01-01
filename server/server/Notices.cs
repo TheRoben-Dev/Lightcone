@@ -7,7 +7,7 @@ public sealed record Notice
 {
     public required string Id { get; init; }
 
-    /// <summary>follow, accepted, like, comment, ready, declined, joined, upload or poll.</summary>
+    /// <summary>follow, accepted, like, comment, sent, ready, declined, joined, upload or poll.</summary>
     public required string Kind { get; init; }
 
     /// <summary>"clip:…", "review:…" or a request's id. The same kind about the same thing is one line with more people.</summary>
@@ -17,9 +17,16 @@ public sealed record Notice
     public List<string> People { get; init; } = [];
     public string? Title { get; init; }
     public string? Poster { get; init; }
+
+    /// <summary>What someone sent along with a title, and which title it is.</summary>
+    public string? Note { get; init; }
+    public SentTitle? Sent { get; init; }
     public DateTime At { get; init; } = DateTime.UtcNow;
     public bool Seen { get; init; }
 }
+
+/// <param name="Kind">"movie" or "show".</param>
+public sealed record SentTitle(string Id, string Kind, int? Year);
 
 /// <summary>Everyone's notifications (notices.json), newest first per person.</summary>
 public sealed class Notices
@@ -79,6 +86,27 @@ public sealed class Notices
             }
             Save();
             return true;
+        }
+    }
+
+    /// <summary>A title from a friend. Sent again, it is the same line with the new note. False: that line was there already.</summary>
+    public bool Send(string to, string who, SentTitle sent, string title, string? poster, string? note)
+    {
+        lock (_gate)
+        {
+            if (!_all.TryGetValue(to, out var list))
+            {
+                _all[to] = list = [];
+            }
+            var about = $"{who}|{sent.Id}";
+            var had = list.RemoveAll(n => n.Kind == "sent" && n.About == about) > 0;
+            list.Insert(0, new Notice { Id = Social.NewId(), Kind = "sent", About = about, People = [who], Title = title, Poster = poster, Note = note, Sent = sent });
+            if (list.Count > Most)
+            {
+                list.RemoveRange(Most, list.Count - Most);
+            }
+            Save();
+            return !had;
         }
     }
 

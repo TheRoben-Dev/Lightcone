@@ -9,6 +9,7 @@
   import { tv } from '../lib/tv';
   import ClipComments from './ClipComments.svelte';
   import Cover from './Cover.svelte';
+  import Covered from './Covered.svelte';
   import Icon from './Icon.svelte';
   import PostActs from './PostActs.svelte';
   import PostHead from './PostHead.svelte';
@@ -71,8 +72,8 @@
         <span class="meta" translate="no">{[review.year, review.genre].filter(Boolean).join(' · ')}</span>
         {#if review.stars}<Stars value={review.stars} size={22} />{/if}
       {/if}
-      {#if review.text}<p class:cut={long && !all} translate="no">{review.text}</p>{/if}
-      {#if long && !all}<button transition:fold class="lnk" onclick={() => (all = true)}>Read all of it</button>{/if}
+      {#if review.text}<Covered {review}><p class:cut={long && !all} translate="no">{review.text}</p></Covered>{/if}
+      {#if long && !all && !social.covered(review)}<button transition:fold class="lnk" onclick={() => (all = true)}>Read all of it</button>{/if}
       {#if review.item || review.page}
         <div class="btns">
           {#if review.item?.playable && review.kind === 'movie'}<button class="btn primary" onclick={() => play(review.item!)}><Icon name="play" size={18} />Play</button>

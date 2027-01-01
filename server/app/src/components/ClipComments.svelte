@@ -3,7 +3,7 @@
   // keyboard. As a panel (`chat`) it reads downwards, scrolls by itself and has the box at the bottom.
   import { app } from '../lib/store.svelte';
   import type { ClipComment } from '../lib/clips.svelte';
-  import { isReview, talk as about, type Talked } from '../lib/social.svelte';
+  import { isReview, social, talk as about, type Talked } from '../lib/social.svelte';
   import { tv } from '../lib/tv';
   import { appear, flow } from '../lib/motion';
   import type { Snippet } from 'svelte';
@@ -39,6 +39,7 @@
     of = clip.id;
     if (!all) load(clip.id);
   });
+  const hid = $derived(isReview(clip) && social.covered(clip));
   const rows = $derived(chat ? [...(list ?? [])].reverse() : list ?? []);
 
   // A panel stays at its newest comment, once there is something to scroll past.
@@ -64,7 +65,9 @@
 </script>
 
 {#snippet talk()}
-  {#if error && !rows.length}
+  {#if hid && clip.comments}
+    <div in:appear class="dim note"><Icon name="eye" size={26} stroke={1.5} /><p>The comments may give something away too.</p><button class="btn" onclick={() => social.uncover(clip.id)}>Show them</button></div>
+  {:else if error && !rows.length}
     <p in:appear class="dim note">{error}</p>
   {:else if rows.length}
     <ul in:appear use:flow>

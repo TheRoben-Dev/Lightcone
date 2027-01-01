@@ -69,6 +69,8 @@ class AppState {
   tapped: import('./api').Item | null = null;
   /** Picking collections for this item (the sheet is open while set). */
   collecting = $state<import('./api').Item | null>(null);
+  /** A title on its way to a friend. */
+  sending = $state<import('./api').Item | null>(null);
   /** Picking what to download of this item. */
   downloading = $state<import('./api').Item | null>(null);
   /** Asking which day this film, which Lightcone doesn't have, was seen. */
