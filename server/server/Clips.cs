@@ -7,7 +7,7 @@ using Lightcone.Host;
 
 namespace Lightcone.Web;
 
-/// <summary>A shared game clip or screenshot. The original file is always kept as it was sent.</summary>
+/// <summary>A shared game clip or screenshot. A screenshot is kept as it was sent; of a clip that is large, or that browsers can't play, only a smaller version is.</summary>
 public sealed record Clip
 {
     public required string Id { get; init; }
@@ -38,6 +38,12 @@ public sealed record Clip
     public string ClientId { get; init; } = "";
 
     public long Size { get; init; }
+    /// <summary>How large it was when it was sent, when the server has made it smaller since. Senders know it by this size.</summary>
+    public long? SentSize { get; init; }
+    /// <summary>It has been through <see cref="Clips.TooHeavy"/>. Clips from before 1.1.0-test.7 still have to.</summary>
+    public bool Fitted { get; init; }
+
+    public bool IsSent(string accountId, string? clientId, long size) => AccountId == accountId && ClientId == clientId && (SentSize ?? Size) == size;
     public double Duration { get; init; }
     public int Width { get; init; }
     public int Height { get; init; }
@@ -123,10 +129,10 @@ public sealed class ClipException(string message, int status = 400) : Exception(
 /// <summary>
 /// Shared game clips: their own folder and their own list (clips.json). They are never added to
 /// Jellyfin or the media library, so nothing about films and shows (Home, search, history, tickets)
-/// can ever pick them up. Clips arrive as resumable uploads, get a thumbnail, and, when a browser
-/// couldn't play the original as it is, a playback copy.
+/// can ever pick them up. Clips arrive as resumable uploads and get a thumbnail. One that is larger than it
+/// needs to be, or that a browser couldn't play, is replaced by a smaller H.264 version: whoever sent it has the original.
 ///
-/// In the clips folder: &lt;Game&gt;/&lt;title&gt; [id].mp4 are the originals; .lightcone-clips holds unfinished
+/// In the clips folder: &lt;Game&gt;/&lt;title&gt; [id].mp4 are the clips; .lightcone-clips holds unfinished
 /// uploads, thumbnails, playback copies and deleted clips.
 /// </summary>
 public sealed class Clips
@@ -176,6 +182,9 @@ public sealed class Clips
     private readonly Channel<string> _work = Channel.CreateUnbounded<string>();
     // A screenshot takes a moment; it doesn't wait behind a long clip.
     private readonly Channel<string> _quick = Channel.CreateUnbounded<string>();
+    // Clips from before the server made them smaller, one by one when nothing new is waiting.
+    private readonly ConcurrentQueue<string> _older = new();
+    private readonly ConcurrentDictionary<string, DateTime> _played = new();
     private ClipsFile _data;
     private Timer? _sweeper;
 
@@ -239,6 +248,14 @@ public sealed class Clips
         }
     }
 
+    /// <summary>Somebody's film is being converted: older clips wait.</summary>
+    public Func<bool>? StandBack { get; set; }
+
+    /// <summary>Somebody is loading this clip's video.</summary>
+    public void Played(string id) => _played[id] = DateTime.UtcNow;
+
+    private bool IsPlaying(Clip c) => _played.TryGetValue(c.Id, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(Math.Clamp(c.Duration, 30, 600) + 30);
+
     public double? Progress(string id) => _progress.TryGetValue(id, out var p) ? p : null;
 
     /// <summary>Starts the worker and the daily tidy-up; clips that were half done go again.</summary>
@@ -248,10 +265,17 @@ public sealed class Clips
         {
             Queue(c);
         }
-        _ = Task.Run(() => WorkAsync(_work.Reader));
+        foreach (var c in All.Where(IsOlder).OrderBy(c => c.Original == "all").ThenByDescending(c => c.Size))   // the ones some devices can't play go first
+        {
+            _older.Enqueue(c.Id);
+        }
+        _ = Task.Run(() => WorkAsync(_work.Reader, _older));
         _ = Task.Run(() => WorkAsync(_quick.Reader));
         _sweeper = new Timer(_ => Sweep(DateTime.UtcNow), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
     }
+
+    /// <summary>A clip from before the server made them smaller, which still has to be looked at.</summary>
+    public static bool IsOlder(Clip c) => !c.IsShot && !c.Fitted && c.State != "processing" && c.Deleted == null;
 
     private void Queue(Clip c) => (c.IsShot ? _quick : _work).Writer.TryWrite(c.Id);
 
@@ -347,7 +371,7 @@ public sealed class Clips
         lock (_gate)
         {
             // Sent before: the same clip again never makes a duplicate, and brings a deleted one back.
-            if (_data.Clips.FirstOrDefault(c => c.AccountId == who.Id && c.ClientId == clientId && c.Size == b.Size) is { } have)
+            if (_data.Clips.FirstOrDefault(c => c.IsSent(who.Id, clientId, b.Size)) is { } have)
             {
                 if (have.Deleted == null)
                 {
@@ -420,7 +444,7 @@ public sealed class Clips
             if (Upload(u.Id) == null)
             {
                 // Another request just finished it.
-                return All.FirstOrDefault(c => c.AccountId == u.AccountId && c.ClientId == u.Body.ClientId && c.Size == u.Body.Size) is { } done
+                return All.FirstOrDefault(c => c.IsSent(u.AccountId, u.Body.ClientId, u.Body.Size)) is { } done
                     ? (u.Body.Size, done)
                     : throw new ClipException("That upload is gone. Start it again.", 404);
             }
@@ -590,6 +614,10 @@ public sealed class Clips
             {
                 Queue(back);
             }
+            else if (back != null && IsOlder(back))
+            {
+                _older.Enqueue(back.Id);
+            }
             return back;
         }
     }
@@ -749,10 +777,34 @@ public sealed class Clips
 
     // ------------------------------------------------------------------ the worker
 
-    private async Task WorkAsync(ChannelReader<string> queue)
+    /// <param name="older">Done one at a time while the queue is empty, and not while somebody needs the server.</param>
+    private async Task WorkAsync(ChannelReader<string> queue, ConcurrentQueue<string>? older = null)
     {
-        await foreach (var id in queue.ReadAllAsync())
+        while (true)
         {
+            if (!queue.TryRead(out var id))
+            {
+                if (older is not { IsEmpty: false })
+                {
+                    await queue.WaitToReadAsync();
+                }
+                else if (StandBack?.Invoke() != true && older.TryDequeue(out var old))
+                {
+                    await OlderAsync(old);
+                }
+                else
+                {
+                    using var nap = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    try
+                    {
+                        await queue.WaitToReadAsync(nap.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }
+                continue;
+            }
             if (Get(id) is not { State: "processing", Deleted: null })
             {
                 continue;
@@ -774,6 +826,110 @@ public sealed class Clips
         }
     }
 
+    /// <summary>An older clip stays as it is, and can be watched, until its smaller version is ready.</summary>
+    internal async Task OlderAsync(string id)
+    {
+        try
+        {
+            if (Get(id) is not { } c || !IsOlder(c) || !File.Exists(PathOf(c)))
+            {
+                return;   // a drive that is away is tried again after the next start
+            }
+            var (code, json) = await RunAsync("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", PathOf(c)], null);
+            if (code == 0 && Probe(json) is { } p)
+            {
+                var size = new FileInfo(PathOf(c)).Length;
+                var plan = PlanFor(p, size);
+                if (plan.NeedsCopy && !await ReplaceAsync(c, p, plan, null))
+                {
+                    AppLog.Warn($"clips: {id} couldn't be made smaller and stays as it was");
+                }
+            }
+            Update(id, x => x.Deleted == null ? x with { Fitted = true } : x);
+            if (!_older.Any(x => Get(x) is { } left && IsOlder(left)))
+            {
+                AppLog.Info("clips: all older clips have been looked at");
+            }
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn($"clips: {id}: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Makes the version that plays everywhere and puts it in the original's place. False when that failed or wouldn't
+    /// help; the original is then still there.
+    /// </summary>
+    private async Task<bool> ReplaceAsync(Clip c, Probed p, PlaybackPlan plan, Action<double>? progress)
+    {
+        var src = PathOf(c);
+        var tmp = Path.Combine(c.Root, MetaName, "play", c.Id + ".tmp");
+        var (cc, _) = await RunAsync("ffmpeg", CopyArgs(src, tmp, p, plan.CopyVideo), line =>
+        {
+            if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), out var us) && p.Info.Duration > 0)
+            {
+                progress?.Invoke(Math.Clamp(us / 1e6 / p.Info.Duration, 0, 1));
+            }
+        });
+        try
+        {
+            if (cc != 0 || new FileInfo(tmp) is not { Exists: true, Length: > 0 } made)
+            {
+                return false;
+            }
+            // The original goes, so look at what came out first.
+            var (code, json) = await RunAsync("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", tmp], null);
+            if (code != 0 || Probe(json) is not { Info: { VideoCodec: "h264", Width: > 0 } } n || n.Info.Audio.Count != Math.Min(1, p.Info.Audio.Count)
+                || p.Info.Duration > 0 && Math.Abs(n.Info.Duration - p.Info.Duration) > Math.Max(1, p.Info.Duration * 0.02))
+            {
+                AppLog.Warn($"clips: {c.Id}: the smaller version isn't complete, so the original stays");
+                return false;
+            }
+            if (plan.Original == "all" && made.Length >= new FileInfo(src).Length)
+            {
+                return false;
+            }
+            _own(tmp);
+            using (var f = new FileStream(tmp, FileMode.Open, FileAccess.ReadWrite))
+            {
+                f.Flush(flushToDisk: true);
+            }
+            // Nobody's clip changes while it plays.
+            for (var waited = 0; waited < 120 && Get(c.Id) is { Deleted: null } now && IsPlaying(now); waited++)
+            {
+                await Task.Delay(5000);
+            }
+            lock (_gate)
+            {
+                // Deleted in the meantime: the original stays with the deleted ones, and is done again if it comes back.
+                if (Get(c.Id) is not { Deleted: null } now || PathOf(now) != src || !File.Exists(src))
+                {
+                    return true;
+                }
+                var rel = Path.ChangeExtension(now.File, ".mp4");
+                var (before, after) = (new FileInfo(src).Length, made.Length);
+                File.Move(tmp, Path.Combine(now.Root, rel), overwrite: true);
+                Update(c.Id, x => x with
+                {
+                    File = rel, SentSize = x.SentSize ?? x.Size, Size = after, Width = n.Info.Width, Height = n.Info.Height, Fps = n.Fps, Codec = n.Info.VideoCodec,
+                    Original = "all", Copy = false, CopySize = 0, State = "ready", Error = null, Fitted = true,
+                });
+                if (rel != now.File)
+                {
+                    TryDelete(src);
+                }
+                TryDelete(CopyPath(now));
+                AppLog.Info($"clips: {c.Id}: {before / 1048576d:0.#} MB is now {after / 1048576d:0.#} MB");
+            }
+            return true;
+        }
+        finally
+        {
+            TryDelete(tmp);
+        }
+    }
+
     internal async Task ProcessAsync(string id)
     {
         var c = Get(id)!;
@@ -789,8 +945,9 @@ public sealed class Clips
             Update(id, x => x with { State = "failed", Error = "This file isn't a video the server can read." });
             return;
         }
-        var plan = Plan(p.Info, p.PixelFormat);
-        c = Update(id, x => x with { Duration = p.Info.Duration, Width = p.Info.Width, Height = p.Info.Height, Fps = p.Fps, Codec = p.Info.VideoCodec, Original = plan.Original })!;
+        var size = new FileInfo(src).Length;
+        var plan = PlanFor(p, size);
+        c = Update(id, x => x with { Duration = p.Info.Duration, Width = p.Info.Width, Height = p.Info.Height, Fps = p.Fps, Codec = p.Info.VideoCodec, Original = plan.NeedsCopy ? "none" : plan.Original })!;
 
         // A frame from the middle: clips are saved just after something happened, and often start on nothing.
         var thumb = ThumbPath(c);
@@ -805,33 +962,16 @@ public sealed class Clips
 
         if (!plan.NeedsCopy)
         {
-            Update(id, x => x with { State = "ready", Error = null });
+            // The size differs when the server stopped right after it had put a smaller version in place.
+            Update(id, x => x with { State = "ready", Error = null, Fitted = true, SentSize = x.SentSize ?? (x.Size == size ? null : x.Size), Size = size });
             return;
         }
-        var copy = CopyPath(c);
-        var tmp = copy + ".tmp";
-        var (cc, _) = await RunAsync("ffmpeg", CopyArgs(src, tmp, p.Info, plan.CopyVideo), line =>
+        if (!await ReplaceAsync(c, p, plan, done => _progress[id] = done))
         {
-            if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), out var us) && p.Info.Duration > 0)
-            {
-                _progress[id] = Math.Clamp(us / 1e6 / p.Info.Duration, 0, 1);
-            }
-        });
-        if (cc != 0 || new FileInfo(tmp) is not { Exists: true, Length: > 0 })
-        {
-            TryDelete(tmp);
-            // Still playable on devices that know the codec.
-            Update(id, x => x with { State = "failed", Error = "The server couldn't make a version of this clip that plays everywhere." });
-            return;
+            // What was sent is still there, and plays at least on devices that know the codec.
+            var plays = plan.Original == "all";
+            Update(id, x => x with { State = plays ? "ready" : "failed", Original = plan.Original, Fitted = true, Error = plays ? null : "The server couldn't make a version of this clip that plays everywhere." });
         }
-        if (Get(id) == null)
-        {
-            TryDelete(tmp);
-            return;
-        }
-        File.Move(tmp, copy, overwrite: true);
-        _own(copy);
-        Update(id, x => x with { State = "ready", Error = null, Copy = true, CopySize = new FileInfo(copy).Length });
     }
 
     // A picture that unpacks to more than this is refused before it eats the memory.
@@ -896,7 +1036,7 @@ public sealed class Clips
     {
         var mp4 = p.Container.Contains("mp4", StringComparison.Ordinal) || p.Container.Contains("mov", StringComparison.Ordinal);
         var h264 = p.VideoCodec == "h264" && pixelFormat is ("yuv420p" or "yuvj420p");
-        var sound = p.Audio.Count == 0 || p.Audio.Count == 1 && p.Audio[0].Codec is ("aac" or "mp3");
+        var sound = p.Audio.Count == 0 || p.Audio.Count == 1 && p.Audio[0].Codec == "aac";
         if (h264)
         {
             return mp4 && sound ? new("all", false, false) : new("none", true, true);
@@ -904,8 +1044,28 @@ public sealed class Clips
         return new(mp4 && sound && p.VideoCodec is ("hevc" or "av1") ? "some" : "none", true, false);
     }
 
-    internal static List<string> CopyArgs(string src, string output, ProbeInfo p, bool copyVideo)
+    /// <summary>The most a clip may use, in bits per second. Enough for a busy game at that size, and it starts at once on a phone.</summary>
+    internal static long MostBitrate(int width, int height, double fps)
     {
+        var pixels = Math.Min(1920d * 1080, (double)width * height);
+        // Smaller pictures need more per pixel.
+        return (long)((fps > 31 ? 10e6 : 6.5e6) * Math.Clamp(Math.Pow(pixels / (1920 * 1080), 0.75), 0.15, 1));
+    }
+
+    /// <summary>More than 1080p, more than 60 pictures a second, or clearly more data than such a clip needs.</summary>
+    internal static bool TooHeavy(ProbeInfo p, double fps, long size) =>
+        Math.Min(p.Width, p.Height) > 1080 || Math.Max(p.Width, p.Height) > 2560 || fps > 61
+        || p.Duration > 0 && size * 8 / p.Duration > MostBitrate(p.Width, p.Height, fps) * 1.25;
+
+    internal static PlaybackPlan PlanFor(Probed p, long size)
+    {
+        var plan = Plan(p.Info, p.PixelFormat);
+        return TooHeavy(p.Info, p.Fps, size) ? plan with { NeedsCopy = true, CopyVideo = false } : plan;
+    }
+
+    internal static List<string> CopyArgs(string src, string output, Probed probed, bool copyVideo)
+    {
+        var p = probed.Info;
         List<string> a = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-nostats", "-i", src];
         if (p.Audio.Count > 1)
         {
@@ -922,9 +1082,20 @@ public sealed class Clips
         }
         else
         {
-            // Up to 1080p on the short side, upright phones and 9:16 exports included; the frame rate stays.
-            a.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "18M", "-bufsize", "36M", "-pix_fmt", "yuv420p", "-profile:v", "high",
-                "-vf", "scale='if(gte(iw,ih),-2,trunc(min(1080,iw)/2)*2)':'if(gte(iw,ih),trunc(min(1080,ih)/2)*2,-2)'"]);
+            // Up to 1080p on the short side and 2560 on the long one: upright phones, 9:16 exports and ultrawide screens included.
+            var vf = "scale=w='min(iw,if(gte(iw,ih),2560,1080))':h='min(ih,if(gte(iw,ih),1080,2560))':force_original_aspect_ratio=decrease:force_divisible_by=2";
+            if (probed.Fps > 61)
+            {
+                vf = "fps=60," + vf;
+            }
+            if (probed.Transfer is "smpte2084" or "arib-std-b67")
+            {
+                // HDR shown as it is looks grey; this brings it to what an ordinary screen shows.
+                vf += ",zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
+            }
+            var most = MostBitrate(p.Width, p.Height, probed.Fps);
+            a.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-maxrate", most.ToString(CultureInfo.InvariantCulture), "-bufsize", (most * 2).ToString(CultureInfo.InvariantCulture),
+                "-pix_fmt", "yuv420p", "-profile:v", "high", "-vf", vf]);
         }
         if (p.Audio.Count > 0)
         {
@@ -934,7 +1105,9 @@ public sealed class Clips
         return a;
     }
 
-    internal static (ProbeInfo Info, string? PixelFormat, double Fps)? Probe(string json)
+    internal sealed record Probed(ProbeInfo Info, string? PixelFormat, double Fps, string? Transfer = null);
+
+    internal static Probed? Probe(string json)
     {
         try
         {
@@ -950,7 +1123,7 @@ public sealed class Clips
             {
                 fps = Math.Round(nn / dd, 3);
             }
-            return (info, v.TryGetProperty("pix_fmt", out var pf) ? pf.GetString() : null, fps);
+            return new(info, v.TryGetProperty("pix_fmt", out var pf) ? pf.GetString() : null, fps, v.TryGetProperty("color_transfer", out var ct) ? ct.GetString() : null);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {

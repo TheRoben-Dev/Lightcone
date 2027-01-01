@@ -60,7 +60,7 @@ export interface ClipComment { id: string; /** What an award for it is given to.
 export interface ClipList { enabled: boolean; mayShare: boolean; maxBytes: number; extensions: string[]; clips: Clip[] }
 export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number; shots: number }
 export interface ClipAdmin {
-  enabled: boolean; folder?: string | null; maxBytes: number; online: boolean; free?: number | null; used: number; count: number; shots: number; deleted: number; systemDisk: boolean;
+  enabled: boolean; folder?: string | null; maxBytes: number; online: boolean; free?: number | null; used: number; older: number; count: number; shots: number; deleted: number; systemDisk: boolean;
   suggestions: { path: string; free?: number | null; network: boolean }[];
 }
 
@@ -89,7 +89,7 @@ export const clipsApi = {
 export function sourceOf(c: Clip): string | null {
   const caps = deviceCaps();
   const own = c.original === 'all' || (c.original === 'some' && ((c.codec === 'hevc' && caps.hevc) || (c.codec === 'av1' && caps.av1)));
-  if (own) return `/api/clips/${c.id}/video`;
+  if (own) return `/api/clips/${c.id}/video?v=${c.size}`;
   return c.copy ? `/api/clips/${c.id}/video?copy=true` : null;
 }
 

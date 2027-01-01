@@ -244,7 +244,7 @@
             <p class="dim small">It plays here as soon as it’s ready.</p>
           </div>
         {:else if clip}
-          <div in:appear class="cover"><p>{clip.error ?? 'This clip can’t be played here.'}</p><a class="btn" href="/api/clips/{clip.id}/video?download=true" download>Download the original</a></div>
+          <div in:appear class="cover"><p>{clip.error ?? 'This clip can’t be played here.'}</p><a class="btn" href="/api/clips/{clip.id}/video?download=true" download>Download the clip</a></div>
         {:else}
           <div class="skeleton fill"></div>
         {/if}
@@ -283,7 +283,7 @@
             {#if clip.mine && !tv.on}<button class="btn ghost round" onclick={() => (tagging = clip!.with.map((w) => w.id))} aria-label="Who was playing" title="Who was playing"><Icon name="people" size={20} /></button>{/if}
             {#if !clip.private && (clip.mine || clip.tagged === 'shown') && !tv.on}<button class="btn ghost round" class:on={clip.pinned} aria-pressed={clip.pinned} onclick={pin} aria-label={clip.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'} title={clip.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'}><Icon name="pin" size={19} /></button>{/if}
             <button class="btn" class:round={app.size === 'compact'} class:ghost={app.size === 'compact'} onclick={link} aria-label="Copy link" title="Copy link"><Icon name="link" size={18} />{#if app.size !== 'compact'}Copy link{/if}</button>
-            {#if !tv.on}<a transition:fold class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the original" title="Download the original"><Icon name="update" size={19} /></a>{/if}
+            {#if !tv.on}<a transition:fold class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the clip" title="Download the clip"><Icon name="update" size={19} /></a>{/if}
             {#if clip.canEdit}
               <button transition:fold class="btn ghost round" onclick={() => (editing = { title: clip!.named ? clip!.title : '', game: clip!.game ?? '', description: clip!.description ?? '', tags: clip!.tags.join(', ') })} aria-label="Edit" title="Edit"><Icon name="edit" size={19} /></button>
               <button transition:fold class="btn ghost round" onclick={remove} aria-label="Delete" title="Delete"><Icon name="trash" size={19} /></button>

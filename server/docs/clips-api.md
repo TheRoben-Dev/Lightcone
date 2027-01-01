@@ -1,6 +1,6 @@
 # Game clips and screenshots API
 
-How an app such as Savefile sends game clips and screenshots to Lightcone Server. In place since 0.1.0-test.10; `private` since 1.0.1; screenshots since 1.1.0-test.6.
+How an app such as Savefile sends game clips and screenshots to Lightcone Server. In place since 0.1.0-test.10; clips made smaller on arrival since 1.1.0-test.7; `private` since 1.0.1; screenshots since 1.1.0-test.6.
 
 Clips have their own store (`clips.json`) and their own folder. They never enter Jellyfin, search, the watchlist or any movie and show filter, and everyone who can see a person's page sees their public ones. A private clip is there only for the person who shared it: for everyone else, admins and the owner included, every request answers as if it didn't exist. (Whoever can open the server's disks can still find the file.)
 
@@ -111,7 +111,13 @@ Since 1.1.0-test.6. A screenshot is sent exactly like a clip: same key, same `/a
 
 ## File format
 
-Send the original file. MP4 with H.264 video and AAC audio plays at once on every device. HEVC and AV1 are accepted, and Lightcone makes an extra H.264 copy for devices that need one. The server does that on its processor, so long HEVC and AV1 clips take a while before they play everywhere. Clips with separate game and mic tracks can be sent as they are. Lightcone mixes the tracks for playback, because browsers play only the first one. Games are matched without regard to upper and lower case, so "warframe" and "Warframe" are the same game.
+Send the original file; the app doesn't have to shrink or convert anything.
+
+Since 1.1.0-test.7 Lightcone keeps one version of a clip, MP4 with H.264 video and AAC sound, which every device plays. A clip that is already that, and no larger than it needs to be, stays exactly as it was sent. Any other clip is converted and **the file that was sent is then deleted from the server**: HEVC, AV1 and other formats whatever their size, more than 1080p (the short side; 2560 on the long one), more than 60 frames a second, or clearly more than 10 Mbit/s (6.5 Mbit/s up to 30 frames a second, less for smaller pictures). HDR becomes ordinary color. So an app must never treat Lightcone as the place where the full-quality clip is kept, and must not delete its own file because the clip was sent.
+
+`state` is `processing` until the clip is ready. `size` in an answer is the size of what the server keeps. Starting an upload again with the same `clientId` and the `size` that was sent still finds the clip.
+
+Clips with separate game and mic tracks can be sent as they are. Lightcone mixes the tracks for playback, because browsers play only the first one. Games are matched without regard to upper and lower case, so "warframe" and "Warframe" are the same game.
 
 ## For the website only
 

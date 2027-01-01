@@ -98,6 +98,7 @@
             <span class="stext"><span>{a.folder}</span><span class="dim small">{a.online ? `${countOf(a.count, a.shots)} · ${fmtBytes(a.used)} used${a.free != null ? ` · ${fmtBytes(a.free)} free` : ''}` : 'This drive isn’t connected right now'}</span></span>
             <Icon name="forward" size={16} />
           </button>
+          {#if a.older && a.online}<p transition:fold class="dim small older">{a.older === 1 ? 'Making 1 older clip smaller in the background.' : `Making ${a.older} older clips smaller in the background.`}</p>{/if}
           <Choice label="Largest clip" value={a.maxBytes} options={limits} onchange={(x) => save({ enabled: a!.enabled, maxBytes: x })} />
         {/if}
       </div>
@@ -161,6 +162,7 @@
 <FolderPicker open={picking} title="Folder for clips" onpick={useFolder} onclose={() => (picking = false)} />
 
 <style>
+  .older { padding: 10px 16px; }
   .ph { height: 62px; border-radius: var(--radius); margin-bottom: 16px; }
   .note { margin: -6px 4px 16px; line-height: 1.45; }
   .warn { color: #e8a33d; }

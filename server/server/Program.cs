@@ -1259,6 +1259,7 @@ anime.Map(app);
 _ = Task.Run(() => animeLists.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => discover.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => PollsApi.RunAsync(ctxs, app.Lifetime.ApplicationStopping));
+clips.StandBack = () => households.Loaded.Any(h => h.Streams.Busy);
 ctxs.Space.Replaced = path => ctxs.Shrinker.SizeNow(path);
 _ = Task.Run(() => ctxs.Shrinker.RunAsync(app.Lifetime.ApplicationStopping));
 

@@ -132,7 +132,15 @@ head -c "$half" "$f" | clip PATCH "/api/clips/uploads/$cid?offset=0" -H 'content
 clip GET "/api/clips/uploads/$cid" | grep -q "\"offset\":$half" || fail "clip resume offset"
 tail -c +$((half + 1)) "$f" | clip PATCH "/api/clips/uploads/$cid?offset=$half" -H 'content-type: application/octet-stream' --data-binary @- | grep -q '"url":"/clips/' || fail "clip didn't finish"
 for _ in $(seq 1 30); do api GET /api/clips | grep -q '"state":"ready"' && break; sleep 1; done
-api GET /api/clips | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin)["clips"]; assert len(c)==1 and c[0]["state"]=="ready" and c[0]["copy"] and c[0]["thumb"] and c[0]["game"]=="Warframe", c' || fail "clip wasn't prepared"
+api GET /api/clips | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin)["clips"]; assert len(c)==1 and c[0]["state"]=="ready" and not c[0]["copy"] and c[0]["original"]=="all" and c[0]["fileName"].endswith(".mp4") and c[0]["thumb"] and c[0]["game"]=="Warframe", c' || fail "clip wasn't prepared"
+# An AV1 clip, which the server makes into something every device plays.
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=3:size=2560x1440:rate=30 -f lavfi -i sine=duration=3 -c:v libsvtav1 -preset 12 -pix_fmt yuv420p -c:a aac /out/av1.mp4
+avup="$(clip POST /api/clips/uploads -H 'content-type: application/json' -d "{\"clientId\":\"ci-av1\",\"fileName\":\"av1.mp4\",\"size\":$(stat -c %s "$WORK/av1.mp4")}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+avid="$(clip PATCH "/api/clips/uploads/$avup?offset=0" -H 'content-type: application/octet-stream' --data-binary @"$WORK/av1.mp4" | python3 -c 'import json,sys; print(json.load(sys.stdin)["clip"]["id"])')"
+for _ in $(seq 1 60); do api GET "/api/clips/$avid" | grep -q '"state":"processing"' || break; sleep 1; done
+api GET "/api/clips/$avid" | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin); assert (c["state"],c["codec"],c["original"],c["height"])==("ready","h264","all",1080), c' || fail "the AV1 clip didn't become H.264"
+api GET "/api/clips/$avid/video" -o "$WORK/av1.back"; docker run --rm --entrypoint ffprobe -v "$WORK:/in:ro" "$IMAGE:$TAG" -v error -show_entries stream=codec_name -of csv=p=0 /in/av1.back | tr '\n' ' ' | grep -q 'h264 aac' || fail "the AV1 clip's file isn't H.264 with AAC"
+clip DELETE "/api/clips/$avid" >/dev/null
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/clips" -H "authorization: Bearer $ckey")" = 403 ] || fail "clip key could browse"
 curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&searchTerm=CI%20clip" -H "X-Emby-Authorization: $auth" | grep -q '"TotalRecordCount":0' || fail "a clip reached Jellyfin"
 clipid="$(api GET /api/clips | python3 -c 'import json,sys; print(json.load(sys.stdin)["clips"][0]["id"])')"
@@ -298,16 +306,16 @@ jitem="${mid2##*:}"
 curl -fsS "$URL/jellyfin/Items/$jitem/RemoteSearch/Subtitles/eng" -H "X-Emby-Authorization: $auth" | grep -q '^\[' || fail "Jellyfin refused the subtitle search"
 
 step "Shrinking a film in a folder that was shared read-only"
-install -d -m 755 "$LOCAL/Big (2015)"
+install -d -m 755 "$LOCAL/Heavy Testreel (2015)"
 docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=12:size=1920x1080:rate=24 \
   -f lavfi -i sine=frequency=300:duration=12 -f lavfi -i sine=frequency=900:duration=12 -map 0 -map 1 -map 2 -c:v libx264 -preset ultrafast -b:v 30M -minrate 30M -maxrate 30M -bufsize 30M -x264-params nal-hrd=cbr \
   -c:a:0 flac -c:a:1 ac3 -metadata:s:a:0 language=eng -metadata:s:a:1 language=swe /out/big.mkv
-big="$LOCAL/Big (2015)/Big (2015).mkv"; cp "$WORK/big.mkv" "$big"; chmod 644 "$big"; was="$(stat -c %s "$big")"
+big="$LOCAL/Heavy Testreel (2015)/Heavy Testreel (2015).mkv"; cp "$WORK/big.mkv" "$big"; chmod 644 "$big"; was="$(stat -c %s "$big")"
 api POST /api/admin/scan >/dev/null 2>&1 || docker exec lightcone-jellyfin curl -fsS -X POST -H "X-Emby-Token: $jkey" http://127.0.0.1:8096/Library/Refresh
 film=""
 for _ in $(seq 1 60); do
   api POST /api/refresh >/dev/null || true
-  film="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Big" in i["title"]), ""))')"
+  film="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Testreel" in i["title"]), ""))')"
   [ -n "$film" ] && break; sleep 3
 done
 [ -n "$film" ] || fail "the site never listed the big film"
@@ -322,11 +330,11 @@ for _ in $(seq 1 120); do state="$(api GET /api/admin/shrink | python3 -c 'impor
 now="$(stat -c %s "$big")"; echo "$was bytes before, $now after"
 [ "$now" -lt $((was / 2)) ] || fail "the film isn't smaller"
 [ -z "$(find "$LOCAL" -name '.lightcone-*')" ] || fail "a half-made copy stayed behind"
-codecs="$(docker run --rm --entrypoint ffprobe -v "$LOCAL:/in:ro" "$IMAGE:$TAG" -v error -show_entries stream=codec_name,height -of csv=p=0 "/in/Big (2015)/Big (2015).mkv" | tr '\n' ' ')"
+codecs="$(docker run --rm --entrypoint ffprobe -v "$LOCAL:/in:ro" "$IMAGE:$TAG" -v error -show_entries stream=codec_name,height -of csv=p=0 "/in/Heavy Testreel (2015)/Heavy Testreel (2015).mkv" | tr '\n' ' ')"
 [ "$codecs" = "hevc,720 eac3 ac3 " ] || fail "the smaller copy has: $codecs"
 for _ in $(seq 1 30); do
   api POST /api/refresh >/dev/null || true
-  after="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"]+" "+str(i["watched"]) for i in json.load(sys.stdin)["items"] if "Big" in i["title"]), ""))')"
+  after="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"]+" "+str(i["watched"]) for i in json.load(sys.stdin)["items"] if "Testreel" in i["title"]), ""))')"
   [ "$after" = "$film True" ] && break; sleep 2
 done
 [ "$after" = "$film True" ] || fail "the film lost its place or its history: $after"

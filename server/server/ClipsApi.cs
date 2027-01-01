@@ -305,14 +305,16 @@ public static class ClipsApi
             return Results.Ok(new { done = mine, skipped = ids.Count - mine.Count, problem });
         }));
 
-        // ?copy=true: the version that plays everywhere. ?download=true: the original as a download.
+        // ?copy=true: the version that plays everywhere. ?download=true: the clip as a download. ?v: its size, so a browser never joins an old file with a new one.
         app.MapGet("/api/clips/{id}/video", (HttpContext ctx, string id, bool? copy, bool? download) =>
         {
-            if (!s.Clips.Enabled || s.Clips.Get(id) is not { Deleted: null } c || !MaySee(s, ctx, c) || copy == true && !c.Copy)
+            if (!s.Clips.Enabled || s.Clips.Get(id) is not { Deleted: null } c || !MaySee(s, ctx, c) || copy == true && !c.Copy && c.Original != "all")
             {
                 return Error("That clip isn't here any more.", 404);
             }
-            var file = copy == true ? s.Clips.CopyPath(c) : s.Clips.PathOf(c);
+            // A page from before the clip was made smaller may still ask for the copy; the clip itself plays everywhere now.
+            var file = copy == true && c.Copy ? s.Clips.CopyPath(c) : s.Clips.PathOf(c);
+            s.Clips.Played(id);
             if (!File.Exists(file))
             {
                 return Clips.Online(c.Root) ? Error("The clip's file is gone from the clips folder.", 404) : Error("The clips drive isn't connected right now.", 503);
@@ -479,6 +481,7 @@ public static class ClipsApi
             online = set.Folder != null && Clips.Online(set.Folder),
             free = set.Folder is { } f && Clips.Online(f) ? Ingest.FreeBytes(f) : null,
             used = s.Clips.Used(),
+            older = set.Enabled ? all.Count(Clips.IsOlder) : 0,
             count = all.Count(c => c.Deleted == null && !c.IsShot),
             shots = all.Count(c => c.Deleted == null && c.IsShot),
             deleted = all.Count(c => c.Deleted != null),
