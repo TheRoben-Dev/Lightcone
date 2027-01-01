@@ -7,11 +7,14 @@ import type { By, Named } from './social.svelte';
 
 export interface Clip {
   id: string;
+  /** A screenshot has a picture instead of a video. It lives in Social and on its owner's page, not under Clips. */
+  kind: 'clip' | 'screenshot';
   url: string;
   title: string;
   /** False when the title is made up from the game's name. */
   named: boolean;
   game?: string | null;
+  /** What was written with it. */
   description?: string | null;
   tags: string[];
   /** Only you see it. */
@@ -55,9 +58,9 @@ export interface Clip {
 }
 export interface ClipComment { id: string; /** What an award for it is given to. */ about: string; /** The comment it answers. */ to?: string | null; mentions: Named[]; awards: Given[]; text: string; at: string; by: { id: string; name: string; username?: string | null; color: number; picture?: string | null }; mine: boolean; canDelete: boolean }
 export interface ClipList { enabled: boolean; mayShare: boolean; maxBytes: number; extensions: string[]; clips: Clip[] }
-export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number }
+export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number; shots: number }
 export interface ClipAdmin {
-  enabled: boolean; folder?: string | null; maxBytes: number; online: boolean; free?: number | null; used: number; count: number; deleted: number; systemDisk: boolean;
+  enabled: boolean; folder?: string | null; maxBytes: number; online: boolean; free?: number | null; used: number; count: number; shots: number; deleted: number; systemDisk: boolean;
   suggestions: { path: string; free?: number | null; network: boolean }[];
 }
 
@@ -255,8 +258,13 @@ export function nameOf(c: Clip): string {
   if (c.named) return c.title;
   const d = new Date(c.captured), now = new Date();
   const day = d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
-  return `${c.game ?? t('Clip')} · ${day}, ${clock(d)}`;
+  return `${c.game ?? t(isShot(c) ? 'Screenshot' : 'Clip')} · ${day}, ${clock(d)}`;
 }
+export const isShot = (c: Clip) => c.kind === 'screenshot';
+/** What it says under it: its title, else the caption, else the game and the time. */
+export const lineOf = (c: Clip) => (c.named ? c.title : c.description || nameOf(c));
+/** "3 clips · 1 screenshot" */
+export const countOf = (clips: number, shots: number) => [clips || !shots ? t(clips === 1 ? '1 clip' : `${clips} clips`) : '', shots ? t(shots === 1 ? '1 screenshot' : `${shots} screenshots`) : ''].filter(Boolean).join(' · ');
 
 export function ago(iso: string): string {
   const d = new Date(iso);

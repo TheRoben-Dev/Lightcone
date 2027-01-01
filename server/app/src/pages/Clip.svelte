@@ -1,15 +1,16 @@
 <script lang="ts">
   // One clip: the player (loop, speed, frame steps, full screen, next and previous) and its details.
+  // A screenshot has the same page with the picture in the player's place.
   import { appear, fold } from '../lib/motion';
-  import { locale } from '../lib/i18n.svelte';
+  import { locale, t } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
-  import { openPerson, socialApi } from '../lib/social.svelte';
+  import { openPerson, social, socialApi, talk } from '../lib/social.svelte';
   import { awards } from '../lib/awards.svelte';
   import AwardRow from '../components/AwardRow.svelte';
   import PeoplePicker from '../components/PeoplePicker.svelte';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
-  import { clipView as v, clipsApi, sourceOf, copyText, ago, nameOf, type Clip } from '../lib/clips.svelte';
+  import { clipView as v, clipsApi, sourceOf, copyText, ago, isShot, nameOf, type Clip } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
   import { tv } from '../lib/tv';
   import { music } from '../lib/music.svelte';
@@ -17,9 +18,14 @@
   import ClipComments from '../components/ClipComments.svelte';
   import ClipLike from '../components/ClipLike.svelte';
   import Sheet from '../components/Sheet.svelte';
+  import ShotStage from '../components/ShotStage.svelte';
 
-  let { id }: { id: string } = $props();
+  let { id, shot: asked = false }: { id: string; /** Its address says it's a screenshot. */ shot?: boolean } = $props();
   let clip = $state<Clip | null>(null);
+  const shot = $derived(clip ? isShot(clip) : asked);
+  /** Its own words stand in for a title it doesn't have. */
+  const caption = $derived(!!clip && !clip.named && !!clip.description);
+  const home = $derived(shot ? '/social' : '/clips');
   let error = $state('');
   let video = $state<HTMLVideoElement | null>(null);
   let stage = $state<HTMLElement | null>(null);
@@ -48,13 +54,14 @@
   async function load() {
     try {
       clip = await clipsApi.one(id);
-      v.put(clip);
+      talk.put(clip);
     } catch (e) {
-      if (!clip) error = (e as Error).message;
+      if (!clip) error = asked ? (e as Error).message.replace(/^That clip/, 'That screenshot') : (e as Error).message;
     }
   }
   load();
-  if (!v.all) v.load().catch(() => {});
+  // svelte-ignore state_referenced_locally
+  if (!v.all && !asked) v.load().catch(() => {});
   const timer = setInterval(() => { if (!document.hidden && clip?.state === 'processing') load(); }, 2500);
   onDestroy(() => clearInterval(timer));
 
@@ -114,7 +121,7 @@
 
   function key(e: KeyboardEvent) {
     const el = e.target as HTMLElement;
-    if (tv.on || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, select, [role=dialog]') || editing) return;
+    if (shot || tv.on || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, select, [role=dialog]') || editing) return;
     const k = e.key.toLowerCase();
     if (k === ' ' && el.closest('button')) return;   // the focused button's own press
     const f: Record<string, () => void> = {
@@ -137,7 +144,7 @@
 
   // ---- actions
   async function link() {
-    if (await copyText(location.origin + clip!.url)) app.notify(clip!.private ? 'Link copied. Only you can open it while the clip is private.' : 'Link copied. It opens for anyone signed in here.', 'good');
+    if (await copyText(location.origin + clip!.url)) app.notify(clip!.private ? 'Link copied. Only you can open it while it’s private.' : 'Link copied. It opens for anyone signed in here.', 'good');
     else app.notify(location.origin + clip!.url);
   }
   let editing = $state<{ title: string; game: string; description: string; tags: string } | null>(null);
@@ -146,7 +153,7 @@
     if (!editing) return;
     try {
       clip = await clipsApi.edit(id, { title: editing.title, game: { name: editing.game }, description: editing.description, tags: editing.tags.split(',') });
-      v.put(clip);
+      talk.put(clip);
       editing = null;
     } catch (err) {
       app.notify((err as Error).message, 'error');
@@ -158,9 +165,9 @@
     if (hide === clip!.private) return void (choosing = false);
     try {
       clip = await clipsApi.edit(id, { private: hide });
-      v.put(clip);
+      talk.put(clip);
       choosing = false;
-      app.notify(hide ? 'Private. Only you see this clip now.' : 'Public. Everyone who can see your page sees this clip now.', 'good');
+      app.notify(hide ? 'Private. Only you see it now.' : 'Public. Everyone who can see your page sees it now.', 'good');
     } catch (e) {
       app.notify((e as Error).message, 'error');
     }
@@ -170,7 +177,7 @@
   async function put(f: () => Promise<Clip>, say?: string) {
     try {
       clip = await f();
-      v.put(clip);
+      talk.put(clip);
       if (say) app.notify(say, 'good');
     } catch (e) {
       app.notify((e as Error).message, 'error');
@@ -182,15 +189,16 @@
     tagging = null;
     await put(() => clipsApi.tag(id, people));
   }
-  const answer = (state: 'shown' | 'quiet' | 'off') => put(() => clipsApi.answerTag(id, state), state === 'shown' ? 'The clip is on your page too' : state === 'off' ? 'You’re off the clip' : 'It stays off your page');
+  const answer = (state: 'shown' | 'quiet' | 'off') => put(() => clipsApi.answerTag(id, state), state === 'shown' ? (shot ? 'The screenshot is on your page too' : 'The clip is on your page too') : state === 'off' ? 'You’re not tagged any more' : 'It stays off your page');
   const pin = () => put(async () => ({ ...clip!, pinned: (await socialApi.pin('clip:' + id, !clip!.pinned)).pinned }), clip!.pinned ? 'Off your top shelf' : 'On your top shelf');
   async function remove() {
-    if (!confirm(`Delete “${clip!.title}”? It can be restored for 7 days.`)) return;
+    if (!confirm(shot ? 'Delete this screenshot? It can be restored for 7 days.' : `Delete “${clip!.title}”? It can be restored for 7 days.`)) return;
     try {
       await clipsApi.remove(id);
       if (v.all) v.all = v.all.filter((c) => c.id !== id);
-      app.notify('Deleted. You’ll find it under Recently deleted for 7 days.', 'good');
-      app.back('/clips');
+      social.drop(id);
+      app.notify(shot ? 'Deleted. You’ll find it on the Clips page, under Recently deleted, for 7 days.' : 'Deleted. You’ll find it under Recently deleted for 7 days.', 'good');
+      app.back(home);
     } catch (e) {
       app.notify((e as Error).message, 'error');
     }
@@ -201,14 +209,14 @@
 <svelte:window onkeydown={key} />
 <svelte:document onfullscreenchange={() => (fs = !!document.fullscreenElement)} />
 
-<div class="top"><button class="btn ghost" onclick={() => { app.back('/clips'); }}><Icon name="back" />Back</button></div>
+<div class="top"><button class="btn ghost" onclick={() => { app.back(home); }}><Icon name="back" />Back</button></div>
 
 {#if error}
-  <div in:appear class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>
+  <div in:appear class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate(home, true)}>{shot ? 'Go to Social' : 'All clips'}</button></div>
 {:else}
   <div bind:clientWidth={room}><div in:appear class="page" class:beside>
     <div class="main">
-    <div class="stage chamfer" class:fs class:idle bind:this={stage} onpointermove={wake} role="group" aria-label="Clip player">
+    {#if shot}<ShotStage {clip} />{:else}<div class="stage chamfer" class:fs class:idle bind:this={stage} onpointermove={wake} role="group" aria-label="Clip player">
       <div class="screen" class:tall={!!clip && clip.height > clip.width}>
         {#if src && clip}
           {#key src}
@@ -260,17 +268,17 @@
           </div>
         </div>
       {/if}
-    </div>
+    </div>{/if}
 
     {#if clip}
       <div transition:fold class="info">
         <div class="head">
-          <h1 translate="no">{nameOf(clip)}</h1>
+          <h1 class:cap={caption} translate="no">{caption ? clip.description : nameOf(clip)}</h1>
           <div class="acts">
             <ClipLike {clip} onchange={(c) => (clip = c)} />
             {#if !clip.mine && !tv.on && clip.by.username}<button class="btn ghost round" onclick={() => (awards.on = { about: 'clip:' + clip!.id, to: clip!.by.name, mine: false, given: awards.of('clip:' + clip!.id, clip!.awards) })} aria-label="Give an award" title="Give an award"><Icon name="award" size={20} /></button>{/if}
             {#if clip.mine}
-              <button transition:fold class="btn" onclick={() => (choosing = true)} aria-label="Who can see this clip" title="Who can see this clip">{#key clip.private}<span in:appear class="vis"><Icon name={clip.private ? 'lock' : 'people'} size={18} />{clip.private ? 'Private' : 'Public'}</span>{/key}</button>
+              <button transition:fold class="btn" onclick={() => (choosing = true)} aria-label="Who can see it" title="Who can see it">{#key clip.private}<span in:appear class="vis"><Icon name={clip.private ? 'lock' : 'people'} size={18} />{clip.private ? 'Private' : 'Public'}</span>{/key}</button>
             {/if}
             {#if clip.mine && !tv.on}<button class="btn ghost round" onclick={() => (tagging = clip!.with.map((w) => w.id))} aria-label="Who was playing" title="Who was playing"><Icon name="people" size={20} /></button>{/if}
             {#if !clip.private && (clip.mine || clip.tagged === 'shown') && !tv.on}<button class="btn ghost round" class:on={clip.pinned} aria-pressed={clip.pinned} onclick={pin} aria-label={clip.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'} title={clip.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'}><Icon name="pin" size={19} /></button>{/if}
@@ -283,14 +291,14 @@
           </div>
         </div>
         <p class="meta">
-          {#if clip.game}<button transition:fold class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.seen = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
+          {#if clip.game && shot}<span transition:fold class="gm" translate="no">{clip.game}</span> · {:else if clip.game}<button transition:fold class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.seen = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
           <span class="dim">Shared by</span> <button class="lnk" onclick={() => openPerson(clip!.by)} translate="no">{clip.by.name}</button>
           <span class="dim">{ago(clip.added)}</span>
         </p>
         {#if clip.with.length}<div transition:fold>{#if clip.with.length}<p class="with"><span class="dim">with</span> {#each clip.with as w, i (w.id)}{i ? ', ' : ''}<button onclick={() => openPerson(w)} translate="no">{w.name}</button>{/each}</p>{/if}</div>{/if}
         {#if clip.tagged}
           <div transition:fold class="asked panel">
-            <p>{clip.tagged === 'asked' ? 'You’re tagged in this clip. Show it on your page too?' : clip.tagged === 'shown' ? 'This clip is on your page too.' : 'You’re tagged in this clip.'}</p>
+            <p>{clip.tagged === 'asked' ? (shot ? 'You’re tagged in this screenshot. Show it on your page too?' : 'You’re tagged in this clip. Show it on your page too?') : clip.tagged === 'shown' ? 'It’s on your page too.' : 'You’re tagged here.'}</p>
             <div>
               {#if clip.tagged !== 'shown'}<button class="btn primary" onclick={() => answer('shown')}>Show it on my page</button>{/if}
               {#if clip.tagged !== 'quiet'}<button class="btn" onclick={() => answer('quiet')}>{clip.tagged === 'shown' ? 'Take it off my page' : 'Not on my page'}</button>{/if}
@@ -299,9 +307,9 @@
           </div>
         {/if}
         <div class="medals"><AwardRow about={'clip:' + clip.id} given={clip.awards} to={clip.by.name} mine={clip.mine} size={32} /></div>
-        {#if clip.description}<p transition:fold class="desc">{clip.description}</p>{/if}
-        {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; v.seen = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
-        <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
+        {#if clip.description && !caption}<p transition:fold class="desc">{clip.description}</p>{/if}
+        {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as tag_}<button class="tagb" disabled={shot} onclick={() => { v.q = tag_; v.game = ''; v.by = ''; v.seen = ''; app.navigate('/clips'); }}>#{tag_}</button>{/each}</p>{/if}
+        <p class="dim small">{shot ? 'Taken' : 'Recorded'} {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · ${t(`from ${clip.via}`)}` : ''}</p>
         {#if clip.state === 'processing' && src}<p transition:fold class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
       </div>
     {/if}
@@ -315,7 +323,7 @@
   </div></div>
 {/if}
 
-<Sheet open={choosing} onclose={() => (choosing = false)} title="Who can see this clip?">
+<Sheet open={choosing} onclose={() => (choosing = false)} title={shot ? 'Who can see this screenshot?' : 'Who can see this clip?'}>
   {#if clip}
     {#each [false, true] as hide}
       <button class="opt" class:on={clip.private === hide} aria-pressed={clip.private === hide} onclick={() => show(hide)}>
@@ -330,20 +338,21 @@
 <Sheet open={!!tagging} onclose={() => (tagging = null)} title="Who was playing?">
   {#if tagging}
     <form class="form" onsubmit={tag}>
-      <p class="dim small">They get a notification, and decide themselves whether the clip shows on their page too.</p>
+      <p class="dim small">They get a notification, and decide themselves whether it shows on their page too.</p>
       <PeoplePicker bind:to={tagging} had={clip?.with ?? []} seers none="You can tag people you follow and people who follow you. Nobody yet." />
       <button class="btn primary">Save</button>
     </form>
   {/if}
 </Sheet>
 
-<Sheet open={!!editing} onclose={() => (editing = null)} title="Edit clip">
+<Sheet open={!!editing} onclose={() => (editing = null)} title={shot ? 'Edit screenshot' : 'Edit clip'}>
   {#if editing}
     <form transition:fold class="form" onsubmit={save}>
-      <label><span class="dim">Title</span><input class="input" maxlength="140" bind:value={editing.title} /></label>
+      <label><span class="dim">Caption</span><textarea class="input area" maxlength="2000" rows="3" placeholder="Say something about it" bind:value={editing.description}></textarea></label>
+      <label><span class="dim">Title</span><input class="input" maxlength="140" placeholder="None" bind:value={editing.title} /></label>
       <label><span class="dim">Game</span><input class="input" maxlength="80" list="edit-games" bind:value={editing.game} /></label>
       <datalist id="edit-games">{#each v.games as g}<option value={g.name}></option>{/each}</datalist>
-      <label><span class="dim">Description</span><textarea class="input area" maxlength="2000" rows="3" bind:value={editing.description}></textarea></label>
+
       <label><span class="dim">Tags, separated by commas</span><input class="input" bind:value={editing.tags} /></label>
       <button class="btn primary">Save</button>
     </form>
@@ -426,6 +435,8 @@
   .opt.on { background: var(--panel-hi); color: var(--accent-text); }
   .ot { flex: 1; display: grid; gap: 3px; font-size: 16px; }
   .ot .dim { font-size: 13.5px; line-height: 1.35; }
+  h1.cap { font-size: clamp(17px, 1.6vw, 19px); font-weight: 500; line-height: 1.5; letter-spacing: 0; white-space: pre-wrap; max-width: 72ch; }
+  .gm { font-weight: 600; }
   .meta { margin: 8px 0 0; font-size: 15px; }
   .lnk { font-weight: 600; color: var(--accent-text); min-height: 32px; }
   .desc { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin: 12px 0 0; max-width: 72ch; }

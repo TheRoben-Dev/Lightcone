@@ -48,7 +48,8 @@ public static class NoticesApi
                     {
                         return null;
                     }
-                    (likes, comments, title, picture, url) = (c.Likes, c.Comments, c.Title ?? c.Game, $"/api/clips/{id}/thumb", "/clips/" + id);
+                    (likes, comments, title, picture, url) = (c.Likes, c.Comments, c.Title ?? c.Game, $"/api/clips/{id}/thumb", c.Url);
+                    kind = c.IsShot ? "screenshot" : "clip";
                 }
                 else
                 {

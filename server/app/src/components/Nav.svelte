@@ -34,7 +34,7 @@
   const front = $derived(FEW.map((id) => tabs.find((t) => t.id === id)!));
   const rest = $derived(tabs.filter((t) => !FEW.includes(t.id)));
   let moreOpen = $state(false);
-  const current = $derived(app.here.name === 'item' ? '' : app.here.name === 'clip' ? 'clips' : app.here.name === 'u' ? 'social' : app.here.name);
+  const current = $derived(app.here.name === 'item' ? '' : app.here.name === 'clip' ? (app.here.params.shot ? 'social' : 'clips') : app.here.name === 'u' ? 'social' : app.here.name);
 
   function go(path: string, id: string) {
     if (current === id && app.titled) return app.closeTitle();

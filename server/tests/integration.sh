@@ -139,6 +139,24 @@ clipid="$(api GET /api/clips | python3 -c 'import json,sys; print(json.load(sys.
 clip PATCH "/api/clips/$clipid" -H 'content-type: application/json' -d '{"private":true}' | grep -q '"private":true' || fail "clip key couldn't make its clip private"
 api GET /api/clips | grep -q "$clipid" || fail "the owner lost sight of a private clip"
 
+step "A screenshot with a caption, sent the same way"
+clip GET /api/clips/connection | grep -q '"screenshots":true' || fail "the server doesn't say it takes screenshots"
+python3 - "$WORK/shot.png" <<'PY'
+import struct, sys, zlib
+w, h = 1600, 900
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 120)) for y in range(h))
+part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+PY
+shotup="$(clip POST /api/clips/uploads -H 'content-type: application/json' -d "{\"clientId\":\"ci-shot\",\"fileName\":\"shot.png\",\"size\":$(stat -c %s "$WORK/shot.png"),\"description\":\"Two moons, nobody home\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+shotid="$(clip PATCH "/api/clips/uploads/$shotup?offset=0" -H 'content-type: application/octet-stream' --data-binary @"$WORK/shot.png" | python3 -c 'import json,sys; c=json.load(sys.stdin)["clip"]; assert c["kind"]=="screenshot" and c["url"]=="/social/shot/"+c["id"] and c["description"]=="Two moons, nobody home", c; print(c["id"])')" || fail "the screenshot didn't arrive"
+for _ in $(seq 1 30); do api GET "/api/clips/$shotid" | grep -q '"state":"ready"' && break; sleep 1; done
+api GET "/api/clips/$shotid" | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["state"]=="ready" and c["thumb"] and c["width"]==1600, c' || fail "the screenshot wasn't prepared"
+api GET "/api/clips/$shotid/picture?full=true" -o "$WORK/shot.back"; cmp "$WORK/shot.png" "$WORK/shot.back" || fail "the full-size screenshot isn't the original"
+api GET "/api/social/feed?kind=screenshots" | grep -q "$shotid" || fail "the screenshot isn't in the feed"
+api GET /api/clips | grep -q "$shotid" && fail "a screenshot is on the Clips page"
+clip DELETE "/api/clips/$shotid" >/dev/null || fail "the key couldn't delete its screenshot"
+
 step "A friend signs up, follows, and only sees what they may"
 F="$WORK/friend.jar"
 friend() { local m="$1" p="$2"; shift 2; curl -fsS -b "$F" -c "$F" -X "$m" "$URL$p" -H 'content-type: application/json' "$@"; }

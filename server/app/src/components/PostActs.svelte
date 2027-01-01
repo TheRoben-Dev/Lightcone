@@ -15,7 +15,7 @@
   const about = $derived((isReview(of) ? 'review:' : 'clip:') + of.id);
   async function link() {
     const url = location.origin + (isReview(of) ? `/social/review/${of.id}` : of.url);
-    if (await copyText(url)) app.notify(isReview(of) ? 'Link copied. It opens for anyone who can see your page.' : of.private ? 'Link copied. Only you can open it while the clip is private.' : 'Link copied. It opens for anyone signed in here.', 'good');
+    if (await copyText(url)) app.notify(isReview(of) ? 'Link copied. It opens for anyone who can see your page.' : of.private ? 'Link copied. Only you can open it while it’s private.' : 'Link copied. It opens for anyone signed in here.', 'good');
     else app.notify(url);
   }
 </script>

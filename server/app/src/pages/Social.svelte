@@ -21,10 +21,10 @@
   import Sheet from '../components/Sheet.svelte';
   import TitlePicker from '../components/TitlePicker.svelte';
 
-  const kinds = $derived<{ id: '' | 'clips' | 'reviews' | 'lists'; label: string }[]>([{ id: '', label: 'All' }, ...(app.clips ? [{ id: 'clips' as const, label: 'Clips' }] : []), { id: 'reviews', label: 'Reviews' }, { id: 'lists', label: 'Lists' }]);
+  const info = $derived(social.info);
+  const kinds = $derived<{ id: typeof social.kind; label: string }[]>([{ id: '', label: 'All' }, ...(app.clips ? [{ id: 'clips' as const, label: 'Clips' }] : []), ...(app.clips && (info?.shots || social.kind === 'screenshots') ? [{ id: 'screenshots' as const, label: 'Screenshots' }] : []), { id: 'reviews', label: 'Reviews' }, { id: 'lists', label: 'Lists' }]);
   const list = $derived(social.list(social.kind));
   const posts = $derived<Post[]>(list?.posts ?? []);
-  const info = $derived(social.info);
   let error = $state('');
   let adder = $state<ReturnType<typeof AddClips> | null>(null);
   let picking = $state(false);
@@ -125,7 +125,7 @@
     <div in:appear class="panel empty"><p>{error}</p><button class="btn" onclick={() => load()}>Try again</button></div>
   {:else if !posts.length}
     <div in:appear class="panel empty">
-      <Icon name={social.kind === 'clips' ? 'gamepad' : social.kind === 'reviews' ? 'ticket' : 'people'} size={42} stroke={1.4} />
+      <Icon name={social.kind === 'clips' ? 'gamepad' : social.kind === 'screenshots' ? 'image' : social.kind === 'reviews' ? 'ticket' : 'people'} size={42} stroke={1.4} />
       <p><b>{info?.following ? 'Nothing shared yet.' : 'It’s quiet here.'}</b></p>
       <p class="dim">Here you see what you and the people you follow share: game clips, and reviews with the ticket.</p>
       <div class="btns">

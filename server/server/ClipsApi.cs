@@ -41,8 +41,9 @@ public static class ClipsApi
         return new
         {
             c.Id,
-            url = $"/clips/{c.Id}",
-            title = name ?? (c.Game == null ? "Clip" : $"{c.Game} clip"),
+            kind = c.IsShot ? "screenshot" : "clip",
+            url = c.Url,
+            title = name ?? (c.IsShot ? c.Game == null ? "Screenshot" : $"{c.Game} screenshot" : c.Game == null ? "Clip" : $"{c.Game} clip"),
             // False when there is no title, or only a file name that says nothing. The site then shows the game and the date.
             named = name != null,
             c.Game,
@@ -147,6 +148,10 @@ public static class ClipsApi
                 extensions = Clips.Extensions,
                 // Older servers don't know private clips and would show them to everyone, so an app looks here first.
                 privateClips = true,
+                // Screenshots go the same way. Servers that don't say so take only videos.
+                screenshots = true,
+                pictureExtensions = Clips.PictureExtensions,
+                maxPictureBytes = Math.Min(Clips.MaxPictureBytes, set.MaxBytes),
             });
         });
 
@@ -238,7 +243,7 @@ public static class ClipsApi
             mayShare = s.Clips.Enabled,
             maxBytes = s.Clips.Settings.MaxBytes,
             extensions = Clips.Extensions,
-            clips = s.Clips.Enabled ? s.Clips.All.Where(c => c.Deleted == null && MaySee(s, ctx, c)).OrderByDescending(c => c.Added).Select(c => Dto(s, ctx, c)) : [],
+            clips = s.Clips.Enabled ? s.Clips.All.Where(c => c.Deleted == null && !c.IsShot && MaySee(s, ctx, c)).OrderByDescending(c => c.Added).Select(c => Dto(s, ctx, c)) : [],
         }));
 
         app.MapGet("/api/clips/deleted", (HttpContext ctx) =>
@@ -316,6 +321,23 @@ public static class ClipsApi
             return Results.File(file, Clips.ContentType(file), download == true ? Path.GetFileName(c.File) : null, File.GetLastWriteTimeUtc(file), enableRangeProcessing: true);
         });
 
+        // A screenshot to look at. ?full=true: as it was taken, where browsers can show that.
+        app.MapGet("/api/clips/{id}/picture", (HttpContext ctx, string id, bool? full) =>
+        {
+            if (!s.Clips.Enabled || s.Clips.Get(id) is not { Deleted: null, IsShot: true, Thumb: true } c || !MaySee(s, ctx, c))
+            {
+                return Error("That screenshot isn't here any more.", 404);
+            }
+            var original = c.Original == "all" && (full == true || !c.Copy);
+            var file = original ? s.Clips.PathOf(c) : c.Copy ? s.Clips.CopyPath(c) : s.Clips.ThumbPath(c);
+            if (!File.Exists(file))
+            {
+                return Clips.Online(c.Root) ? Error("The screenshot's file is gone from the clips folder.", 404) : Error("The clips drive isn't connected right now.", 503);
+            }
+            ctx.Response.Headers.CacheControl = Keep(s, c, 604800);
+            return Results.File(file, original ? Clips.ContentType(file) : "image/jpeg");
+        });
+
         app.MapGet("/api/clips/{id}/thumb", (HttpContext ctx, string id) =>
         {
             if (s.Clips.Get(id) is not { } c || !MaySee(s, ctx, c) || !s.Clips.Enabled && !Me(ctx).IsAdmin || c.Deleted != null && !MayChange(s, ctx, c) || !File.Exists(s.Clips.ThumbPath(c)))
@@ -354,7 +376,7 @@ public static class ClipsApi
             On(ctx, id, c =>
             {
                 var now = s.Clips.Comment(id, Me(ctx), b.Text, b.To)!;
-                Talk.Said(s, Me(ctx), "clip:" + id, c.AccountId, "/clips/" + id, now.Comments, now.Comments[^1], spoiler: false);
+                Talk.Said(s, Me(ctx), "clip:" + id, c.AccountId, c.Url, now.Comments, now.Comments[^1], spoiler: false);
                 return Results.Ok(Dto(s, ctx, now));
             }));
 
@@ -385,7 +407,7 @@ public static class ClipsApi
             foreach (var x in now.With.Where(t => !had.Contains(t.AccountId)))
             {
                 // A private clip stays yours: they hear about it when it is public.
-                SocialApi.Tell(s, x.AccountId, "tagged", "clip:" + id, me.Id, c.Private ? null : new PushMessage($"{me.Name} tagged you in a clip", c.Title ?? c.Game ?? "Have a look at it in Lightcone.", "/clips/" + id, "tagged:" + id));
+                SocialApi.Tell(s, x.AccountId, "tagged", "clip:" + id, me.Id, c.Private ? null : new PushMessage(c.IsShot ? $"{me.Name} tagged you in a screenshot" : $"{me.Name} tagged you in a clip", c.Title ?? c.Game ?? "Have a look at it in Lightcone.", c.Url, "tagged:" + id));
             }
             return Results.Ok(Dto(s, ctx, now));
         }));
@@ -410,7 +432,8 @@ public static class ClipsApi
     private static void MapSettings(WebApplication app, ServerContext s)
     {
         // Counts leave out what the person asking can't see.
-        object KeyDto(HttpContext ctx, ClipKey k) => new { k.Id, k.App, k.Device, account = s.Accounts.Get(k.AccountId)?.Name, k.Created, k.LastUsed, sent = s.Clips.All.Count(c => c.KeyId == k.Id && c.Deleted == null && MaySee(s, ctx, c)) };
+        object KeyDto(HttpContext ctx, ClipKey k) => new { k.Id, k.App, k.Device, account = s.Accounts.Get(k.AccountId)?.Name, k.Created, k.LastUsed, sent = Sent(ctx, k, false), shots = Sent(ctx, k, true) };
+        int Sent(HttpContext ctx, ClipKey k, bool shots) => s.Clips.All.Count(c => c.KeyId == k.Id && c.IsShot == shots && c.Deleted == null && MaySee(s, ctx, c));
 
         app.MapPost("/api/clips/code", (HttpContext ctx) =>
             !s.Clips.Enabled ? Error("Game clips are turned off on this server.", 403)
@@ -456,7 +479,8 @@ public static class ClipsApi
             online = set.Folder != null && Clips.Online(set.Folder),
             free = set.Folder is { } f && Clips.Online(f) ? Ingest.FreeBytes(f) : null,
             used = s.Clips.Used(),
-            count = all.Count(c => c.Deleted == null),
+            count = all.Count(c => c.Deleted == null && !c.IsShot),
+            shots = all.Count(c => c.Deleted == null && c.IsShot),
             deleted = all.Count(c => c.Deleted != null),
             // Worth a warning: filling the system disk stops the whole server.
             systemDisk = set.Folder != null && Device(set.Folder) is { } d && d == Device(s.Options.DataDir),

@@ -53,14 +53,14 @@ export interface Review {
 export interface EpisodeTalk { episode: string; id?: string | null; comments: number; open: boolean; lately: ClipComment[] }
 export type Post = { type: 'clip'; clip: Clip } | { type: 'review'; review: Review };
 export interface Favorite { itemId: string; title: string; year?: number | null; poster?: string | null; page?: string | null }
-export interface Page { person: Person; bio: string; banner?: string | null; open: boolean; followers: number; following: number; clips?: number | null; reviews?: number | null; favorites?: Favorite[] | null; shelf?: Post[] | null; awards?: { kind: string; count: number }[] | null; taste?: Taste | null }
+export interface Page { person: Person; bio: string; banner?: string | null; open: boolean; followers: number; following: number; clips?: number | null; /** Screenshots. */ shots?: number | null; reviews?: number | null; favorites?: Favorite[] | null; shelf?: Post[] | null; awards?: { kind: string; count: number }[] | null; taste?: Taste | null }
 export interface TasteTitle { title: string; year?: number | null; poster?: string | null; mine: number; theirs: number; page?: string | null }
 export interface Taste { common: number; /** So many more titles in common before there is a number. */ need: number; percent?: number | null; apart: TasteTitle[]; loved: TasteTitle[] }
 export interface ListTitle { itemId: string; kind: 'movie' | 'show'; title: string; year?: number | null; poster?: string | null; by: By; at: string; item?: Item | null; page?: string | null; mayRemove: boolean }
 /** A list of movies and shows that friends follow or add to. */
 export interface SharedList { id: string; name: string; about?: string | null; by: By; mine: boolean; mayAdd: boolean; changed: string; count: number; followers: number; follows: boolean; helpers: By[]; covers: string[]; titles?: ListTitle[] | null }
 export interface MyPage { bio: string; private: boolean; hideDates: boolean; picture?: string | null; banner?: string | null; favorites: Favorite[]; savefile: boolean }
-export interface Summary { requests: Person[]; loved: Review[]; following: number; savefile: boolean }
+export interface Summary { requests: Person[]; loved: Review[]; following: number; savefile: boolean; /** There are screenshots to see. */ shots: boolean }
 export interface Follows { following: Person[]; followers: Person[]; asked: Person[]; /** Ids of people you follow who can't see your page. */ outside: string[] }
 /** What the people you follow made of one title. */
 export interface About { stars?: number | null; rated: number; reviews: Review[] }
@@ -146,12 +146,12 @@ interface Part { posts: Post[]; next: string | null }
 export const postId = (p: Post) => (p.type === 'clip' ? p.clip.id : p.review.id);
 
 class Social {
-  /** By what it shows: "" or "clips" or "reviews", and for one person's page their id. */
+  /** By what it shows: "" or "clips", "screenshots" or "reviews", and for one person's page their id. */
   lists = $state.raw<Record<string, Part>>({});
   info = $state.raw<Summary | null>(null);
   /** New posts that came while the feed was being read; they wait for a tap so nothing jumps. */
   waiting = $state(0);
-  kind = $state<'' | 'clips' | 'reviews' | 'lists'>('');
+  kind = $state<'' | 'clips' | 'screenshots' | 'reviews' | 'lists'>('');
   /** Spoilers you chose to read. */
   private read = $state.raw<string[]>([]);
   covered = (r: Review) => r.cover && !this.read.includes(r.id);
@@ -229,7 +229,7 @@ class Social {
   changed() {
     app.dirty++;
     void this.refresh();
-    for (const k of ['', 'clips', 'reviews']) if (this.lists[this.key(k)]) void this.load(k).catch(() => {});
+    for (const k of ['', 'clips', 'screenshots', 'reviews']) if (this.lists[this.key(k)]) void this.load(k).catch(() => {});
   }
   /** Someone else signed in. */
   reset() {

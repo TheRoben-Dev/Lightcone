@@ -4,7 +4,7 @@
   import { tv } from '../lib/tv';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/store.svelte';
-  import { clipView as v, clipsApi, ago, type Clip } from '../lib/clips.svelte';
+  import { clipView as v, clipsApi, ago, lineOf, type Clip } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
   import { social } from '../lib/social.svelte';
   import AddClips from '../components/AddClips.svelte';
@@ -278,12 +278,12 @@
 
 <Sheet open={bin !== null} onclose={() => (bin = null)} title="Recently deleted">
   {#if bin?.length === 0}
-    <p in:appear class="dim none">Nothing here. Deleted clips stay for 7 days.</p>
+    <p in:appear class="dim none">Nothing here. Deleted clips and screenshots stay for 7 days.</p>
   {:else}
     {#if (bin?.length ?? 0) > 1}<button transition:fold class="btn restore" disabled={busy} onclick={restoreAll}><Icon name="refresh" size={18} />Restore all</button>{/if}
     {#each bin ?? [] as c (c.id)}
       <div transition:fold class="q">
-        <span class="qt"><span class="name" translate="no">{c.title}</span><span class="dim small" translate="no">{c.by.name} · deleted {ago(c.deleted!)} · {fmtBytes(c.size)}</span></span>
+        <span class="qt"><span class="name" translate="no">{lineOf(c)}</span><span class="dim small" translate="no">{c.by.name} · deleted {ago(c.deleted!)} · {fmtBytes(c.size)}</span></span>
         <button class="btn small" onclick={() => act(c, false)}>Restore</button>
         <button class="btn round ghost" onclick={() => act(c, true)} aria-label="Delete {c.title} for good"><Icon name="trash" size={18} /></button>
       </div>

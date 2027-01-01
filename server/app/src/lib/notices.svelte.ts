@@ -8,7 +8,7 @@ export interface Notice {
   kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'sent' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll';
   at: string;
   seen: boolean;
-  about?: 'clip' | 'review' | 'comment' | null;
+  about?: 'clip' | 'screenshot' | 'review' | 'comment' | null;
   /** Which award. */
   award?: string | null;
   /** The clip you were tagged in, while it waits for your answer. */
