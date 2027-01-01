@@ -6,6 +6,7 @@
   import { app } from '../lib/store.svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
+  import ShrinkSheet from './ShrinkSheet.svelte';
 
   let { item, open, onclose }: { item: Item; open: boolean; onclose: () => void } = $props();
 
@@ -159,6 +160,7 @@
     await post(`/api/admin/item/${jfId}/split`);
     app.notify('Split. The library updates in a moment.', 'good');
   }
+  let shrinking = $state(false);
   let delPw = $state('');
   let delError = $state('');   // shown in the box itself: a toast covers it on a phone
   let deleting = $state(false);
@@ -266,6 +268,9 @@
             <button transition:fold class="row" onclick={split}><Icon name="collection" size={18} /><span><b>Split versions</b><span class="dim small">{fileCount} files are grouped as one title</span></span></button>
           {/if}
         </div>
+        {#if dto.Type === 'Movie' || dto.Type === 'Series'}
+          <button in:appear class="row" onclick={() => (shrinking = true)}><Icon name="shrink" size={18} /><span><b>Shrink</b><span class="dim small">A smaller copy replaces the files and frees up space</span></span></button>
+        {/if}
         {#if dto.Path}<p transition:fold class="dim tiny path">{dto.Path}</p>{/if}
         <div in:appear class="danger">
           <p class="small"><b>Delete from the server</b>: removes the files from disk.</p>
@@ -279,6 +284,7 @@
     {/if}
   </div>
 </Sheet>
+{#if jfId}<ShrinkSheet ids={[jfId]} open={shrinking} onclose={() => (shrinking = false)} onstart={onclose} />{/if}
 
 <style>
   .fx {

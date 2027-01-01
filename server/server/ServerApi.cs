@@ -29,7 +29,8 @@ public sealed record ServerContext(
     Space Space,
     Awards Awards,
     Episodes Episodes,
-    SharedLists Lists)
+    SharedLists Lists,
+    Shrinker Shrinker)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -117,6 +118,7 @@ public static class ServerApi
         SocialApi.Map(app, c);
         NoticesApi.Map(app, c);
         PollsApi.Map(app, c);
+        ShrinkApi.Map(app, c);
         Talk.Map(app, c);
         ListsApi.Map(app, c);
     }
@@ -1148,6 +1150,12 @@ public static class ServerApi
             .Where(l => l.TryGetProperty("Locations", out _))
             .SelectMany(l => l.GetProperty("Locations").EnumerateArray().Select(x => x.GetString() ?? "")).ToList();
         var (dir, whole) = DeleteScope(path, Directory.Exists(path), roots);
+        return await OpenFolderAsync(c, dir, whole, "delete", ct);
+    }
+
+    /// <summary>Write access to this one folder (and its place in its parent, with whole), through the helper if need be. Null when it's there.</summary>
+    internal static async Task<string?> OpenFolderAsync(ServerContext c, string dir, bool whole, string verb, CancellationToken ct)
+    {
         try
         {
             if (!Directory.Exists(dir) || Deletable(dir, whole))
@@ -1155,11 +1163,11 @@ public static class ServerApi
                 return null;
             }
             await c.Helper.CallAsync("folders.unlock", new { path = dir, parent = whole }, TimeSpan.FromMinutes(10), ct);
-            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to delete files in {dir}. Check the folder's permissions.";
+            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to {verb} files in {dir}. Check the folder's permissions.";
         }
         catch (HostHelperException e)
         {
-            return $"Lightcone Server isn't allowed to delete files in {dir}: {e.Message}";
+            return $"Lightcone Server isn't allowed to {verb} files in {dir}: {e.Message}";
         }
     }
 

@@ -155,6 +155,15 @@ public sealed class Streams : IDisposable
 
     public ProbeInfo? ProbeOf(string itemId) => _probes.GetValueOrDefault(itemId);
 
+    /// <summary>The file behind these items changed: what was read from it doesn't count any more.</summary>
+    public void Forget(Func<string, bool> which)
+    {
+        foreach (var id in _probes.Keys.Where(which).ToList())
+        {
+            _probes.TryRemove(id, out _);
+        }
+    }
+
     /// <summary>Notes a device's playback position on its stream (from /api/progress).</summary>
     public void Report(string device, string itemId, double position, string? state)
     {

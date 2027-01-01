@@ -4,11 +4,11 @@
   import { fmtBytes } from '../lib/uploads.svelte';
   import type { SpaceTitle } from '../lib/notices.svelte';
 
-  let { t }: { t: SpaceTitle } = $props();
+  let { t, plain = false }: { t: SpaceTitle; /** Just its size, not what deleting it would free. */ plain?: boolean } = $props();
   const day = (d: string) => new Date(d).toLocaleDateString(locale(), { dateStyle: 'medium' });
 </script>
 
-<span class="f"><b>{t.removed ? `Freed ${fmtBytes(t.size)}` : `Frees ${fmtBytes(t.size)}`}</b><span>{t.kind === 'movie' ? 'Movie' : t.episodes === 1 ? '1 episode' : `${t.episodes} episodes`}</span>{#if t.year}<span translate="no">{t.year}</span>{/if}</span>
+<span class="f"><b>{plain ? fmtBytes(t.size) : t.removed ? `Freed ${fmtBytes(t.size)}` : `Frees ${fmtBytes(t.size)}`}</b><span>{t.kind === 'movie' ? 'Movie' : t.episodes === 1 ? '1 episode' : `${t.episodes} episodes`}</span>{#if t.year}<span translate="no">{t.year}</span>{/if}</span>
 <span class="f dim">
   {#if !t.people}<span>Nobody has watched it</span>{#if t.added}<span>Added {day(t.added)}</span>{/if}
   {:else}
