@@ -71,6 +71,41 @@ public sealed class MarkWatchedTests : IDisposable
     }
 
     [Fact]
+    public void Marking_a_title_seen_takes_it_off_the_watchlist()
+    {
+        var lib = _host.Library;
+        var show = lib.Section(MediaKind.Show).First();
+        var episode = lib.Seasons(show)[0].Episodes[0];
+        lib.SetWatchlist(_movie, true);
+        lib.SetWatchlist(show, true);
+        _cinema.Mark(_movie, true);
+        Assert.False(lib.OnWatchlist(_movie));
+        _cinema.Mark(_movie, false);
+        Assert.False(lib.OnWatchlist(_movie)); // unmarking doesn't put it back
+        _cinema.Mark(episode, true);
+        Assert.True(lib.OnWatchlist(show)); // one episode isn't the show
+        _cinema.Mark(show, true);
+        Assert.False(lib.OnWatchlist(show));
+
+        // Saved again to see it again: it stays until it's marked anew.
+        lib.SetWatchlist(show, true);
+        _cinema.TidyWatchlist();
+        Assert.True(lib.OnWatchlist(show));
+
+        // A film Lightcone doesn't have.
+        var film = new MediaItem { Id = "tmdb:movie:9002", Title = "Somewhere Else", Kind = MediaKind.Movie, SourceId = "tmdb", SourceName = "TMDB" };
+        lib.Lists.SetWatchlist(film.Id, true);
+        _cinema.Seen(film, DateTime.Now.AddDays(-3));
+        Assert.False(lib.Lists.OnWatchlist(film.Id));
+
+        // Marked before marking cleared the list by itself: gone the next time it's opened.
+        lib.Lists.SetWatchlist("tmdb:movie:9003", true);
+        _host.Tickets.Add(film with { Id = "tmdb:movie:9003" }, DateTime.Now.AddSeconds(1), marked: true);
+        _cinema.TidyWatchlist();
+        Assert.False(lib.Lists.OnWatchlist("tmdb:movie:9003"));
+    }
+
+    [Fact]
     public void Films_watched_elsewhere_get_a_ticket_once()
     {
         var tickets = _host.Tickets;

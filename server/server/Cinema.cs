@@ -182,6 +182,10 @@ public sealed class Cinema
                 _host.Tickets.Backfill(_host.Library);
             }
             _host.Library.SetWatched(item, on);
+            if (on)
+            {
+                OffWatchlist(item);
+            }
             if (!on)
             {
                 _host.Tickets.UndoMarked(item.Id, DateTime.Now);
@@ -191,6 +195,48 @@ public sealed class Cinema
                 return new(null, null, false);
             }
             return new(null, S.TicketStubs ? _host.Tickets.Add(item, DateTime.Now, marked: true) : null, S.ReviewCard);
+        }
+    }
+
+    /// <summary>
+    /// A movie or a whole show marked seen is done with: it leaves the watchlist, also where it was saved
+    /// before the library had it. One episode leaves its show there. Unmarking doesn't bring it back.
+    /// </summary>
+    private void OffWatchlist(MediaItem item)
+    {
+        if (item.Kind is not (MediaKind.Movie or MediaKind.Show))
+        {
+            return;
+        }
+        if (_host.Library.OnWatchlist(item))
+        {
+            _host.Library.SetWatchlist(item, false);
+        }
+        if (item.TmdbId is { Length: > 0 } number)
+        {
+            _host.Library.Lists.SetWatchlist(Discover.IdOf(item.Kind, number), false);
+        }
+    }
+
+    /// <summary>Takes off what was marked seen after it was saved, before marking did that by itself.</summary>
+    public void TidyWatchlist()
+    {
+        lock (_gate)
+        {
+            var lists = _host.Library.Lists;
+            foreach (var id in lists.Watchlist())
+            {
+                var item = _host.Library.Find(id);
+                var seen = item != null ? _host.Library.Progress.WatchedAt(id) : _host.Tickets.Of(id)?.When.ToUniversalTime();
+                if (seen > lists.AddedToWatchlist(id))
+                {
+                    if (item != null)
+                    {
+                        OffWatchlist(item);
+                    }
+                    lists.SetWatchlist(id, false);
+                }
+            }
         }
     }
 
@@ -206,6 +252,7 @@ public sealed class Cinema
             {
                 _host.Tickets.Backfill(_host.Library);
             }
+            _host.Library.Lists.SetWatchlist(film.Id, false);
             return new(null, _host.Tickets.Add(film, when, marked: true), S.ReviewCard);
         }
     }

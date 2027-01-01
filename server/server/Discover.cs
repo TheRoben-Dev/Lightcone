@@ -37,6 +37,9 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         public string ItemId => Prefix + Key;
     }
 
+    /// <summary>The movie database id of a movie or show with this number.</summary>
+    internal static string IdOf(MediaKind kind, string number) => $"{Prefix}{(kind == MediaKind.Show ? "tv" : "movie")}:{number}";
+
     public static bool IsDatabaseId(string id) => id.StartsWith(Prefix, StringComparison.Ordinal);
 
     /// <summary>What a movie database title is called, for showing it somewhere else.</summary>
@@ -280,6 +283,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
     /// <summary>This person's saved titles the library doesn't have, newest first.</summary>
     public async Task<IReadOnlyList<ItemDto>> WatchlistAsync(CancellationToken ct)
     {
+        Cur.Cinema.TidyWatchlist();
         var lists = Cur.Host.Library.Lists;
         var found = await Task.WhenAll(lists.Watchlist().Where(IsDatabaseId).Select(async id =>
         {
