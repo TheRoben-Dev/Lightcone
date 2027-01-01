@@ -553,10 +553,16 @@ public sealed class Clips
     }
 
     /// <summary>An account was removed: nobody can see its private clips any more, so they go with it (for good after a week), and so do its likes. Its comments stay, with the name.</summary>
-    public void ForgetAccount(string accountId)
+    /// <param name="everything">The person's page was private: then that goes for all their clips.</param>
+    public void ForgetAccount(string accountId, bool everything = false)
     {
         UpdateMany(All.Where(c => c.Likes.Contains(accountId)).Select(c => c.Id).ToHashSet(), c => c with { Likes = c.Likes.Where(x => x != accountId).ToList() });
-        foreach (var c in All.Where(c => c.AccountId == accountId && c.Private && c.Deleted == null))
+        if (everything)
+        {
+            // The page was private, so its clips stay out of everyone's Recently deleted as well.
+            UpdateMany(All.Where(c => c.AccountId == accountId && !c.Private).Select(c => c.Id).ToHashSet(), c => c with { Private = true });
+        }
+        foreach (var c in All.Where(c => c.AccountId == accountId && (c.Private || everything) && c.Deleted == null))
         {
             try
             {

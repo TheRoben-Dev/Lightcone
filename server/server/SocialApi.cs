@@ -1,0 +1,430 @@
+using Lightcone.Host.Cinema;
+using Lightcone.Host.Library;
+
+namespace Lightcone.Web;
+
+public sealed record FollowBody(bool On);
+public sealed record AnswerBody(bool Accept);
+/// <summary>Only what is sent changes.</summary>
+public sealed record PageBody(string? Bio, bool? Private, bool? HideDates, List<string>? Favorites, bool? Savefile);
+public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share);
+
+/// <summary>The Social tab: the feed, people and their pages, follow requests, and reviews with their tickets.</summary>
+public static class SocialApi
+{
+    private const int Part = 20;
+    private const int MaxPicture = 6 * 1024 * 1024;
+
+    private static Account Me(HttpContext ctx) => (Account)ctx.Items["account"]!;
+    private static IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
+    private static string? Art(string? file) => file == null ? null : "/api/social/img/" + file;
+
+    /// <summary>Who did something, as shown next to it. For a removed account only the name is left.</summary>
+    internal static object By(ServerContext s, string id, string name = "")
+    {
+        var a = s.Accounts.Get(id);
+        return new { id, name = a?.Name ?? name, username = a?.Username, color = a?.Color ?? 7, picture = a == null ? null : Art(s.Social.Of(id).Picture) };
+    }
+
+    private static object PersonDto(ServerContext s, HttpContext ctx, Account a)
+    {
+        var me = Me(ctx).Id;
+        return new
+        {
+            a.Id, name = a.Name, a.Username, a.Color, picture = Art(s.Social.Of(a.Id).Picture), @private = s.Social.Of(a.Id).Private,
+            me = a.Id == me, follows = Word(s.Social.Follows(me, a.Id)), followsYou = s.Social.Follows(a.Id, me) == true,
+        };
+    }
+
+    private static string Word(bool? follows) => follows switch { true => "yes", false => "asked", null => "no" };
+
+    private static object ReviewDto(ServerContext s, HttpContext ctx, Review r)
+    {
+        var me = Me(ctx).Id;
+        var mine = r.AccountId == me;
+        var hide = !mine && s.Social.Of(r.AccountId).HideDates;
+        var item = Here(r.ItemId, r.Kind, r.Title, r.Year);
+        return new
+        {
+            r.Id, r.Kind, r.Title, r.Year, r.Stars, r.Text, r.Shared, r.Genre, added = r.Added, edited = r.Edited, mine,
+            by = By(s, r.AccountId),
+            poster = Poster(s, r.PosterUrl),
+            ticket = r.Kind != "movie" ? null : new
+            {
+                r.ItemId, r.Title, r.Year, poster = Poster(s, r.PosterUrl), when = hide ? null : r.When, r.Runtime, seat = hide ? "" : r.Seat, number = hide ? 0 : r.Number, r.Stars, r.Genre, r.Marked, hidden = hide,
+                inLibrary = item != null,
+            },
+            // The title in the viewer's own library, or the movie database's page for it.
+            item = item == null ? null : Cur.Map.Item(item),
+            page = item?.Id ?? (Discover.IsDatabaseId(r.ItemId) ? r.ItemId : null),
+            likes = r.Likes.Count,
+            liked = r.Likes.Contains(me),
+            likers = r.Likes.Where(x => x != me).Reverse().Select(x => s.Accounts.Get(x)?.Name).OfType<string>().Take(2).ToList(),
+            comments = r.Comments.Count,
+            lately = r.Comments.TakeLast(2).Select(x => ClipsApi.CommentDto(s, ctx, r.AccountId, x)).ToList(),
+        };
+    }
+
+    private static string? Poster(ServerContext s, string? url) => url != null && url.StartsWith("/api/", StringComparison.Ordinal) ? url : s.Images.Link(url);
+
+    /// <summary>The same title in the library of the person looking, who may have it from another server.</summary>
+    private static MediaItem? Here(string id, string kind, string title, int? year)
+    {
+        var lib = Cur.Host.Library;
+        var want = kind == "show" ? MediaKind.Show : MediaKind.Movie;
+        return lib.Find(id) is { Kind: MediaKind.Movie or MediaKind.Show } i ? i
+            : lib.All.FirstOrDefault(x => x.Kind == want && x.Year == year && string.Equals(x.Title, title, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool MaySee(ServerContext s, HttpContext ctx, Review r) => r.AccountId == Me(ctx).Id || r.Shared && s.Social.MaySee(Me(ctx).Id, r.AccountId);
+
+    private static IResult Guard(Func<IResult> f)
+    {
+        try
+        {
+            return f();
+        }
+        catch (ClipException e)
+        {
+            return Error(e.Message, e.Status);
+        }
+    }
+
+    public static void Map(WebApplication app, ServerContext s)
+    {
+        ServerApi.Picture = id => Art(s.Social.Of(id).Picture);
+        MapFeed(app, s);
+        MapPeople(app, s);
+        MapMine(app, s);
+        MapReviews(app, s);
+    }
+
+    private static void Tell(ServerContext s, string to, PushMessage m) =>
+        _ = Task.Run(() => s.Push.SendAsync([to], m, d => s.Pairing.Devices.Any(x => x.Id == d && x.AccountId == to)));
+
+    // ------------------------------------------------------------------ the feed
+
+    private static void MapFeed(WebApplication app, ServerContext s)
+    {
+        // ?kind=clips|reviews, ?who=<account> for one person's page, ?before=<cursor> for the next part. Newest first.
+        app.MapGet("/api/social/feed", (HttpContext ctx, string? kind, string? who, string? before) =>
+        {
+            var me = Me(ctx).Id;
+            if (who != null && !s.Social.MaySee(me, who))
+            {
+                return Error("This page is private.", 403);
+            }
+            var people = who != null ? new HashSet<string> { who } : [me, .. s.Social.Following(me)];
+            var posts = new List<(string Key, Func<object> Dto)>();
+            if (kind != "reviews" && s.Clips.Enabled)
+            {
+                // What was shared: your own private clips stay on the Clips page.
+                posts.AddRange(s.Clips.All.Where(c => c.Deleted == null && !c.Private && people.Contains(c.AccountId) && ClipsApi.MaySee(s, ctx, c))
+                    .Select(c => (Key(c.Added, c.Id), (Func<object>)(() => new { type = "clip", clip = ClipsApi.Dto(s, ctx, c) }))));
+            }
+            if (kind != "clips")
+            {
+                posts.AddRange(s.Social.Reviews.Where(r => people.Contains(r.AccountId) && MaySee(s, ctx, r) && (r.Shared || who == me))
+                    .Select(r => (Key(r.Added, r.Id), (Func<object>)(() => new { type = "review", review = ReviewDto(s, ctx, r) }))));
+            }
+            var page = posts.Where(p => before == null || string.CompareOrdinal(p.Key, before) < 0).OrderByDescending(p => p.Key, StringComparer.Ordinal).Take(Part + 1).ToList();
+            return Results.Ok(new { posts = page.Take(Part).Select(p => p.Dto()).ToList(), next = page.Count > Part ? page[Part - 1].Key : null });
+        });
+
+        // Beside the feed, and the number on the tab.
+        app.MapGet("/api/social", (HttpContext ctx) =>
+        {
+            var me = Me(ctx).Id;
+            var following = s.Social.Following(me).ToHashSet();
+            return Results.Ok(new
+            {
+                requests = s.Social.Requests(me).Select(s.Accounts.Get).OfType<Account>().Select(a => PersonDto(s, ctx, a)),
+                loved = s.Social.Reviews.Where(r => r.Stars == 5 && following.Contains(r.AccountId) && MaySee(s, ctx, r)).OrderByDescending(r => r.Added)
+                    .DistinctBy(r => (r.Kind, r.Title.ToLowerInvariant(), r.Year)).Take(4).Select(r => ReviewDto(s, ctx, r)),
+                following = following.Count,
+                savefile = s.Clips.Enabled && (Me(ctx).MayUpload || Me(ctx).IsAdmin) && !s.Social.Of(me).NoSavefile,
+            });
+        });
+
+        static string Key(DateTime at, string id) => at.ToUniversalTime().ToString("yyyyMMddHHmmssfffffff", System.Globalization.CultureInfo.InvariantCulture) + "-" + id;
+    }
+
+    // ------------------------------------------------------------------ people
+
+    private static void MapPeople(WebApplication app, ServerContext s)
+    {
+        // Nobody is suggested: people are found by typing at least two letters of their name.
+        app.MapGet("/api/social/people", (HttpContext ctx, string? q) =>
+        {
+            var words = Fold(q ?? "").TrimStart('@');
+            if (words.Length < 2)
+            {
+                return Results.Ok(Array.Empty<object>());
+            }
+            return Results.Ok(s.Accounts.All.Where(a => a.Id != Me(ctx).Id)
+                .Select(a => (Account: a, At: Math.Min(At(a.Username, words), At(Fold(a.Name), words)))).Where(x => x.At < 2)
+                .OrderBy(x => x.At).ThenBy(x => x.Account.Name, StringComparer.CurrentCultureIgnoreCase).Take(20).Select(x => PersonDto(s, ctx, x.Account)));
+
+            // The name or one of its words has to start with what was typed.
+            static int At(string name, string q) => name.StartsWith(q, StringComparison.Ordinal) ? 0 : name.Split(' ', '.', '-', '_').Any(w => w.StartsWith(q, StringComparison.Ordinal)) ? 1 : 2;
+        });
+
+        app.MapGet("/api/social/people/{username}", (HttpContext ctx, string username) =>
+        {
+            if (s.Accounts.ByName(username) is not { } a)
+            {
+                return Error("There is nobody here by that name.", 404);
+            }
+            var p = s.Social.Of(a.Id);
+            var open = s.Social.MaySee(Me(ctx).Id, a.Id);
+            return Results.Ok(new
+            {
+                person = PersonDto(s, ctx, a),
+                p.Bio,
+                banner = Art(p.Banner),
+                open,
+                followers = s.Social.Followers(a.Id).Count,
+                following = s.Social.Following(a.Id).Count,
+                clips = open ? s.Clips.Enabled ? s.Clips.All.Count(c => c.AccountId == a.Id && c.Deleted == null && !c.Private) : 0 : (int?)null,
+                reviews = open ? s.Social.Reviews.Count(r => r.AccountId == a.Id && r.Shared) : (int?)null,
+                favorites = open ? p.Favorites.Select(f => FavoriteDto(s, f)) : null,
+            });
+        });
+
+        app.MapPost("/api/social/people/{id}/follow", (HttpContext ctx, string id, FollowBody b) =>
+        {
+            var me = Me(ctx);
+            if (s.Accounts.Get(id) is not { } a || a.Id == me.Id)
+            {
+                return Error("There is nobody here by that name.", 404);
+            }
+            var before = s.Social.Follows(me.Id, id);
+            var now = s.Social.Follow(me.Id, id, b.On);
+            if (before == null && now != null)
+            {
+                Tell(s, id, now == true ? new PushMessage("New follower", $"{me.Name} follows you now.", "/u/" + me.Username, "follow:" + me.Id)
+                    : new PushMessage("Follow request", $"{me.Name} wants to follow you.", "/social/people", "follow:" + me.Id));
+            }
+            return Results.Ok(PersonDto(s, ctx, a));
+        });
+
+        // Your answer to someone who asked to follow you.
+        app.MapPost("/api/social/requests/{id}", (HttpContext ctx, string id, AnswerBody b) =>
+        {
+            var me = Me(ctx);
+            if (!s.Social.Answer(me.Id, id, b.Accept) || s.Accounts.Get(id) is not { } a)
+            {
+                return Error("That request was taken back.", 404);
+            }
+            if (b.Accept)
+            {
+                Tell(s, id, new PushMessage("Request accepted", $"You follow {me.Name} now.", "/u/" + me.Username, "follow:" + me.Id));
+            }
+            return Results.Ok(PersonDto(s, ctx, a));
+        });
+
+        app.MapDelete("/api/social/followers/{id}", (HttpContext ctx, string id) =>
+        {
+            s.Social.Follow(id, Me(ctx).Id, false);
+            return Results.Ok();
+        });
+
+        // Your own lists. Other people's only show as numbers.
+        app.MapGet("/api/social/follows", (HttpContext ctx) =>
+        {
+            var me = Me(ctx).Id;
+            IEnumerable<object> List(IEnumerable<string> ids) => ids.Select(s.Accounts.Get).OfType<Account>().OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).Select(a => PersonDto(s, ctx, a));
+            return Results.Ok(new { following = List(s.Social.Following(me)), followers = List(s.Social.Followers(me)), asked = List(s.Social.Asked(me)) });
+        });
+
+        app.MapGet("/api/social/img/{name}", (HttpContext ctx, string name) =>
+        {
+            var file = Path.Combine(s.Social.Folder, name);
+            if (!Social.IsPictureName(name) || !File.Exists(file))
+            {
+                return Results.NotFound();
+            }
+            ctx.Response.Headers.CacheControl = "private, max-age=2592000, immutable";
+            return Results.File(file, Path.GetExtension(name) switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" });
+        });
+    }
+
+    private static object FavoriteDto(ServerContext s, Favorite f) => new { f.ItemId, f.Title, f.Year, poster = Poster(s, f.Poster), page = Here(f.ItemId, "movie", f.Title, f.Year)?.Id ?? Here(f.ItemId, "show", f.Title, f.Year)?.Id ?? (Discover.IsDatabaseId(f.ItemId) ? f.ItemId : null) };
+
+    private static string Fold(string s) =>
+        string.Concat(s.Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD).Where(ch => char.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark));
+
+    // ------------------------------------------------------------------ your own page
+
+    private static void MapMine(WebApplication app, ServerContext s)
+    {
+        object Mine(HttpContext ctx)
+        {
+            var p = s.Social.Of(Me(ctx).Id);
+            return new { p.Bio, p.Private, p.HideDates, picture = Art(p.Picture), banner = Art(p.Banner), favorites = p.Favorites.Select(f => FavoriteDto(s, f)), savefile = !p.NoSavefile };
+        }
+
+        app.MapGet("/api/social/me", (HttpContext ctx) => Results.Ok(Mine(ctx)));
+
+        app.MapPut("/api/social/me", (HttpContext ctx, PageBody b) =>
+        {
+            s.Social.Change(Me(ctx).Id, p => p with
+            {
+                Bio = b.Bio == null ? p.Bio : Clips.Clean(b.Bio.ReplaceLineEndings(" "), Social.MaxBio) ?? "",
+                Private = b.Private ?? p.Private,
+                HideDates = b.HideDates ?? p.HideDates,
+                NoSavefile = b.Savefile is { } show ? !show : p.NoSavefile,
+                Favorites = b.Favorites == null ? p.Favorites : b.Favorites.Distinct().Take(Social.MaxFavorites).Select(id => Pick(id, p)).OfType<Favorite>().ToList(),
+            });
+            return Results.Ok(Mine(ctx));
+
+            static Favorite? Pick(string id, SocialProfile p) =>
+                Cur.Host.Library.Find(id) is { Kind: MediaKind.Movie or MediaKind.Show } i ? new Favorite(i.Id, i.Title, i.Year, i.PosterUrl)
+                : p.Favorites.FirstOrDefault(f => f.ItemId == id)
+                ?? (Cur.Host.Tickets.Of(id) is { } t ? new Favorite(t.ItemId, t.Title, t.Year, t.PosterUrl) : null);
+        });
+
+        foreach (var (path, banner) in new[] { ("/api/social/me/picture", false), ("/api/social/me/banner", true) })
+        {
+            app.MapPut(path, async (HttpContext ctx) =>
+            {
+                using var ms = new MemoryStream();
+                var buf = new byte[81920];
+                int n;
+                while ((n = await ctx.Request.Body.ReadAsync(buf, ctx.RequestAborted)) > 0)
+                {
+                    if (ms.Length + n > MaxPicture)
+                    {
+                        return Error("That picture is too big.", 413);
+                    }
+                    ms.Write(buf, 0, n);
+                }
+                return Guard(() =>
+                {
+                    var file = s.Social.SavePicture(ms.ToArray());
+                    s.Social.Change(Me(ctx).Id, p => banner ? p with { Banner = file } : p with { Picture = file });
+                    return Results.Ok(Mine(ctx));
+                });
+            });
+            app.MapDelete(path, (HttpContext ctx) =>
+            {
+                s.Social.Change(Me(ctx).Id, p => banner ? p with { Banner = null } : p with { Picture = null });
+                return Results.Ok(Mine(ctx));
+            });
+        }
+    }
+
+    // ------------------------------------------------------------------ reviews
+
+    private static void MapReviews(WebApplication app, ServerContext s)
+    {
+        object TicketDto(Ticket t) => new { t.ItemId, t.Title, t.Year, poster = Poster(s, t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director, t.Note, t.Marked, inLibrary = Cur.Host.Library.Find(t.ItemId) != null };
+
+        // What the rating screen opens with: the ticket, and what was written before.
+        app.MapGet("/api/social/review", (HttpContext ctx, string id, int? number) =>
+        {
+            var ticket = TicketOf(id, number);
+            var review = s.Social.ReviewOf(Me(ctx).Id, id, ticket?.Number ?? 0);
+            return Results.Ok(new { ticket = ticket == null ? null : TicketDto(ticket), review = review == null ? null : ReviewDto(s, ctx, review) });
+        });
+
+        app.MapPost("/api/social/reviews", async (HttpContext ctx, ReviewBody b) =>
+        {
+            var me = Me(ctx);
+            var item = Cur.Host.Library.Find(b.ItemId);
+            var stars = Math.Clamp(b.Stars, 0, 5);
+            var text = Clips.Clean(b.Text, Social.MaxText);
+            if (stars == 0 && text == null)
+            {
+                return Error("Give it some stars, or write something.");
+            }
+            if (item?.Kind == MediaKind.Show)
+            {
+                await RateAsync(item, stars);
+                var r = s.Social.Put(new Review { Id = Social.NewId(), AccountId = me.Id, ItemId = item.Id, Kind = "show", Title = item.Title, Year = item.Year, PosterUrl = item.PosterUrl, Genre = item.Genres.FirstOrDefault(), Stars = stars, Text = text, Shared = b.Share });
+                return Results.Ok(new { ticket = (object?)null, review = ReviewDto(s, ctx, r) });
+            }
+            var ticket = TicketOf(b.ItemId, b.Number);
+            if (ticket == null && item is { Kind: MediaKind.Movie })
+            {
+                // Reviewing a movie says it was seen: it gets its ticket.
+                if (!Cur.Host.Library.IsWatched(item))
+                {
+                    Cur.Cinema.Mark(item, true);
+                }
+                ticket = Cur.Host.Tickets.Of(item.Id) ?? Cur.Host.Tickets.Add(item, DateTime.Now, marked: true);
+            }
+            if (ticket == null)
+            {
+                return Error("Only movies and shows can be reviewed.", 404);
+            }
+            var latest = Cur.Host.Tickets.Of(ticket.ItemId)?.Number == ticket.Number;
+            var had = s.Social.ReviewOf(me.Id, ticket.ItemId, ticket.Number);
+            // Kept to yourself, the words go on your ticket in Memories. A note already there is never shown to anyone.
+            ticket = Cur.Host.Tickets.Edit(ticket.ItemId, ticket.Number, stars, b.Share ? null : text is { Length: > TicketBox.MaxNote } ? text[..TicketBox.MaxNote] : text) ?? ticket;
+            if (item != null && latest)
+            {
+                await RateAsync(item, stars);
+            }
+            if (!b.Share)
+            {
+                if (had != null)
+                {
+                    s.Social.Remove(had.Id);
+                }
+                return Results.Ok(new { ticket = TicketDto(ticket), review = (object?)null });
+            }
+            var shared = s.Social.Put(new Review
+            {
+                Id = Social.NewId(), AccountId = me.Id, ItemId = ticket.ItemId, Kind = "movie", Title = ticket.Title, Year = ticket.Year, PosterUrl = ticket.PosterUrl, Genre = ticket.Genre,
+                Stars = stars, Text = text, Number = ticket.Number, Seat = ticket.Seat, When = ticket.When, Runtime = ticket.Runtime, Marked = ticket.Marked,
+            });
+            return Results.Ok(new { ticket = TicketDto(ticket), review = (object?)ReviewDto(s, ctx, shared) });
+        });
+
+        app.MapDelete("/api/social/reviews/{id}", (HttpContext ctx, string id) =>
+        {
+            if (s.Social.Review(id) is not { } r || !MaySee(s, ctx, r))
+            {
+                return Results.Ok();
+            }
+            if (r.AccountId != Me(ctx).Id && !Me(ctx).IsAdmin)
+            {
+                return Error("Only the person who wrote a review, or an admin, can delete it.", 403);
+            }
+            s.Social.Remove(id);
+            return Results.Ok();
+        });
+
+        IResult On(HttpContext ctx, string id, Func<Review, IResult> f) => Guard(() =>
+            s.Social.Review(id) is { } r && MaySee(s, ctx, r) ? f(r) : Error("That review isn't here any more.", 404));
+        IResult Now(HttpContext ctx, Review? r) => r == null ? Error("That review isn't here any more.", 404) : Results.Ok(ReviewDto(s, ctx, r));
+
+        app.MapGet("/api/social/reviews/{id}", (HttpContext ctx, string id) => On(ctx, id, r => Results.Ok(ReviewDto(s, ctx, r))));
+        app.MapPost("/api/social/reviews/{id}/like", (HttpContext ctx, string id, ClipLikeBody b) => On(ctx, id, _ => Now(ctx, s.Social.Like(id, Me(ctx).Id, b.On))));
+        app.MapGet("/api/social/reviews/{id}/comments", (HttpContext ctx, string id) =>
+            On(ctx, id, r => Results.Ok(r.Comments.AsEnumerable().Reverse().Select(x => ClipsApi.CommentDto(s, ctx, r.AccountId, x)))));
+        app.MapPost("/api/social/reviews/{id}/comments", (HttpContext ctx, string id, ClipCommentBody b) => On(ctx, id, _ => Now(ctx, s.Social.Comment(id, Me(ctx), b.Text))));
+        app.MapDelete("/api/social/reviews/{id}/comments/{cid}", (HttpContext ctx, string id, string cid) => On(ctx, id, r =>
+            r.Comments.FirstOrDefault(x => x.Id == cid) is { } x && !ClipsApi.MayUncomment(ctx, r.AccountId, x)
+                ? Error("You can only delete your own comments.", 403)
+                : Now(ctx, s.Social.Uncomment(id, cid))));
+    }
+
+    private static Ticket? TicketOf(string id, int? number) =>
+        number is { } n && n > 0 ? Cur.Host.Tickets.All.FirstOrDefault(t => t.ItemId == id && t.Number == n) : Cur.Host.Tickets.Of(id);
+
+    /// <summary>The same stars on the media server, which may not answer.</summary>
+    private static async Task RateAsync(MediaItem item, int stars)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await Cur.Host.Library.RateAsync(item, stars, cts.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            Lightcone.Host.AppLog.Warn($"web: rating {item.Id}: {e.Message}");
+        }
+    }
+}

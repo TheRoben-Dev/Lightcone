@@ -51,7 +51,7 @@ public static class LightconeServerFlow
         });
     }
 
-    /// <summary>Who's watching: PIN for accounts with one, password for admins without a PIN.</summary>
+    /// <summary>Who's watching: switching to someone else takes their password.</summary>
     public static void Pick(Main app, ServerProfile p)
     {
         void Select(string? pin, string? password) =>
@@ -60,9 +60,9 @@ public static class LightconeServerFlow
         {
             app.Push(new TextEntryPage($"PIN for {p.Name}", "", pin => Select(pin, null), "Four digits.", secret: true));
         }
-        else if (p.HasPassword && p.Role is "owner" or "admin")
+        else if (p.HasPassword && p.Id != app.Host!.LightconeServer.State?.AccountId)
         {
-            app.Push(new TextEntryPage($"Password for {p.Name}", "", pw => Select(null, pw), "Admins confirm with their password (or set a PIN in the web app).", secret: true));
+            app.Push(new TextEntryPage($"Password for {p.Name}", "", pw => Select(null, pw), "The password for the server's site.", secret: true));
         }
         else
         {
@@ -168,7 +168,7 @@ public partial class LightconeServerProfilesPage : Screen
         foreach (var p in _profiles)
         {
             var profile = p;
-            var lockText = p.HasPin ? "PIN" : p.HasPassword && p.Role is "owner" or "admin" ? "Password" : "";
+            var lockText = p.HasPin ? "PIN" : p.HasPassword ? "Password" : "";
             var row = new ListRow(p.Name, Roles.GetValueOrDefault(p.Role, p.Role), p.Id == current ? "Watching now" : lockText,
                 p.Id == current ? UiTheme.Good : UiTheme.Dim, leading: Avatar(p), onPress: () => LightconeServerFlow.Pick(App, profile), help: $"{p.Name} ({Roles.GetValueOrDefault(p.Role, p.Role)})");
             row.SetMeta(PosterTile.NoHelp, true);

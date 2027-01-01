@@ -67,9 +67,10 @@ animeLists.Changed += () =>
 };
 var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
 var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
+var social = new Social(opts.DataDir);
 clips.Start();
 var googleCast = new GoogleCast(opts, hostHelper, http);
-var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys);
+var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push);
 
 if (!accounts.Any)
 {
@@ -254,6 +255,12 @@ app.Use(async (ctx, next) =>
             return;
         }
         await next();
+        return;
+    }
+    if (account.NeedsPassword && !ServerContext.IsPasswordPath(path))
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = "set-password" });
         return;
     }
     if (ServerContext.IsAdminPath(path, ctx.Request.Method) && !account.IsAdmin)
@@ -622,6 +629,7 @@ app.MapPut("/api/memories", async (MemoryBody b) =>
     {
         await RateOnServer(b.Id, Math.Clamp(stars, 0, 5));
     }
+    social.Follow(Cur.Account.Id, t);
     return Results.Ok(TicketDto(t));
 });
 
@@ -634,6 +642,10 @@ app.MapPost("/api/rate", async (RateBody b) =>
     var stars = Math.Clamp(b.Stars, 0, 5);
     Cur.Host.Tickets.Rate(b.Id, stars);
     await RateOnServer(b.Id, stars);
+    if (Cur.Host.Tickets.Of(b.Id) is { } rated)
+    {
+        social.Follow(Cur.Account.Id, rated);
+    }
     return Results.Ok(Cur.Host.Tickets.Of(b.Id) is { } t ? TicketDto(t) : null);
 });
 
@@ -1267,7 +1279,7 @@ IResult Page(HttpContext ctx)
 }
 app.MapFallback(Page);
 // The fallback skips paths that look like a file, but an item's id can hold a file name.
-foreach (var page in new[] { "item", "play", "cast" })
+foreach (var page in new[] { "item", "play", "cast", "u" })
 {
     app.MapGet($"/{page}/{{**id}}", Page);
 }
@@ -1444,7 +1456,7 @@ internal static class Cli
             }
             using var doc = JsonDocument.Parse(text);
             Console.WriteLine($"New password for {username}: {doc.RootElement.GetProperty("password").GetString()}");
-            Console.WriteLine("Sign in with it and change it under Account.");
+            Console.WriteLine("Sign in with it; the site then asks for a new one.");
             return 0;
         }
         catch (HttpRequestException e)
