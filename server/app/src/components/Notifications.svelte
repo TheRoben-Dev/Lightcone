@@ -17,7 +17,7 @@
   let busy = $state(false);
   let blocked = $state(works && Notification.permission === 'denied');
 
-  const what = $derived(app.isAdmin ? 'Requests, comments, followers, votes and new accounts.' : 'Comments, followers, votes and titles you asked for.');
+  const what = $derived(app.isAdmin ? 'Requests, comments, followers, votes and new accounts.' : 'Comments, followers, votes and titles you want.');
   const problem = $derived(
     !window.isSecureContext
       ? app.isAdmin

@@ -49,8 +49,9 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Online subtitles:** Jellyfin has no subtitle source of its own. Connect a free
   [OpenSubtitles](https://www.opensubtitles.com) account in Settings › Server › Online subtitles; Lightcone installs Jellyfin's
   official OpenSubtitles plugin and restarts Jellyfin once. OpenSubtitles limits how many subtitles an account downloads per day.
-- **Requests and notifications:** titles that aren't in the library get a Request button. The owner and
-  admins see requests under Search › Requests. Notifications are turned on per device there or in Settings ›
+- **Requests and notifications:** titles that aren't in the library get a Request button. Everyone
+  sees the open requests under Notifications › Requests and on the Search page, and can vote for them. The owner and
+  admins also see who asked, and answer them there. Notifications are turned on per device there or in Settings ›
   Account; they need the https address (see [below](#an-https-address-with-tailscale)), and on iPhone and iPad
   the Home Screen app, added from that address. They go through the browser maker's push service, encrypted end to end.
 - **On the TV:** the screen button on a movie, episode or in the player lists Chromecasts and Google TVs on the

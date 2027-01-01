@@ -7,6 +7,7 @@
   import Poster from '../components/Poster.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PersonRow from '../components/PersonRow.svelte';
+  import RequestRow from '../components/RequestRow.svelte';
   import Row from '../components/Row.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
@@ -160,7 +161,7 @@
     {#each info.genres as g (g.id)}<button class="chip" onclick={() => browse(g.id)}>{g.name}</button>{/each}
   </div>
   {#if trouble}<p transition:fold class="dim msg">{trouble}</p>{/if}
-  {#each rows ?? [] as r (r.id)}<Row title={r.title} items={r.items} onmore={() => browse(r.id)} />{/each}
+  {#each rows ?? [] as r, i (r.id)}<Row title={r.title} items={r.items} onmore={() => browse(r.id)} />{#if i === 0}<RequestRow />{/if}{/each}
   {#if !rows}
     <div transition:fold class="wait">{#each { length: 8 } as _}<div class="skeleton"></div>{/each}</div>
   {/if}

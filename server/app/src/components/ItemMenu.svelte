@@ -5,11 +5,19 @@
   import { menu } from '../lib/menu.svelte';
   import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow, seenElsewhere, writeReview } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
+  import { requests } from '../lib/requests.svelte';
   import { tv } from '../lib/tv';
 
   import { moveAnime } from '../lib/anime';
 
   const item = $derived(menu.item);
+  // Asked for already: a vote, instead of asking once more.
+  const wish = $derived(item?.source === 'tmdb' && item.request === 'open' ? requests.open.find((r) => 'tmdb:' + r.id === item.id) : undefined);
+  $effect(() => { if (item?.source === 'tmdb' && item.request === 'open') void requests.load(); });
+  async function vote(r: NonNullable<typeof wish>) {
+    if (await requests.vote(r.id, r.title, !r.mine) && !r.mine) app.notify(`You voted for “${r.title}”`, 'good');
+    app.dirty++;
+  }
   async function move(id: string, to: boolean) {
     menu.close();
     try {
@@ -40,6 +48,8 @@
       <button class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>
       {#if item.source === 'tmdb' && item.request !== 'open'}
         <button transition:fold class="row" onclick={() => run(() => requestTitle(item.id, item.title))}><Icon name="bell" /><span>Request</span></button>
+      {:else if wish}
+        <button transition:fold class="row" onclick={() => { const r = wish; run(() => vote(r)); }}><Icon name={wish.mine ? 'check' : 'send'} /><span>{wish.mine ? 'Take your vote back' : 'Vote for it'}</span></button>
       {/if}
       {#if item.source === 'tmdb' && item.kind === 'movie' && (item.watched || (item.year ?? 9999) <= new Date().getFullYear())}
         <button transition:fold class="row" onclick={() => run(() => seenElsewhere(item))}><Icon name={item.watched ? 'ticket' : 'check'} /><span>{item.watched ? 'Open the memory' : 'I’ve seen it'}</span></button>

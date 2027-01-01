@@ -20,6 +20,7 @@ if (tv.on) {
   focus.init();
   shellUpdates.init();
 }
+import { notices } from './lib/notices.svelte';
 import { music } from './lib/music.svelte';
 
 // iOS only lets audio start inside a user gesture: unlock the sound engine on the first touch.
@@ -55,6 +56,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.().catch(() => {});
   // A tapped notification opens its page in the window that is already there.
   navigator.serviceWorker?.addEventListener('message', (e) => {
+    if (e.data?.type === 'open' && e.data.path === '/requests') notices.tab = 'requests';
     if (e.data?.type === 'open' && (e.data.path === '/notifications' || e.data.path === '/requests')) app.notices = true;
     else if (e.data?.type === 'open' && typeof e.data.path === 'string' && e.data.path.startsWith('/')) app.navigate(e.data.path);
   });

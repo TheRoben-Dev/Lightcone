@@ -19,6 +19,7 @@ public static class NoticesApi
                 unseen = items.Count(x => !x.Notice.Seen),
                 follows = s.Social.Requests(me.Id).Count(id => s.Accounts.Get(id) != null),
                 titles = s.Discover.Open(me),
+                wishes = s.Discover.Wishes(me),
                 polls = PollsApi.Waiting(s, me),
             });
         });

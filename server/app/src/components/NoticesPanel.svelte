@@ -4,7 +4,7 @@
   import { tv } from '../lib/tv';
   import { growIn, shrinkOut, steady } from '../lib/motion';
   import Icon from './Icon.svelte';
-  import NoticeList from './NoticeList.svelte';
+  import NoticeTabs from './NoticeTabs.svelte';
   import Sheet from './Sheet.svelte';
 
   const beside = $derived(app.size === 'regular' && !tv.on);
@@ -31,10 +31,10 @@
       <h3 class="label">Notifications</h3>
       <button class="btn round ghost" onclick={close} aria-label="Close"><Icon name="x" size={18} /></button>
     </header>
-    <div class="body"><NoticeList /></div>
+    <div class="body"><NoticeTabs /></div>
   </div>
 {/if}
-<Sheet open={app.notices && !beside} onclose={close} title="Notifications"><NoticeList /></Sheet>
+<Sheet open={app.notices && !beside} onclose={close} title="Notifications"><NoticeTabs /></Sheet>
 
 <style>
   .pop {

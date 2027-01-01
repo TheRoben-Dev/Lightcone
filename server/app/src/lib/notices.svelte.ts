@@ -1,5 +1,6 @@
 // Notifications: what happened to you, what waits for your answer, and votes on what to remove.
 import { api, del, get, post } from './api';
+import { requests } from './requests.svelte';
 import { app } from './store.svelte';
 import type { Review } from './social.svelte';
 
@@ -30,7 +31,7 @@ export interface Poll {
   by: Review['by']; /** The titles you can do without; null before you answered. */ mine?: string[] | null;
   voted: number; voters: number; options: SpaceTitle[];
 }
-interface Got { items: Notice[]; unseen: number; follows: number; titles: number; polls: number }
+interface Got { items: Notice[]; unseen: number; follows: number; titles: number; /** Open requests to see and vote on; null when titles can't be asked for. */ wishes?: number | null; polls: number }
 
 export const pollApi = {
   space: () => get<{ titles: SpaceTitle[]; disks: { path: string; total: number; free: number; network: boolean }[] }>('/api/admin/space'),
@@ -45,6 +46,8 @@ class Notices {
   polls = $state.raw<Poll[]>([]);
   /** The number on the bell. */
   readonly count = $derived(this.got ? this.got.unseen + this.got.follows + this.got.titles + this.got.polls : 0);
+  /** Which side of the pop-up shows. */
+  tab = $state<'news' | 'requests'>('news');
   /** An admin is picking titles to ask about. */
   asking = $state(false);
   private run = 0;
@@ -83,6 +86,8 @@ class Notices {
     this.got = null;
     this.polls = [];
     this.asking = false;
+    this.tab = 'news';
+    requests.reset();
   }
 }
 export const notices = new Notices();

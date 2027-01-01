@@ -101,9 +101,10 @@
     app.playing = playing;
     if (playing) app.notices = false;
   });
-  // A tapped notification can open /notifications (/requests before 1.1): Home, with the pop-up over it.
+  // A tapped notification can open /notifications or /requests: Home, with that side of the pop-up over it.
   $effect(() => {
     if ((app.route.name !== 'notifications' && app.route.name !== 'requests') || !hello?.account) return;
+    if (app.route.name === 'requests') notices.tab = 'requests';
     // Once this page is drawn: a page can't be swapped in the middle of drawing one.
     queueMicrotask(() => {
       app.navigate('/', true);

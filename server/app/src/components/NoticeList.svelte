@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Notifications: what waits for your answer on top, then what happened. Title requests are there for admins only.
+  // Notifications: what waits for your answer on top, then what happened. Title requests have the other tab.
   import { untrack } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { notices } from '../lib/notices.svelte';
@@ -10,7 +10,6 @@
   import NoticeLine from './NoticeLine.svelte';
   import Notifications from './Notifications.svelte';
   import PollCard from './PollCard.svelte';
-  import RequestList from './RequestList.svelte';
   import Requests from './Requests.svelte';
 
   const items = $derived(notices.got?.items ?? []);
@@ -31,14 +30,12 @@
     });
   });
   let shown = $state(25);
-  let titles = $state(0);
-  const empty = $derived(!!notices.got && !items.length && !notices.polls.length && !social.info?.requests.length && !titles);
+  const empty = $derived(!!notices.got && !items.length && !notices.polls.length && !social.info?.requests.length);
 </script>
 
 <div class="wrap">
   {#each notices.polls.filter((p) => p.open) as p (p.id)}<PollCard poll={p} />{/each}
   <Requests />
-  {#if app.isAdmin}<RequestList bind:total={titles} />{/if}
   {#if items.length}
     <div transition:fold class="list" use:flow>
       {#each items.slice(0, shown) as n (n.id)}<NoticeLine {n} fresh={news.includes(n.id)} />{/each}

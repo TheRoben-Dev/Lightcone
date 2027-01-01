@@ -11,6 +11,7 @@
   import Row from '../components/Row.svelte';
   import CaseBundle from '../components/CaseBundle.svelte';
   import Poster from '../components/Poster.svelte';
+  import { requests, votesOf } from '../lib/requests.svelte';
   import { app, itemPath } from '../lib/store.svelte';
   import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList, seenElsewhere, writeReview } from '../lib/actions';
   import { tileColor } from '../lib/themes';
@@ -214,6 +215,14 @@
     await requestTitle(about.id, title, seasons);
     asking = false;
   }
+  /** It's asked for already: one more who wants it. */
+  async function vote() {
+    if (!about || asking) return;
+    asking = true;
+    if (await requests.vote(about.id.replace(/^tmdb:/, ''), title, true)) app.notify(`You voted for “${title}”`, 'good');
+    app.dirty++;
+    asking = false;
+  }
   async function takeBack() {
     if (!about || asking) return;
     asking = true;
@@ -295,9 +304,9 @@
         {/if}
         {#if item.source === 'tmdb' && about}
           {#if asked?.mine}
-            <button in:appear class="btn big on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={18} />Requested</button>
+            <button in:appear class="btn big on" disabled={asking} onclick={takeBack} title="Take your vote back"><Icon name="check" size={18} />Requested{#if asked.votes > 1}<span class="vn" title={votesOf(asked.votes)}>{asked.votes}</span>{/if}</button>
           {:else}
-            <button in:appear class="btn primary big" disabled={asking} onclick={() => ask()}><Icon name="bell" size={18} />{asked ? 'Request it too' : 'Request'}</button>
+            <button in:appear class="btn primary big" disabled={asking} onclick={() => (asked ? vote() : ask())}><Icon name={asked ? 'send' : 'bell'} size={18} />{asked ? 'Vote for it' : 'Request'}{#if asked}<span class="vn" title={votesOf(asked.votes)}>{asked.votes}</span>{/if}</button>
           {/if}
         {/if}
         {#if canHaveSeen}
@@ -344,6 +353,7 @@
           <span class="dim">{said.reviews.length === 1 ? 'from 1 person you follow' : `from ${said.reviews.length} people you follow`}</span>
         </button>
       {/if}
+      {#if asked && !asked.mine && item.source === 'tmdb'}<p transition:fold class="credit">This is already requested. Your vote moves it up the list.</p>{/if}
       {#if about?.request?.status === 'declined' && item.source === 'tmdb'}<p transition:fold class="dim credit">An earlier request for this was declined.</p>{/if}
       {#if missing.length && !guide?.order.some((s) => s.kind === 'season' && !s.owned)}
         <div transition:fold class="missing panel">
@@ -351,7 +361,7 @@
           {#if askedMissing && asked?.mine}
             <button in:appear class="btn on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={16} />Requested</button>
           {:else}
-            <button in:appear class="btn" disabled={asking} onclick={() => ask(missing)}><Icon name="bell" size={16} />Request {missing.length === 1 ? 'it' : 'them'}</button>
+            {#if askedMissing && asked}<button in:appear class="btn" disabled={asking} onclick={vote}><Icon name="send" size={16} />Vote for it<span class="vn" title={votesOf(asked.votes)}>{asked.votes}</span></button>{:else}<button in:appear class="btn" disabled={asking} onclick={() => ask(missing)}><Icon name="bell" size={16} />Request {missing.length === 1 ? 'it' : 'them'}</button>{/if}
           {/if}
         </div>
       {/if}
@@ -523,6 +533,7 @@
 {#if page?.canCast && target}<CastSheet open={casting} item={target} apps={!page.item.id.startsWith('local-')} position={resumable ? (target.position ?? 0) : 0} onclose={() => (casting = false)} />{/if}
 
 <style>
+  .vn { min-width: 22px; padding: 1px 6px; border-radius: 11px; background: color-mix(in srgb, currentColor 18%, transparent); font-size: 12.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
   .eptalk { max-width: 760px; margin-bottom: 28px; padding: 0 var(--gutter); }
   .eptalk h2 { margin: 0 0 12px; font-size: 19px; }
   .epname { margin: -4px 0 14px; font-size: 14.5px; }

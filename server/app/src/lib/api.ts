@@ -79,7 +79,7 @@ export interface About {
   releaseDate?: string | null;
   seasons: { number: number; title: string; year?: number | null; episodes: number; poster?: string | null; owned: boolean }[];
   missing: number[];
-  request?: { status: string; seasons: number[]; mine: boolean } | null;
+  request?: { status: string; seasons: number[]; mine: boolean; votes: number } | null;
 }
 export interface Discover { ready: boolean; genres: { id: string; name: string }[]; openRequests: number }
 export interface DiscoverPage { title: string; kind: string; both: boolean; items: Item[]; page: number; pages: number }
@@ -95,8 +95,11 @@ export interface MediaRequest {
   asked: string;
   status: 'open' | 'declined' | 'available';
   closed?: string | null;
+  /** Names, for admins only. */
   people: string[];
+  /** You asked for it or voted for it. */
   mine: boolean;
+  votes: number;
 }
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
@@ -280,6 +283,7 @@ export const api = {
   clearSubAccount: () => del<SubAccount>('/api/admin/subtitles'),
   requests: () => get<MediaRequest[]>('/api/requests'),
   request: (id: string, seasons: number[] = []) => post<MediaRequest>('/api/requests', { id, seasons }),
+  voteRequest: (id: string, on: boolean) => post<MediaRequest | null>('/api/requests/vote', { id, on }),
   withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),
   closeRequest: (id: string, status: 'declined' | 'available' | 'removed') => post('/api/admin/requests', { id, status }),
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),

@@ -8,6 +8,7 @@ namespace Lightcone.Web;
 
 public sealed record KeyBody(string? Key);
 public sealed record RequestBody(string Id, List<int>? Seasons);
+public sealed record RequestVoteBody(string Id, bool On);
 public sealed record RequestStatusBody(string Id, string Status);
 public sealed record PushBody(string? Endpoint, string? P256dh, string? Auth);
 
@@ -231,7 +232,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             releaseDate = release,
             seasons,
             missing = mine == null ? [] : MissingSeasons(d, mine),
-            request = r == null ? null : new { r.Status, r.Seasons, mine = r.People.Contains(Cur.Account.Id) },
+            request = r == null ? null : new { r.Status, r.Seasons, mine = r.People.Contains(Cur.Account.Id), votes = Votes(r) },
         };
     }
 
@@ -494,6 +495,21 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
 
     // ---------------- requests ----------------
 
+    /// <summary>People who left don't count.</summary>
+    private int Votes(MediaRequest r) => r.People.Count(p => accounts.Get(p) != null);
+
+    /// <summary>Open requests are for everyone to see and vote on, but only admins see who wants what. Answered ones are the admins' own record,
+    /// and a kids account sees only what it asked for.</summary>
+    private IEnumerable<MediaRequest> Visible(Account me) =>
+        requests.All.Where(r => me.IsAdmin || (me.Role == Role.Kids ? r.People.Contains(me.Id) : true) && r.IsOpen);
+
+    /// <summary>Most wanted first, and of those the one that has waited longest.</summary>
+    private IEnumerable<MediaRequest> Wanted(Account me) =>
+        Visible(me).OrderByDescending(r => r.IsOpen).ThenByDescending(r => r.IsOpen ? Votes(r) : 0).ThenBy(r => r.IsOpen ? r.Asked.Ticks : -(r.Closed ?? r.Asked).Ticks);
+
+    /// <summary>How many open requests there are to see. Null when titles can't be asked for here.</summary>
+    internal int? Wishes(Account me) => Visible(me).Count(r => r.IsOpen) is var n && (n > 0 || tmdb.Ready) ? n : null;
+
     private object RequestDto(MediaRequest r, Account me)
     {
         MediaItem? mine = Parse(Prefix + r.Id) is { } t ? _index.Find(Cur.Host.Library, t.Kind, t.Id, r.Title, null, r.Year) : null;
@@ -503,6 +519,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             itemId = mine?.Id ?? Prefix + r.Id,
             people = me.IsAdmin ? r.People.Select(p => accounts.Get(p)?.Name ?? "Someone who left") : [],
             mine = r.People.Contains(me.Id),
+            votes = Votes(r),
         };
     }
 
@@ -512,7 +529,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         {
             await CheckArrivedAsync();
             var me = Me(ctx);
-            return Results.Ok(requests.All.Where(r => me.IsAdmin || r.People.Contains(me.Id)).Select(r => RequestDto(r, me)));
+            return Results.Ok(Wanted(me).Select(r => RequestDto(r, me)));
         });
 
         app.MapPost("/api/requests", async (HttpContext ctx, RequestBody b, CancellationToken ct) =>
@@ -536,7 +553,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                     return Error("That’s already in Lightcone.");
                 }
             }
-            if (requests.All.Count(r => r.IsOpen && r.People.Contains(me.Id)) >= 50)
+            if (requests.All.Count(r => r.IsOpen && r.People[0] == me.Id && r.Id != t.Key) >= 50)
             {
                 return Error("You have 50 open requests. Take one back before asking for more.");
             }
@@ -545,9 +562,18 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             {
                 AppLog.Info($"requests: {me.Username} asked for {t.Key}");
                 var admins = accounts.All.Where(a => a.IsAdmin).Select(a => a.Id).ToList();
-                Notify(admins, new PushMessage("New request", $"{me.Name} would like {Describe(made with { Seasons = seasons })}", "/notifications", "request:" + made.Id));
+                Notify(admins, new PushMessage("New request", $"{me.Name} would like {Describe(made with { Seasons = seasons })}", "/requests", "request:" + made.Id));
             }
             return Results.Ok(RequestDto(made, me));
+        });
+
+        // Wanting what someone already asked for is a vote. It tells nobody.
+        app.MapPost("/api/requests/vote", (HttpContext ctx, RequestVoteBody b) =>
+        {
+            var me = Me(ctx);
+            return Visible(me).Any(r => r.Id == b.Id) && requests.Vote(b.Id, me.Id, b.On)
+                ? Results.Ok(requests.Get(b.Id) is { } r ? RequestDto(r, me) : null)
+                : Error("That request isn’t open any more.", 404);
         });
 
         app.MapDelete("/api/requests", (HttpContext ctx, string id) =>
