@@ -6,7 +6,11 @@ public sealed record ClipConnectBody(string? Code, string? App, string? DeviceNa
 /// <summary>Only the fields that are sent change; an empty text clears one.</summary>
 public sealed record ClipEditBody(string? Title, ClipGame? Game, string? Description, List<string>? Tags, bool? Private = null);
 public sealed record ClipLikeBody(bool On);
-public sealed record ClipCommentBody(string? Text);
+/// <param name="To">The comment it answers.</param>
+public sealed record ClipCommentBody(string? Text, string? To = null);
+public sealed record ClipWithBody(List<string>? People);
+/// <param name="State">See <see cref="ClipTag"/>: "shown", "quiet" or "off".</param>
+public sealed record ClipTagBody(string State);
 /// <param name="Action">"delete", "restore", "private", "public" or "game" (sets <paramref name="Game"/>, empty clears it).</param>
 public sealed record ClipBatchBody(List<string>? Ids, string? Action, string? Game);
 public sealed record ClipSettingsBody(bool Enabled, string? Folder, long? MaxBytes);
@@ -69,22 +73,14 @@ public static class ClipsApi
             // The latest few others by name; the person's own like is in liked.
             likers = c.Likes.Where(x => x != Me(ctx).Id).Reverse().Select(x => s.Accounts.Get(x)?.Name).OfType<string>().Take(2).ToList(),
             comments = c.Comments.Count,
-            lately = c.Comments.TakeLast(2).Select(x => CommentDto(s, ctx, c.AccountId, x)).ToList(),
+            lately = c.Comments.TakeLast(2).Select(x => Talk.CommentDto(s, ctx, c.AccountId, "clip:" + c.Id, x)).ToList(),
+            awards = Talk.AwardsDto(s, "clip:" + c.Id, Me(ctx).Id),
+            with = c.With.Where(t => t.State != "off" && s.Accounts.Get(t.AccountId) != null).Select(t => SocialApi.By(s, t.AccountId)),
+            // Your own tag: "asked" until you say whether the clip shows on your page.
+            tagged = c.With.FirstOrDefault(t => t.AccountId == Me(ctx).Id) is { } tag && tag.State != "off" ? tag.State : null,
+            pinned = s.Social.Of(Me(ctx).Id).Shelf.Contains("clip:" + c.Id),
             deleted = c.Deleted,
             goneAt = c.Deleted + Clips.TrashLife,
-        };
-    }
-
-    internal static object CommentDto(ServerContext s, HttpContext ctx, string ownerId, ClipComment x)
-    {
-        return new
-        {
-            x.Id,
-            x.Text,
-            x.At,
-            by = SocialApi.By(s, x.AccountId, x.AccountName),
-            mine = x.AccountId == Me(ctx).Id,
-            canDelete = MayUncomment(ctx, ownerId, x),
         };
     }
 
@@ -261,6 +257,7 @@ public static class ClipsApi
         }));
 
         MapTalking(app, s);
+        MapPlayers(app, s);
 
         // Several at once, from the Clips page. Clips that aren't the person's own are left alone and counted as skipped;
         // only restoring follows the Recently deleted list, where admins find other people's public clips too.
@@ -351,13 +348,13 @@ public static class ClipsApi
 
         // Newest first, as the site shows them.
         app.MapGet("/api/clips/{id}/comments", (HttpContext ctx, string id) =>
-            On(ctx, id, c => Results.Ok(c.Comments.AsEnumerable().Reverse().Select(x => CommentDto(s, ctx, c.AccountId, x)))));
+            On(ctx, id, c => Results.Ok(c.Comments.AsEnumerable().Reverse().Select(x => Talk.CommentDto(s, ctx, c.AccountId, "clip:" + id, x)))));
 
         app.MapPost("/api/clips/{id}/comments", (HttpContext ctx, string id, ClipCommentBody b) =>
             On(ctx, id, c =>
             {
-                var now = s.Clips.Comment(id, Me(ctx), b.Text)!;
-                SocialApi.Commented(s, Me(ctx), c.AccountId, "clip:" + id, "/clips/" + id, b.Text);
+                var now = s.Clips.Comment(id, Me(ctx), b.Text, b.To)!;
+                Talk.Said(s, Me(ctx), "clip:" + id, c.AccountId, "/clips/" + id, now.Comments, now.Comments[^1], spoiler: false);
                 return Results.Ok(Dto(s, ctx, now));
             }));
 
@@ -365,6 +362,47 @@ public static class ClipsApi
             c.Comments.FirstOrDefault(x => x.Id == cid) is { } x && !MayUncomment(ctx, c.AccountId, x)
                 ? Error("You can only delete your own comments.", 403)
                 : Results.Ok(Dto(s, ctx, s.Clips.Uncomment(id, cid)!))));
+    }
+
+    // ------------------------------------------------------------------ who was playing
+
+    private static void MapPlayers(WebApplication app, ServerContext s)
+    {
+        IResult On(HttpContext ctx, string id, Func<Clip, IResult> f) =>
+            s.Clips.Enabled && s.Clips.Get(id) is { Deleted: null } c && MaySee(s, ctx, c) ? f(c) : Error("That clip isn't here any more.", 404);
+
+        // People who follow you or whom you follow, and who can see your page.
+        app.MapPut("/api/clips/{id}/with", (HttpContext ctx, string id, ClipWithBody b) => On(ctx, id, c =>
+        {
+            var me = Me(ctx);
+            if (c.AccountId != me.Id)
+            {
+                return Error("Only the person who shared a clip can say who was playing.", 403);
+            }
+            var had = c.With.Select(t => t.AccountId).ToHashSet();
+            var people = (b.People ?? []).Distinct().Where(x => x != me.Id && s.Accounts.Get(x) != null && (had.Contains(x) || ListsApi.Friends(s, me.Id, x) && s.Social.MaySee(x, me.Id))).Take(20).ToList();
+            var now = s.Clips.Tag(id, people)!;
+            foreach (var x in now.With.Where(t => !had.Contains(t.AccountId)))
+            {
+                // A private clip stays yours: they hear about it when it is public.
+                SocialApi.Tell(s, x.AccountId, "tagged", "clip:" + id, me.Id, c.Private ? null : new PushMessage($"{me.Name} tagged you in a clip", c.Title ?? c.Game ?? "Have a look at it in Lightcone.", "/clips/" + id, "tagged:" + id));
+            }
+            return Results.Ok(Dto(s, ctx, now));
+        }));
+
+        app.MapPost("/api/clips/{id}/with/me", (HttpContext ctx, string id, ClipTagBody b) => On(ctx, id, c =>
+        {
+            if (c.With.All(t => t.AccountId != Me(ctx).Id || t.State == "off"))
+            {
+                return Error("You aren’t tagged in this clip.", 404);
+            }
+            if (b.State is not ("shown" or "quiet" or "off"))
+            {
+                return Error("Unknown answer.");
+            }
+            s.Clips.AnswerTag(id, Me(ctx).Id, b.State);
+            return Results.Ok(Dto(s, ctx, s.Clips.Get(id)!));
+        }));
     }
 
     // ------------------------------------------------------------------ settings

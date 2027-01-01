@@ -24,8 +24,10 @@
   import AnimeGuide from '../components/AnimeGuide.svelte';
   import { animeChoice, animeTitlePath, nameOf, type AnimeTitle } from '../lib/anime';
   import FriendsSay from '../components/FriendsSay.svelte';
+  import ListSheet from '../components/ListSheet.svelte';
+  import EpisodeTalk from '../components/EpisodeTalk.svelte';
   import Avatar from '../components/Avatar.svelte';
-  import { socialPaths, type About as Said } from '../lib/social.svelte';
+  import { listPath, socialPaths, type About as Said } from '../lib/social.svelte';
   let casting = $state(false);
 
   let { id }: { id: string } = $props();
@@ -95,6 +97,16 @@
     if (have) said = have;
     fresh<Said>(path).then((r) => { if (r && path === saidPath) said = r.data; }).catch(() => {});
   });
+  // How much is said about each episode, and the talk about one of them.
+  let counts = $state.raw<Record<string, number>>({});
+  let talking = $state<Item | null>(null);
+  $effect(() => {
+    void app.dirty;
+    if (item?.kind !== 'show' || item.notInLibrary || hint) return;
+    const now = item.id, path = socialPaths.episodes(now);
+    counts = peek<Record<string, number>>(path) ?? {};
+    fresh<Record<string, number>>(path).then((r) => { if (r && item?.id === now) counts = r.data; }).catch(() => {});
+  });
   let saidAt = $state<HTMLElement | null>(null);
   const title = $derived(item ? (guide ? nameOf({ title: item.title, romaji: guide.romaji, japanese: guide.japanese }) : item.title) : '');
   /** The other name, under the title: Japanese, or the library's own when that one is on top. */
@@ -146,6 +158,7 @@
   }
   const mine = $derived(!!item && isMyCollection(item.id));
   let naming = $state(false);
+  let sharing = $state(false);
   let newName = $state('');
   async function rename(e: Event) {
     e.preventDefault();
@@ -315,6 +328,7 @@
         {/if}
         {#if mine}
           <button transition:fold class="btn" onclick={() => { newName = title; naming = true; }}><Icon name="edit" size={18} />Rename</button>
+          {#if !tv.on}<button transition:fold class="btn" onclick={() => (sharing = true)}><Icon name="people" size={18} />Share with friends</button>{/if}
           <button transition:fold class="btn" onclick={removeCollection}><Icon name="x" size={18} />Delete</button>
         {/if}
         {#if app.isAdmin && item.sourceName === 'Lightcone Server' && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
@@ -342,6 +356,7 @@
         </div>
       {/if}
       {#if mine}
+        <ListSheet open={sharing} collection={myCollectionId(item.id)} name={title} onclose={() => (sharing = false)} ondone={(l) => { sharing = false; app.navigate(listPath(l.id), true); }} />
         <Sheet open={naming} onclose={() => (naming = false)} title="Rename collection">
           <form class="rename" onsubmit={rename}><input class="input" bind:value={newName} maxlength="80" aria-label="Name" /><button class="btn primary">Save</button></form>
         </Sheet>
@@ -408,6 +423,7 @@
                       {#if e.overview && !(spoilers && !e.watched) && app.size !== 'compact'}<span transition:fold class="epov dim" translate="no">{e.overview}</span>{/if}
                     </div>
                   </button>
+                  {#if !tv.on}<button class="talkb dim" class:some={!!counts[e.id]} onclick={() => (talking = e)} aria-label="Talk about this episode" title="Talk about this episode"><Icon name="comment" size={19} />{#if counts[e.id]}<span>{counts[e.id]}</span>{/if}</button>{/if}
                 </li>
               {/each}
             </ol>
@@ -417,6 +433,7 @@
     {/if}
 
     <div class="rows">
+      {#if item.kind === 'episode' && !item.notInLibrary}<section in:appear class="eptalk"><h2 class="label">Episode talk</h2><EpisodeTalk id={item.id} /></section>{/if}
       {#if said?.reviews.length}<div transition:fold bind:this={saidAt}><FriendsSay about={said} /></div>{/if}
       {#if guide && item.kind === 'movie'}<div transition:fold class="inrows"><AnimeGuide id={item.id} {title} {guide} /></div>{/if}
       {#if tracks.length}
@@ -499,9 +516,22 @@
   </article>
 {/if}
 
+<Sheet open={!!talking} onclose={() => (talking = null)} title="Episode talk" wide>
+  {#if talking}<p class="dim epname" translate="no">{`S${talking.season ?? 1} E${talking.index ?? '?'} · ${talking.title}`}</p><div class="eproom"><EpisodeTalk id={talking.id} onchange={(t) => (counts = { ...counts, [t.episode]: t.comments })} /></div>{/if}
+</Sheet>
+
 {#if page?.canCast && target}<CastSheet open={casting} item={target} apps={!page.item.id.startsWith('local-')} position={resumable ? (target.position ?? 0) : 0} onclose={() => (casting = false)} />{/if}
 
 <style>
+  .eptalk { max-width: 760px; margin-bottom: 28px; padding: 0 var(--gutter); }
+  .eptalk h2 { margin: 0 0 12px; font-size: 19px; }
+  .epname { margin: -4px 0 14px; font-size: 14.5px; }
+  .eproom { min-height: 36vh; }
+  .eps li { position: relative; }
+  .eps li:has(> .talkb) .ep { padding-right: 58px; }
+  .talkb { position: absolute; right: 6px; top: calc(50% - 22px); display: flex; align-items: center; gap: 5px; min-width: 44px; min-height: 44px; justify-content: center; border-radius: var(--radius); font-size: 13.5px; font-weight: 650; }
+  .talkb.some { color: var(--accent-text); }
+  @media (hover: hover) { .talkb:hover { background: rgba(var(--text-rgb), 0.08); color: var(--text); } }
   .plink:hover { text-decoration: underline; }
   @media (hover: hover) {
     .ep:hover, .trk:hover { background: rgba(var(--text-rgb), 0.07); }

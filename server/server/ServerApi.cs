@@ -26,7 +26,10 @@ public sealed record ServerContext(
     Notices Notices,
     Discover Discover,
     Polls Polls,
-    Space Space)
+    Space Space,
+    Awards Awards,
+    Episodes Episodes,
+    SharedLists Lists)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -114,6 +117,8 @@ public static class ServerApi
         SocialApi.Map(app, c);
         NoticesApi.Map(app, c);
         PollsApi.Map(app, c);
+        Talk.Map(app, c);
+        ListsApi.Map(app, c);
     }
 
     // ================================================================== accounts, sign-in, pairing
@@ -727,6 +732,8 @@ public static class ServerApi
             c.Social.ForgetAccount(id);
             c.Notices.ForgetAccount(id);
             c.Polls.ForgetAccount(id);
+            c.Awards.ForgetAccount(id);
+            c.Lists.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");
             return Results.Ok();

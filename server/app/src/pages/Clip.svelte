@@ -3,7 +3,10 @@
   import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
-  import { openPerson } from '../lib/social.svelte';
+  import { openPerson, socialApi } from '../lib/social.svelte';
+  import { awards } from '../lib/awards.svelte';
+  import AwardRow from '../components/AwardRow.svelte';
+  import PeoplePicker from '../components/PeoplePicker.svelte';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
   import { clipView as v, clipsApi, sourceOf, copyText, ago, nameOf, type Clip } from '../lib/clips.svelte';
@@ -162,6 +165,25 @@
       app.notify((e as Error).message, 'error');
     }
   }
+  // ---- who was playing
+  let tagging = $state<string[] | null>(null);
+  async function put(f: () => Promise<Clip>, say?: string) {
+    try {
+      clip = await f();
+      v.put(clip);
+      if (say) app.notify(say, 'good');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
+  async function tag(e: Event) {
+    e.preventDefault();
+    const people = tagging!;
+    tagging = null;
+    await put(() => clipsApi.tag(id, people));
+  }
+  const answer = (state: 'shown' | 'quiet' | 'off') => put(() => clipsApi.answerTag(id, state), state === 'shown' ? 'The clip is on your page too' : state === 'off' ? 'You’re off the clip' : 'It stays off your page');
+  const pin = () => put(async () => ({ ...clip!, pinned: (await socialApi.pin('clip:' + id, !clip!.pinned)).pinned }), clip!.pinned ? 'Off your top shelf' : 'On your top shelf');
   async function remove() {
     if (!confirm(`Delete “${clip!.title}”? It can be restored for 7 days.`)) return;
     try {
@@ -246,9 +268,12 @@
           <h1 translate="no">{nameOf(clip)}</h1>
           <div class="acts">
             <ClipLike {clip} onchange={(c) => (clip = c)} />
+            {#if !clip.mine && !tv.on && clip.by.username}<button class="btn ghost round" onclick={() => (awards.on = { about: 'clip:' + clip!.id, to: clip!.by.name, mine: false, given: awards.of('clip:' + clip!.id, clip!.awards) })} aria-label="Give an award" title="Give an award"><Icon name="award" size={20} /></button>{/if}
             {#if clip.mine}
               <button transition:fold class="btn" onclick={() => (choosing = true)} aria-label="Who can see this clip" title="Who can see this clip">{#key clip.private}<span in:appear class="vis"><Icon name={clip.private ? 'lock' : 'people'} size={18} />{clip.private ? 'Private' : 'Public'}</span>{/key}</button>
             {/if}
+            {#if clip.mine && !tv.on}<button class="btn ghost round" onclick={() => (tagging = clip!.with.map((w) => w.id))} aria-label="Who was playing" title="Who was playing"><Icon name="people" size={20} /></button>{/if}
+            {#if !clip.private && (clip.mine || clip.tagged === 'shown') && !tv.on}<button class="btn ghost round" class:on={clip.pinned} aria-pressed={clip.pinned} onclick={pin} aria-label={clip.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'} title={clip.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'}><Icon name="pin" size={19} /></button>{/if}
             <button class="btn" class:round={app.size === 'compact'} class:ghost={app.size === 'compact'} onclick={link} aria-label="Copy link" title="Copy link"><Icon name="link" size={18} />{#if app.size !== 'compact'}Copy link{/if}</button>
             {#if !tv.on}<a transition:fold class="btn ghost round" href="/api/clips/{clip.id}/video?download=true" download aria-label="Download the original" title="Download the original"><Icon name="update" size={19} /></a>{/if}
             {#if clip.canEdit}
@@ -262,6 +287,18 @@
           <span class="dim">Shared by</span> <button class="lnk" onclick={() => openPerson(clip!.by)} translate="no">{clip.by.name}</button>
           <span class="dim">{ago(clip.added)}</span>
         </p>
+        {#if clip.with.length}<div transition:fold>{#if clip.with.length}<p class="with"><span class="dim">with</span> {#each clip.with as w, i (w.id)}{i ? ', ' : ''}<button onclick={() => openPerson(w)} translate="no">{w.name}</button>{/each}</p>{/if}</div>{/if}
+        {#if clip.tagged}
+          <div transition:fold class="asked panel">
+            <p>{clip.tagged === 'asked' ? 'You’re tagged in this clip. Show it on your page too?' : clip.tagged === 'shown' ? 'This clip is on your page too.' : 'You’re tagged in this clip.'}</p>
+            <div>
+              {#if clip.tagged !== 'shown'}<button class="btn primary" onclick={() => answer('shown')}>Show it on my page</button>{/if}
+              {#if clip.tagged !== 'quiet'}<button class="btn" onclick={() => answer('quiet')}>{clip.tagged === 'shown' ? 'Take it off my page' : 'Not on my page'}</button>{/if}
+              <button class="btn ghost" onclick={() => answer('off')}>Remove my tag</button>
+            </div>
+          </div>
+        {/if}
+        <div class="medals"><AwardRow about={'clip:' + clip.id} given={clip.awards} to={clip.by.name} mine={clip.mine} size={32} /></div>
         {#if clip.description}<p transition:fold class="desc">{clip.description}</p>{/if}
         {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as t}<button class="tagb" onclick={() => { v.q = t; v.game = ''; v.by = ''; v.seen = ''; app.navigate('/clips'); }}>#{t}</button>{/each}</p>{/if}
         <p class="dim small">Recorded {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
@@ -290,6 +327,16 @@
   {/if}
 </Sheet>
 
+<Sheet open={!!tagging} onclose={() => (tagging = null)} title="Who was playing?">
+  {#if tagging}
+    <form class="form" onsubmit={tag}>
+      <p class="dim small">They get a notification, and decide themselves whether the clip shows on their page too.</p>
+      <PeoplePicker bind:to={tagging} had={clip?.with ?? []} seers none="You can tag people you follow and people who follow you. Nobody yet." />
+      <button class="btn primary">Save</button>
+    </form>
+  {/if}
+</Sheet>
+
 <Sheet open={!!editing} onclose={() => (editing = null)} title="Edit clip">
   {#if editing}
     <form transition:fold class="form" onsubmit={save}>
@@ -306,6 +353,13 @@
 <style>
   .top { padding: calc(8px + var(--safe-top)) calc(var(--gutter) - 14px) 4px; }
   .page { padding: 0 var(--gutter) 30px; max-width: 1280px; }
+  .with { margin: 4px 0 0; font-size: 14.5px; }
+  .with button { font-weight: 600; }
+  @media (hover: hover) { .with button:hover { text-decoration: underline; text-underline-offset: 3px; } }
+  .asked { display: grid; gap: 12px; margin: 12px 0 4px; padding: 14px 16px; border-radius: var(--radius-lg); }
+  .asked p { margin: 0; }
+  .asked > div { display: flex; flex-wrap: wrap; gap: 8px; }
+  .medals:not(:empty) { margin: 10px 0 4px; }
   .stage { border-radius: var(--radius); overflow: hidden; background: #000; color: #fff; animation: rise 0.45s var(--ease) both; }
   .screen { position: relative; aspect-ratio: 16/9; max-height: calc(100dvh - 250px); width: 100%; }
   video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

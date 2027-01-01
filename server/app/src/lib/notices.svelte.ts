@@ -5,10 +5,14 @@ import type { Review } from './social.svelte';
 
 export interface Notice {
   id: string;
-  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'sent' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll';
+  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'sent' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll';
   at: string;
   seen: boolean;
-  about?: 'clip' | 'review' | null;
+  about?: 'clip' | 'review' | 'comment' | null;
+  /** Which award. */
+  award?: string | null;
+  /** The clip you were tagged in, while it waits for your answer. */
+  asks?: string | null;
   title?: string | null;
   picture?: string | null;
   text?: string | null;

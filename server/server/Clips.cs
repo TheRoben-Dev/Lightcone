@@ -61,9 +61,30 @@ public sealed record Clip
     public List<string> Likes { get; init; } = [];
     /// <summary>Oldest first.</summary>
     public List<ClipComment> Comments { get; init; } = [];
+    public List<ClipTag> With { get; init; } = [];
+
+    /// <summary>Stands on this person's page: they shared it, or were tagged in it and said yes.</summary>
+    public bool IsOn(string accountId) => AccountId == accountId || With.Any(t => t.AccountId == accountId && t.State == "shown");
 }
 
-public sealed record ClipComment(string Id, string AccountId, string AccountName, string Text, DateTime At);
+public sealed record ClipComment(string Id, string AccountId, string AccountName, string Text, DateTime At)
+{
+    /// <summary>The comment it answers.</summary>
+    public string? To { get; init; }
+
+    /// <summary>The comments with a new one at the end. An answer to one that is gone is a comment like any other.</summary>
+    public static List<ClipComment> Add(List<ClipComment> all, Account who, string? text, string? to, string what)
+    {
+        var clean = Clips.Clean(text, 1000) ?? throw new ClipException("Write something first.");
+        return all.Count >= Clips.MaxComments
+            ? throw new ClipException($"{what} has all the comments it can hold.")
+            : [.. all, new ClipComment(Social.NewId(), who.Id, who.Name, clean, DateTime.UtcNow) { To = all.Any(c => c.Id == to) ? to : null }];
+    }
+}
+
+/// <summary>Someone who was playing along.</summary>
+/// <param name="State">"asked" until they say whether it shows on their page too: "shown" or "quiet". "off": they took themselves off the clip.</param>
+public sealed record ClipTag(string AccountId, string State);
 
 public sealed record ClipSettings
 {
@@ -480,13 +501,18 @@ public sealed class Clips
     public Clip? Like(string id, string accountId, bool on) =>
         Update(id, c => c.Likes.Contains(accountId) == on ? c : c with { Likes = on ? [.. c.Likes, accountId] : c.Likes.Where(x => x != accountId).ToList() });
 
-    public Clip? Comment(string id, Account who, string? text)
+    public Clip? Comment(string id, Account who, string? text, string? to = null) =>
+        Update(id, c => c with { Comments = ClipComment.Add(c.Comments, who, text, to, "This clip") });
+
+    /// <summary>Who was playing along. Someone who took themselves off a clip isn't put back on it.</summary>
+    public Clip? Tag(string id, IReadOnlyList<string> people) => Update(id, c => c with
     {
-        var clean = Clean(text, 1000) ?? throw new ClipException("Write something first.");
-        return Update(id, c => c.Comments.Count >= MaxComments
-            ? throw new ClipException("This clip has all the comments it can hold.")
-            : c with { Comments = [.. c.Comments, new ClipComment(Guid.NewGuid().ToString("N")[..12], who.Id, who.Name, clean, DateTime.UtcNow)] });
-    }
+        With = [.. c.With.Where(t => t.State == "off" || people.Contains(t.AccountId)), .. people.Where(p => p != c.AccountId && c.With.All(t => t.AccountId != p)).Select(p => new ClipTag(p, "asked"))],
+    });
+
+    /// <summary>A tagged person's own answer.</summary>
+    public Clip? AnswerTag(string id, string accountId, string state) =>
+        Update(id, c => c with { With = c.With.Select(t => t.AccountId == accountId ? t with { State = state } : t).ToList() });
 
     public Clip? Uncomment(string id, string commentId) =>
         Update(id, c => c with { Comments = c.Comments.Where(x => x.Id != commentId).ToList() });
@@ -556,7 +582,8 @@ public sealed class Clips
     /// <param name="everything">The person's page was private: then that goes for all their clips.</param>
     public void ForgetAccount(string accountId, bool everything = false)
     {
-        UpdateMany(All.Where(c => c.Likes.Contains(accountId)).Select(c => c.Id).ToHashSet(), c => c with { Likes = c.Likes.Where(x => x != accountId).ToList() });
+        UpdateMany(All.Where(c => c.Likes.Contains(accountId) || c.With.Any(t => t.AccountId == accountId)).Select(c => c.Id).ToHashSet(),
+            c => c with { Likes = c.Likes.Where(x => x != accountId).ToList(), With = c.With.Where(t => t.AccountId != accountId).ToList() });
         if (everything)
         {
             // The page was private, so its clips stay out of everyone's Recently deleted as well.

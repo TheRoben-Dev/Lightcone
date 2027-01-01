@@ -14,6 +14,10 @@ internal static class LibraryApi
 {
     private static MediaLibrary Lib => Cur.Host.Library;
 
+    /// <summary>A list shared with friends, played through like a collection: "shared:…".</summary>
+    private const string SharedPrefix = "shared:";
+    internal static Func<string, List<MediaItem>> Shared { get; set; } = _ => [];
+
     public static void Map(WebApplication app, HttpClient http)
     {
         // ---- people ----
@@ -230,7 +234,7 @@ internal static class LibraryApi
     /// <summary>The title after <paramref name="after"/> in a collection, festival night or Usher's line-up (the first when null).</summary>
     private static MediaItem? InList(string list, string? after)
     {
-        var films = (list.StartsWith(MediaLibrary.LineupPrefix, StringComparison.Ordinal) ? Lib.LineupItems(list) : Lib.CollectionItems(list)).Where(i => i.Playable).ToList();
+        var films = (list.StartsWith(SharedPrefix, StringComparison.Ordinal) ? Shared(list[SharedPrefix.Length..]) : list.StartsWith(MediaLibrary.LineupPrefix, StringComparison.Ordinal) ? Lib.LineupItems(list) : Lib.CollectionItems(list)).Where(i => i.Playable).ToList();
         var i = after == null ? -1 : films.FindIndex(f => f.Id == after);
         return after != null && i < 0 ? null : films.ElementAtOrDefault(i + 1);
     }

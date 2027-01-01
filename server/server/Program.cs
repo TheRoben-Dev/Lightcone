@@ -72,7 +72,8 @@ var social = new Social(opts.DataDir);
 clips.Start();
 var googleCast = new GoogleCast(opts, hostHelper, http);
 var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, discover,
-    new Polls(Path.Combine(opts.DataDir, "polls.json")), new Space(jellyfin, accounts));
+    new Polls(Path.Combine(opts.DataDir, "polls.json")), new Space(jellyfin, accounts),
+    new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")));
 
 if (!accounts.Any)
 {

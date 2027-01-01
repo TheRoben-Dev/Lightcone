@@ -2,6 +2,8 @@ import { clock, locale, t } from './i18n.svelte';
 // Shared game clips: their own list and their own endpoints, apart from the media library, and the
 // queue for clips added in the browser (Savefile sends its clips straight to the server).
 import { del, get, patch, post, put, deviceCaps } from './api';
+import type { Given } from './awards.svelte';
+import type { By, Named } from './social.svelte';
 
 export interface Clip {
   id: string;
@@ -41,10 +43,17 @@ export interface Clip {
   comments: number;
   /** The latest two comments, oldest first. */
   lately: ClipComment[];
+  awards: Given[];
+  /** Who was playing along. */
+  with: By[];
+  /** You were tagged: "asked" until you say whether it shows on your page too. */
+  tagged?: 'asked' | 'shown' | 'quiet' | null;
+  /** On your top shelf. */
+  pinned: boolean;
   deleted?: string | null;
   goneAt?: string | null;
 }
-export interface ClipComment { id: string; text: string; at: string; by: { id: string; name: string; username?: string | null; color: number; picture?: string | null }; mine: boolean; canDelete: boolean }
+export interface ClipComment { id: string; /** What an award for it is given to. */ about: string; /** The comment it answers. */ to?: string | null; mentions: Named[]; awards: Given[]; text: string; at: string; by: { id: string; name: string; username?: string | null; color: number; picture?: string | null }; mine: boolean; canDelete: boolean }
 export interface ClipList { enabled: boolean; mayShare: boolean; maxBytes: number; extensions: string[]; clips: Clip[] }
 export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number }
 export interface ClipAdmin {
@@ -60,7 +69,9 @@ export const clipsApi = {
   restore: (id: string) => post<Clip>(`/api/clips/${id}/restore`),
   like: (id: string, on: boolean) => post<Clip>(`/api/clips/${id}/like`, { on }),
   comments: (id: string) => get<ClipComment[]>(`/api/clips/${id}/comments`),
-  comment: (id: string, text: string) => post<Clip>(`/api/clips/${id}/comments`, { text }),
+  comment: (id: string, text: string, to?: string) => post<Clip>(`/api/clips/${id}/comments`, { text, to }),
+  tag: (id: string, people: string[]) => put<Clip>(`/api/clips/${id}/with`, { people }),
+  answerTag: (id: string, state: 'shown' | 'quiet' | 'off') => post<Clip>(`/api/clips/${id}/with/me`, { state }),
   uncomment: (id: string, comment: string) => del<Clip>(`/api/clips/${id}/comments/${comment}`),
   batch: (ids: string[], action: 'delete' | 'restore' | 'private' | 'public' | 'game', game?: string) => post<{ done: string[]; skipped: number; problem?: string | null }>('/api/clips/batch', { ids, action, game }),
   deleted: () => get<Clip[]>('/api/clips/deleted'),

@@ -8,6 +8,8 @@ public sealed record AnswerBody(bool Accept);
 /// <summary>Only what is sent changes.</summary>
 public sealed record PageBody(string? Bio, bool? Private, bool? HideDates, List<string>? Favorites, bool? Savefile);
 public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share, bool Spoiler = false);
+/// <param name="About">"review:…" or "clip:…".</param>
+public sealed record PinBody(string About, bool On);
 public sealed record SendBody(List<string>? To, string ItemId, string? Note);
 
 /// <summary>The Social tab: the feed, people and their pages, follow requests, and reviews with their tickets.</summary>
@@ -63,7 +65,9 @@ public static class SocialApi
             liked = r.Likes.Contains(me),
             likers = r.Likes.Where(x => x != me).Reverse().Select(x => s.Accounts.Get(x)?.Name).OfType<string>().Take(2).ToList(),
             comments = r.Comments.Count,
-            lately = r.Comments.TakeLast(2).Select(x => ClipsApi.CommentDto(s, ctx, r.AccountId, x)).ToList(),
+            lately = r.Comments.TakeLast(2).Select(x => Talk.CommentDto(s, ctx, r.AccountId, "review:" + r.Id, x)).ToList(),
+            awards = Talk.AwardsDto(s, "review:" + r.Id, me),
+            pinned = mine && s.Social.Of(me).Shelf.Contains("review:" + r.Id),
         };
     }
 
@@ -83,6 +87,9 @@ public static class SocialApi
     /// <summary>Whether the person looking has watched it, here or somewhere else.</summary>
     private static bool Seen(Review r, MediaItem? item) =>
         item != null && Cur.Host.Library.IsWatched(item) || r.Kind == "movie" && (Cur.Host.Tickets.Of(r.ItemId) ?? (item == null ? null : Cur.Host.Tickets.Of(item.Id))) != null;
+
+    /// <summary>A spoiler, and they haven't watched the title.</summary>
+    internal static bool Covered(Review r) => r.Spoiler && !Seen(r, Here(r.ItemId, r.Kind, r.Title, r.Year));
 
     private static bool MaySee(ServerContext s, HttpContext ctx, Review r) => r.AccountId == Me(ctx).Id || r.Shared && s.Social.MaySee(Me(ctx).Id, r.AccountId);
 
@@ -120,20 +127,12 @@ public static class SocialApi
     internal static void Push(ServerContext s, string to, PushMessage m) =>
         _ = Task.Run(() => s.Push.SendAsync([to], m, d => s.Pairing.Devices.Any(x => x.Id == d && x.AccountId == to)));
 
-    /// <summary>A like or comment on someone's clip or review. Likes stay quiet: they wait under Notifications.</summary>
+    /// <summary>A like on someone's clip or review. Likes stay quiet: they wait under Notifications.</summary>
     internal static void Liked(ServerContext s, Account me, string owner, string about)
     {
         if (owner != me.Id)
         {
             Tell(s, owner, "like", about, me.Id, null, once: true);
-        }
-    }
-
-    internal static void Commented(ServerContext s, Account me, string owner, string about, string url, string? text)
-    {
-        if (owner != me.Id && text?.Trim() is { Length: > 0 } t)
-        {
-            Tell(s, owner, "comment", about, me.Id, new PushMessage($"{me.Name} commented", t.Length > 140 ? t[..139] + "…" : t, url, "comment:" + about));
         }
     }
 
@@ -154,7 +153,7 @@ public static class SocialApi
             if (kind != "reviews" && s.Clips.Enabled)
             {
                 // What was shared: your own private clips stay on the Clips page.
-                posts.AddRange(s.Clips.All.Where(c => c.Deleted == null && !c.Private && people.Contains(c.AccountId) && ClipsApi.MaySee(s, ctx, c))
+                posts.AddRange(s.Clips.All.Where(c => c.Deleted == null && !c.Private && (who != null ? c.IsOn(who) : people.Contains(c.AccountId)) && ClipsApi.MaySee(s, ctx, c))
                     .Select(c => (Key(c.Added, c.Id), (Func<object>)(() => new { type = "clip", clip = ClipsApi.Dto(s, ctx, c) }))));
             }
             if (kind != "clips")
@@ -220,9 +219,12 @@ public static class SocialApi
                 open,
                 followers = s.Social.Followers(a.Id).Count,
                 following = s.Social.Following(a.Id).Count,
-                clips = open ? s.Clips.Enabled ? s.Clips.All.Count(c => c.AccountId == a.Id && c.Deleted == null && !c.Private) : 0 : (int?)null,
+                clips = open ? s.Clips.Enabled ? s.Clips.All.Count(c => c.IsOn(a.Id) && c.Deleted == null && ClipsApi.MaySee(s, ctx, c) && !c.Private) : 0 : (int?)null,
                 reviews = open ? s.Social.Reviews.Count(r => r.AccountId == a.Id && r.Shared) : (int?)null,
                 favorites = open ? p.Favorites.Select(f => FavoriteDto(s, f)) : null,
+                shelf = open ? Shelf(s, ctx, a.Id, p) : null,
+                awards = open ? s.Awards.All.Where(x => x.To == a.Id).GroupBy(x => x.Kind).OrderByDescending(g => g.Count()).Select(g => new { kind = g.Key, count = g.Count() }) : null,
+                taste = open && s.Social.Follows(Me(ctx).Id, a.Id) == true ? TasteOf(s, ctx, a.Id) : null,
             });
         });
 
@@ -276,7 +278,9 @@ public static class SocialApi
         {
             var me = Me(ctx).Id;
             IEnumerable<object> List(IEnumerable<string> ids) => ids.Select(s.Accounts.Get).OfType<Account>().OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).Select(a => PersonDto(s, ctx, a));
-            return Results.Ok(new { following = List(s.Social.Following(me)), followers = List(s.Social.Followers(me)), asked = List(s.Social.Asked(me)) });
+            return Results.Ok(new { following = List(s.Social.Following(me)), followers = List(s.Social.Followers(me)), asked = List(s.Social.Asked(me)),
+                // People you follow who can't see your page: it is private and they don't follow you. Nothing on it can include them.
+                outside = s.Social.Following(me).Where(x => !s.Social.MaySee(x, me)).ToList() });
         });
 
         app.MapGet("/api/social/img/{name}", (HttpContext ctx, string name) =>
@@ -289,6 +293,22 @@ public static class SocialApi
             ctx.Response.Headers.CacheControl = "private, max-age=2592000, immutable";
             return Results.File(file, Path.GetExtension(name) switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" });
         });
+    }
+
+    /// <summary>The pins that are still there, and that the person looking can see.</summary>
+    private static List<object> Shelf(ServerContext s, HttpContext ctx, string owner, SocialProfile p) => p.Shelf.Select(x => x.Split(':')).Select(x =>
+        x[0] == "review" ? s.Social.Review(x[1]) is { Shared: true } r && r.AccountId == owner ? new { type = "review", review = ReviewDto(s, ctx, r) } : (object?)null
+        : s.Clips.Enabled && s.Clips.Get(x[1]) is { Deleted: null, Private: false } c && c.IsOn(owner) && ClipsApi.MaySee(s, ctx, c) ? new { type = "clip", clip = ClipsApi.Dto(s, ctx, c) } : null).OfType<object>().ToList();
+
+    /// <summary>How your stars line up with theirs. Only what they shared counts; your own ratings count shared or not.</summary>
+    private static object TasteOf(ServerContext s, HttpContext ctx, string other)
+    {
+        var mine = s.Social.Reviews.Where(r => r.AccountId == Me(ctx).Id).OrderBy(r => r.Added).Select(r => new Rated(r.Kind, r.Title, r.Year, r.Stars, r.ItemId, r.PosterUrl))
+            .Concat(Cur.Host.Tickets.All.Reverse().Select(t => new Rated("movie", t.Title, t.Year, t.Stars, t.ItemId, t.PosterUrl)));
+        var theirs = s.Social.Reviews.Where(r => r.AccountId == other && r.Shared).OrderBy(r => r.Added).Select(r => new Rated(r.Kind, r.Title, r.Year, r.Stars, r.ItemId, r.PosterUrl));
+        var t = Taste.Match(mine, theirs);
+        object Dto(Taste.Both b) => new { b.Mine.Title, b.Mine.Year, poster = Poster(s, b.Mine.Poster ?? b.Theirs.Poster), mine = b.Mine.Stars, theirs = b.Theirs.Stars, page = Here(b.Mine.ItemId, b.Mine.Kind, b.Mine.Title, b.Mine.Year)?.Id ?? (Discover.IsDatabaseId(b.Mine.ItemId) ? b.Mine.ItemId : null) };
+        return new { t.Common, need = Math.Max(0, Taste.Least - t.Common), t.Percent, apart = t.Apart.Select(Dto), loved = t.Loved.Select(Dto) };
     }
 
     private static object FavoriteDto(ServerContext s, Favorite f) => new { f.ItemId, f.Title, f.Year, poster = Poster(s, f.Poster), page = Here(f.ItemId, "movie", f.Title, f.Year)?.Id ?? Here(f.ItemId, "show", f.Title, f.Year)?.Id ?? (Discover.IsDatabaseId(f.ItemId) ? f.ItemId : null) };
@@ -324,6 +344,26 @@ public static class SocialApi
                 Cur.Host.Library.Find(id) is { Kind: MediaKind.Movie or MediaKind.Show } i ? new Favorite(i.Id, i.Title, i.Year, i.PosterUrl)
                 : p.Favorites.FirstOrDefault(f => f.ItemId == id)
                 ?? (Cur.Host.Tickets.Of(id) is { } t ? new Favorite(t.ItemId, t.Title, t.Year, t.PosterUrl) : null);
+        });
+
+        // A review or clip on top of your page, or off it again.
+        app.MapPost("/api/social/shelf", (HttpContext ctx, PinBody b) =>
+        {
+            var me = Me(ctx).Id;
+            var id = b.About[(b.About.IndexOf(':') + 1)..];
+            if (b.On && !(b.About.StartsWith("review:", StringComparison.Ordinal) ? s.Social.Review(id) is { Shared: true } r && r.AccountId == me
+                : b.About.StartsWith("clip:", StringComparison.Ordinal) && s.Clips.Get(id) is { Deleted: null, Private: false } c && c.IsOn(me)))
+            {
+                return Error("Only what you share on your page can be pinned there.");
+            }
+            // What is gone or hidden by now doesn't take up a place.
+            var there = Shelf(s, ctx, me, s.Social.Of(me)).Count;
+            if (b.On && there >= Social.MaxShelf && !s.Social.Of(me).Shelf.Contains(b.About))
+            {
+                return Error($"Your top shelf holds {Social.MaxShelf}. Take something off it first.");
+            }
+            s.Social.Change(me, p => p with { Shelf = b.On ? [b.About, .. p.Shelf.Where(x => x != b.About).Take(50)] : p.Shelf.Where(x => x != b.About).ToList() });
+            return Results.Ok(new { pinned = b.On });
         });
 
         foreach (var (path, banner) in new[] { ("/api/social/me/picture", false), ("/api/social/me/banner", true) })
@@ -453,13 +493,13 @@ public static class SocialApi
             return Now(ctx, now);
         }));
         app.MapGet("/api/social/reviews/{id}/comments", (HttpContext ctx, string id) =>
-            On(ctx, id, r => Results.Ok(r.Comments.AsEnumerable().Reverse().Select(x => ClipsApi.CommentDto(s, ctx, r.AccountId, x)))));
+            On(ctx, id, r => Results.Ok(r.Comments.AsEnumerable().Reverse().Select(x => Talk.CommentDto(s, ctx, r.AccountId, "review:" + id, x)))));
         app.MapPost("/api/social/reviews/{id}/comments", (HttpContext ctx, string id, ClipCommentBody b) => On(ctx, id, r =>
         {
-            var now = s.Social.Comment(id, Me(ctx), b.Text);
+            var now = s.Social.Comment(id, Me(ctx), b.Text, b.To);
             if (now != null)
             {
-                Commented(s, Me(ctx), r.AccountId, "review:" + id, "/social/review/" + id, b.Text);
+                Talk.Said(s, Me(ctx), "review:" + id, r.AccountId, "/social/review/" + id, now.Comments, now.Comments[^1], r.Spoiler);
             }
             return Now(ctx, now);
         }));

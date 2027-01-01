@@ -5,7 +5,7 @@
   import { avatarColors } from '../lib/api';
   import { fresh, peek } from '../lib/cache';
   import { app, itemPath } from '../lib/store.svelte';
-  import { social, socialPaths, type Page, type Person, type Review } from '../lib/social.svelte';
+  import { social, socialPaths, type Page, type Person, type Review, type SharedList } from '../lib/social.svelte';
   import { appear, flow, fold } from '../lib/motion';
   import { whenNear } from '../lib/more';
   import { tv } from '../lib/tv';
@@ -14,6 +14,10 @@
   import Cover from '../components/Cover.svelte';
   import FollowButton from '../components/FollowButton.svelte';
   import Icon from '../components/Icon.svelte';
+  import AwardArt from '../components/AwardArt.svelte';
+  import ListTile from '../components/ListTile.svelte';
+  import TastePanel from '../components/TastePanel.svelte';
+  import { awardOf } from '../lib/awards.svelte';
   import ReviewTile from '../components/ReviewTile.svelte';
 
   let { name }: { name: string } = $props();
@@ -42,6 +46,15 @@
   const timer = setInterval(() => { if (!document.hidden) void load(); }, 30000);
   onDestroy(() => clearInterval(timer));
 
+  let lists = $state.raw<SharedList[]>([]);
+  const listsAt = $derived(p && page?.open ? socialPaths.lists(p.id) : '');
+  $effect(() => {
+    void app.dirty;
+    const at = listsAt;
+    if (!at) return;
+    lists = peek<SharedList[]>(at) ?? [];
+    fresh<SharedList[]>(at).then((r) => { if (r && at === listsAt) lists = r.data; }).catch(() => {});
+  });
   const reviews = $derived(p && page?.open ? social.list('reviews', p.id) : undefined);
   const clips = $derived(p && page?.open && app.clips ? social.list('clips', p.id) : undefined);
   const some = <T,>(list: T[], n: number) => (tab ? list : list.slice(0, n));
@@ -101,6 +114,19 @@
         <p class="dim">{p.follows === 'asked' ? `Your request is sent. Clips, reviews and tickets show up once ${p.name} says yes.` : `Clips, reviews and tickets show up once ${p.name} says yes to your request.`}</p>
       </div>
     {:else}
+      {#if page.shelf?.length}
+        <section in:appear>
+          <h2 class="label">Top shelf</h2>
+          <div class="rgrid shelf" use:flow>{#each page.shelf as x (x.type === 'clip' ? x.clip.id : x.review.id)}{#if x.type === 'clip'}<div class="pc panel"><ClipTile clip={x.clip} /></div>{:else}<ReviewTile review={x.review} onclick={() => open(x.review)} />{/if}{/each}</div>
+        </section>
+      {/if}
+      {#if page.taste && !p.me}<TastePanel taste={page.taste} name={p.name} />{/if}
+      {#if page.awards?.length}
+        <section in:appear>
+          <h2 class="label">Awards</h2>
+          <div class="medals">{#each page.awards as a (a.kind)}<span class="medal"><AwardArt kind={a.kind} size={52} /><span class="mn">{awardOf(a.kind)?.name}</span>{#if a.count > 1}<b>{a.count}</b>{/if}</span>{/each}</div>
+        </section>
+      {/if}
       {#if page.favorites?.length}
         <section in:appear>
           <h2 class="label">Favorites</h2>
@@ -111,6 +137,8 @@
           </div>
         </section>
       {/if}
+
+      {#if lists.length}<section in:appear><h2 class="label">Shared lists</h2><div class="lgrid" use:flow>{#each lists as l (l.id)}<ListTile list={l} />{/each}</div></section>{/if}
 
       {#if empty}
         <p in:appear class="dim nothing">{p.me ? 'Nothing shared yet. Reviews and clips you share show up here.' : `${p.name} hasn’t shared anything yet.`}</p>
@@ -170,6 +198,12 @@
   .sh { display: flex; align-items: baseline; justify-content: space-between; }
   .all { min-height: 40px; color: var(--accent-text); font-weight: 600; font-size: 14.5px; }
   .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 18px; }
+  .lgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 16px; }
+  .pc { padding: 14px; border-radius: var(--radius-lg); }
+  .pc > :global(.tile) { width: 100%; }
+  .medals { display: flex; flex-wrap: wrap; gap: 14px 10px; }
+  .medal { position: relative; display: grid; justify-items: center; align-content: start; gap: 6px; width: 108px; font-size: 12.5px; font-weight: 600; line-height: 1.25; text-align: center; }
+  .medal b { position: absolute; right: 20px; top: 36px; min-width: 21px; height: 21px; line-height: 21px; padding: 0 5px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font-size: 12px; }
   .cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 24px 16px; }
   .near { height: 1px; }
   .lock { display: grid; justify-items: center; gap: 10px; padding: clamp(36px, 7vw, 72px) 22px; border-radius: var(--radius-lg); text-align: center; }

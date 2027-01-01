@@ -183,6 +183,22 @@ friend GET "/api/social/about?$about_q" | python3 -c 'import json,sys; d=json.lo
 friend POST /api/social/send -d "{\"to\":[\"$oid\"],\"itemId\":\"$sent_id\",\"note\":\"Watch this\"}" | grep -q '"sent":1' || fail "couldn't send a title"
 api GET /api/notices | grep -q '"text":"Watch this"' || fail "the title didn't arrive"
 
+step "A shared list, a tag in a clip, an answer, an award and the top shelf"
+said_id="$(api GET "/api/clips/$clipid/comments" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d if isinstance(d,list) else d["comments"])[0]["id"])')"
+api POST "/api/clips/$clipid/comments" -d "{\"text\":\"Thanks @friend\",\"to\":\"$said_id\"}" >/dev/null || fail "couldn't answer a comment"
+friend GET /api/notices | grep -q '"kind":"reply"' || fail "the answer wasn't announced"
+friend POST /api/awards -d "{\"about\":\"clip:$clipid\",\"kind\":\"drop\"}" | grep -q '"left":4' || fail "couldn't give an award"
+[ "$(fcode -X POST "$URL/api/awards" -H 'content-type: application/json' -d "{\"about\":\"clip:$clipid\",\"kind\":\"drop\"}")" = 409 ] || fail "the same award went through twice"
+api PUT "/api/clips/$clipid/with" -d "{\"people\":[\"$fid\"]}" | grep -q '"username":"friend"' || fail "couldn't tag a friend"
+friend GET "/api/social/people/friend" | grep -q "$clipid" && fail "a tagged clip showed without a yes"
+friend POST "/api/clips/$clipid/with/me" -d '{"state":"shown"}' | grep -q '"tagged":"shown"' || fail "couldn't say yes to a tag"
+friend POST /api/social/shelf -d "{\"about\":\"clip:$clipid\",\"on\":true}" | grep -q '"pinned":true' || fail "couldn't pin a clip"
+friend GET "/api/social/people/friend" | grep -q "$clipid" || fail "the pinned clip isn't on the page"
+list_id="$(api POST /api/social/lists -d "{\"name\":\"CI list\",\"helpers\":[\"$fid\"]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+friend POST "/api/social/lists/$list_id/titles" -d "{\"itemId\":\"$sent_id\",\"on\":true}" | grep -q '"count":1' || fail "a friend couldn't add to a shared list"
+friend GET /api/social/lists | grep -q "$list_id" || fail "the shared list is missing"
+api DELETE "/api/social/lists/$list_id" >/dev/null || fail "couldn't delete a list"
+
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"

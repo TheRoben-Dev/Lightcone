@@ -34,6 +34,17 @@
     menu = false;
     app.review = { item: review.item ?? ({ id: review.ticket?.itemId ?? '', title: review.title, kind: review.kind } as Item), ticket: review.ticket ?? null, rate: true, again: true };
   }
+  async function pin() {
+    menu = false;
+    try {
+      const { pinned } = await socialApi.pin('review:' + review.id, !review.pinned);
+      talk.put({ ...review, pinned });
+      app.dirty++;
+      app.notify(pinned ? 'On your top shelf' : 'Off your top shelf', 'good');
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
+  }
   async function remove() {
     menu = false;
     if (!confirm(`Delete the review of ${review.title}? Its likes and comments go too.`)) return;
@@ -104,7 +115,7 @@
 
 <Sheet raw open={menu} onclose={() => (menu = false)} title={review.title}>
   <div class="menu">
-    {#if review.mine}<button class="row" onclick={edit}><Icon name="edit" /><span>Change the review</span></button>{/if}
+    {#if review.mine}<button class="row" onclick={edit}><Icon name="edit" /><span>Change the review</span></button>{#if review.shared}<button class="row" onclick={pin}><Icon name="pin" /><span>{review.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'}</span></button>{/if}{/if}
     <button class="row bad" onclick={remove}><Icon name="trash" /><span>Delete the review</span></button>
   </div>
 </Sheet>

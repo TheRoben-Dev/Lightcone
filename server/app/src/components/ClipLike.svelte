@@ -1,13 +1,14 @@
 <script lang="ts">
   // The heart under a clip or a review. It answers at once and puts itself right if the server says otherwise.
   import { app } from '../lib/store.svelte';
-  import { talk, type Talked } from '../lib/social.svelte';
+  import type { Clip } from '../lib/clips.svelte';
+  import { talk, type Review } from '../lib/social.svelte';
   import { still } from '../lib/motion';
   import Icon from './Icon.svelte';
 
-  let { clip, onchange }: { clip: Talked; onchange?: (c: never) => void } = $props();
+  let { clip, onchange }: { clip: Clip | Review; onchange?: (c: never) => void } = $props();
   let heart = $state<HTMLElement | null>(null);
-  const put = (c: Talked) => { talk.put(c); onchange?.(c as never); };
+  const put = (c: Clip | Review) => { talk.put(c); onchange?.(c as never); };
 
   async function flip() {
     const was = clip, on = !clip.liked;

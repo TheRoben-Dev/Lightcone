@@ -34,6 +34,7 @@ public static class NoticesApi
     private static object? Dto(ServerContext s, Account me, Notice n)
     {
         var people = n.People.Select(s.Accounts.Get).OfType<Account>().ToList();
+        string? kind = n.About.StartsWith("clip:", StringComparison.Ordinal) ? "clip" : n.About.StartsWith("review:", StringComparison.Ordinal) ? "review" : null, award = null, asks = null;
         string? title = n.Title, picture = n.Poster, url = null, text = null;
         switch (n.Kind)
         {
@@ -75,6 +76,43 @@ public static class NoticesApi
             case "poll" when me.IsAdmin:
                 url = "/notifications";
                 break;
+            case "reply" or "mention" or "award" or "tagged":
+                if (Talk.Find(s, me.Id, n.About) is not { } spot)
+                {
+                    return null;
+                }
+                (title, picture, url) = (spot.Title, spot.Picture, spot.Url);
+                kind = spot.Comment != null ? "comment" : spot.Kind;
+                if (n.Kind is "reply" or "mention")
+                {
+                    text = spot.Covered ? null : spot.Comment?.Text;
+                }
+                else if (n.Kind == "award")
+                {
+                    var given = s.Awards.Of(n.About);
+                    people = people.Where(a => given.Any(g => g.From == a.Id)).ToList();
+                    award = people.Count == 0 ? null : given.Last(g => g.From == people[0].Id).Kind;
+                    text = spot.Comment?.Text;
+                }
+                else
+                {
+                    if (s.Clips.Get(n.About[5..])?.With.FirstOrDefault(t => t.AccountId == me.Id) is not { State: not "off" } tag)
+                    {
+                        return null;
+                    }
+                    asks = tag.State == "asked" ? n.About[5..] : null;
+                }
+                break;
+            case "helper" or "listed" or "listfollow":
+                if (s.Lists.Get(n.About[5..]) is not { } list || (n.Kind == "helper" ? !list.Helpers.Contains(me.Id) : n.Kind == "listfollow" ? list.By != me.Id : !list.MayAdd(me.Id) && !list.Followers.Contains(me.Id)) || !list.MayAdd(me.Id) && !s.Social.MaySee(me.Id, list.By))
+                {
+                    return null;
+                }
+                text = n.Kind == "listed" ? n.Title : null;
+                title = list.Name;
+                picture = SocialApi.Poster(s, n.Poster ?? list.Titles.LastOrDefault()?.Poster);
+                url = "/social/list/" + list.Id;
+                break;
             case "sent" when n.Sent is { } t && title != null:
                 var here = SocialApi.Here(t.Id, t.Kind, title, t.Year);
                 if (here == null && me.Role == Role.Kids)
@@ -97,7 +135,7 @@ public static class NoticesApi
         }
         return new
         {
-            n.Id, n.Kind, n.At, n.Seen, about = n.About.StartsWith("clip:", StringComparison.Ordinal) ? "clip" : n.About.StartsWith("review:", StringComparison.Ordinal) ? "review" : null,
+            n.Id, n.Kind, n.At, n.Seen, about = kind, award, asks,
             title, picture, text, url = url ?? "/u/" + people[0].Username,
             people = people.Take(2).Select(a => SocialApi.By(s, a.Id)), others = Math.Max(0, people.Count - 2),
         };

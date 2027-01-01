@@ -12,6 +12,7 @@
   import AddClips from '../components/AddClips.svelte';
   import Avatar from '../components/Avatar.svelte';
   import Cover from '../components/Cover.svelte';
+  import Lists from '../components/Lists.svelte';
   import FindPeople from '../components/FindPeople.svelte';
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
@@ -20,7 +21,7 @@
   import Sheet from '../components/Sheet.svelte';
   import TitlePicker from '../components/TitlePicker.svelte';
 
-  const kinds = $derived<{ id: '' | 'clips' | 'reviews'; label: string }[]>([{ id: '', label: 'All' }, ...(app.clips ? [{ id: 'clips' as const, label: 'Clips' }] : []), { id: 'reviews', label: 'Reviews' }]);
+  const kinds = $derived<{ id: '' | 'clips' | 'reviews' | 'lists'; label: string }[]>([{ id: '', label: 'All' }, ...(app.clips ? [{ id: 'clips' as const, label: 'Clips' }] : []), { id: 'reviews', label: 'Reviews' }, { id: 'lists', label: 'Lists' }]);
   const list = $derived(social.list(social.kind));
   const posts = $derived<Post[]>(list?.posts ?? []);
   const info = $derived(social.info);
@@ -31,6 +32,7 @@
   const mayClip = $derived(app.clips && !!clipView.info?.mayShare && !tv.on);
 
   async function load(hold = false) {
+    if (social.kind === 'lists') return;
     try {
       await social.load(social.kind, '', hold);
       error = '';
@@ -137,9 +139,9 @@
   {/if}
 {/snippet}
 
-<PostFeed {posts} {side} {end} />
+{#if social.kind === 'lists'}<div in:appear><Lists /></div>{:else}<PostFeed {posts} {side} {end} />{/if}
 
-{#if social.waiting}
+{#if social.waiting && social.kind !== 'lists'}
   <button transition:fold class="btn primary fresh" onclick={latest}><Icon name="upload" size={17} />{social.waiting === 1 ? '1 new post' : `${social.waiting} new posts`}</button>
 {/if}
 
@@ -153,10 +155,12 @@
 
 <style>
   .bar { display: flex; align-items: center; gap: 4px; padding: 0 var(--gutter) 14px; }
-  .chips { display: flex; gap: 8px; }
+  .chips { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .dot, .dot + .btn { flex: none; }
   .chip { min-height: 42px; padding: 0 16px; border-radius: 999px; background: var(--panel-hi); border: 1px solid var(--line); font-size: 14.5px; font-weight: 600; white-space: nowrap; transition: background-color 0.2s, color 0.2s, transform 0.15s; }
   .chip:active { transform: scale(0.95); }
   .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  @media (max-width: 620px) { .chips { gap: 6px; } .chip { padding: 0 12px; flex: none; } }
   .gap { flex: 1; }
   .mine { padding-left: 9px; }
   .dot { position: relative; }

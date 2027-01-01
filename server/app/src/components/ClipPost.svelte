@@ -3,6 +3,7 @@
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
   import { clipView as v, sourceOf, nameOf, type Clip } from '../lib/clips.svelte';
+  import { openPerson } from '../lib/social.svelte';
   import { music } from '../lib/music.svelte';
   import { appear, fold } from '../lib/motion';
   import ClipComments from './ClipComments.svelte';
@@ -44,6 +45,7 @@
 
 {#snippet about()}
   <button class="title" onclick={() => app.navigate(clip.url)} translate="no">{nameOf(clip)}</button>
+  {#if clip.with.length}<p class="with"><span class="dim">with</span> {#each clip.with as w, i (w.id)}{i ? ', ' : ''}<button onclick={() => openPerson(w)} translate="no">{w.name}</button>{/each}</p>{/if}
   {#if clip.description}<p class="desc" translate="no">{clip.description}</p>{/if}
 {/snippet}
 
@@ -104,6 +106,9 @@
   .sound { isolation: isolate; }
   .words { padding: 0 15px 15px; }
   .title { display: block; margin-top: 5px; text-align: left; font-size: 16.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+  .with { margin: 4px 0 0; font-size: 14.5px; }
+  .with button { font-weight: 600; }
+  @media (hover: hover) { .with button:hover { text-decoration: underline; text-underline-offset: 3px; } }
   .words > .desc { margin-top: 4px; }
   .desc { font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .wide { display: grid; grid-template-columns: minmax(0, 1fr) clamp(310px, 30%, 420px); }

@@ -43,6 +43,9 @@
   import SeenSheet from './components/SeenSheet.svelte';
   import MemorySheet from './components/MemorySheet.svelte';
   import DownloadSheet from './components/DownloadSheet.svelte';
+  import { awards } from './lib/awards.svelte';
+  import ListPage from './pages/ListPage.svelte';
+  import AwardSheet from './components/AwardSheet.svelte';
   import SendSheet from './components/SendSheet.svelte';
   import ReviewSheet from './components/ReviewSheet.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
@@ -122,6 +125,7 @@
     forgetPages();
     social.reset();
     notices.reset();
+    awards.reset();
     clipView.all = null;
     try {
       hello = await api.hello();
@@ -234,6 +238,8 @@
           <EditPage />
         {:else if r.name === 'social' && r.params.section === 'review' && r.params.id}
           {#key r.params.id}<ReviewPage id={r.params.id} />{/key}
+        {:else if r.name === 'social' && r.params.section === 'list' && r.params.id}
+          <ListPage id={r.params.id} />
         {:else if r.name === 'social'}
           <SocialPage />
         {:else if r.name === 'u'}
@@ -283,6 +289,7 @@
   {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
   {#if app.review && !playing}<ReviewSheet />{/if}
   <SendSheet />
+  <AwardSheet />
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}
 <Toast />

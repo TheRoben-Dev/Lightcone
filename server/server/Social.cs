@@ -24,6 +24,9 @@ public sealed record SocialProfile
     public string? Banner { get; init; }
     public List<Favorite> Favorites { get; init; } = [];
 
+    /// <summary>What stands on top of their page: "review:…" and "clip:…", the newest pin first.</summary>
+    public List<string> Shelf { get; init; } = [];
+
     /// <summary>Put the Savefile card away.</summary>
     public bool NoSavefile { get; init; }
 }
@@ -78,6 +81,7 @@ public sealed class Social
 {
     public const int MaxBio = 120;
     public const int MaxText = 2000;
+    public const int MaxShelf = 6;
     public const int MaxFavorites = 4;
 
     private readonly string _file;
@@ -284,13 +288,8 @@ public sealed class Social
     public Review? Like(string id, string accountId, bool on) =>
         Update(id, r => r.Likes.Contains(accountId) == on ? r : r with { Likes = on ? [.. r.Likes, accountId] : r.Likes.Where(x => x != accountId).ToList() });
 
-    public Review? Comment(string id, Account who, string? text)
-    {
-        var clean = Clips.Clean(text, 1000) ?? throw new ClipException("Write something first.");
-        return Update(id, r => r.Comments.Count >= Clips.MaxComments
-            ? throw new ClipException("This review has all the comments it can hold.")
-            : r with { Comments = [.. r.Comments, new ClipComment(NewId(), who.Id, who.Name, clean, DateTime.UtcNow)] });
-    }
+    public Review? Comment(string id, Account who, string? text, string? to = null) =>
+        Update(id, r => r with { Comments = ClipComment.Add(r.Comments, who, text, to, "This review") });
 
     public Review? Uncomment(string id, string commentId) => Update(id, r => r with { Comments = r.Comments.Where(x => x.Id != commentId).ToList() });
 
