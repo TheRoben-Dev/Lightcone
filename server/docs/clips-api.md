@@ -2,7 +2,7 @@
 
 How an app such as Savefile sends game clips to Lightcone Server. In place since 0.1.0-test.10; `private` since 1.0.1.
 
-Clips have their own store (`clips.json`) and their own folder. They never enter Jellyfin, search, the watchlist or any movie and show filter, and everyone with an account sees all public ones. A private clip is there only for the person who shared it: for everyone else, admins and the owner included, every request answers as if it didn't exist. (Whoever can open the server's disks can still find the file.)
+Clips have their own store (`clips.json`) and their own folder. They never enter Jellyfin, search, the watchlist or any movie and show filter, and everyone who can see a person's page sees their public ones. A private clip is there only for the person who shared it: for everyone else, admins and the owner included, every request answers as if it didn't exist. (Whoever can open the server's disks can still find the file.)
 
 ## Connection
 
@@ -21,7 +21,7 @@ Answer:
     { "key": "lcc_...", "server": "Lightcone Server", "account": { "id": "...", "name": "Roben" } }
 
 - The code works once and expires after 15 minutes. 400 = wrong or expired, 429 = too many tries, wait a minute.
-- The key belongs to the person who made the code. Clips show up as shared by them, to everyone on that Lightcone.
+- The key belongs to the person who made the code. Clips show up as shared by them, to everyone who can see their page.
 - Store the key with `SecretStore`, never in a log or in settings.json.
 - A new connection gets a new key. Clips sent with an older key can then only be changed in Lightcone.
 - The key can only send clips and manage clips that it sent. It cannot browse the library, stream, or change settings.
@@ -62,6 +62,8 @@ Required: `clientId`, `fileName`, `size`. Everything else is optional. Without a
 `title` is for a name a person gave the clip; leave it out when there is only a file name. Lightcone then shows the game and the recording date. It does the same when the title is clearly a random file name, such as `PdzRiPSzrx3QGkBwkOhD19c` (since 1.0.1; the answer has `"named": false`). So always send `game` and `capturedAt` when you know them.
 
 `private` (since 1.0.1): `true` means that only the person who sent the clip sees it in Lightcone, and nobody else does, admins and the server's owner included. Without it, or with `false`, everyone on that Lightcone sees the clip. An older server ignores the field and shares the clip with everyone, so check `private` in the answer (see Bytes).
+
+Since 1.1.0 people can make their page in Lightcone private. Their public clips then show only to followers they accepted, and an admin isn't an exception. Nothing changes for the app that sends clips: `private` still means "only me", and "public" means "everyone who can see my page". `by` on a clip also has `username` and `picture` (a path, or null).
 
 Answer: `{ "id": "upload id", "offset": 0, "chunkBytes": 16777216 }`
 

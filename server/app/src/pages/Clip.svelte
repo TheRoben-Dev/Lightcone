@@ -3,6 +3,7 @@
   import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
+  import { openPerson } from '../lib/social.svelte';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
   import { clipView as v, clipsApi, sourceOf, copyText, ago, nameOf, type Clip } from '../lib/clips.svelte';
@@ -156,7 +157,7 @@
       clip = await clipsApi.edit(id, { private: hide });
       v.put(clip);
       choosing = false;
-      app.notify(hide ? 'Private. Only you see this clip now.' : 'Public. Everyone here can see this clip now.', 'good');
+      app.notify(hide ? 'Private. Only you see this clip now.' : 'Public. Everyone who can see your page sees this clip now.', 'good');
     } catch (e) {
       app.notify((e as Error).message, 'error');
     }
@@ -178,7 +179,7 @@
 <svelte:window onkeydown={key} />
 <svelte:document onfullscreenchange={() => (fs = !!document.fullscreenElement)} />
 
-<div class="top"><button class="btn ghost" onclick={() => { app.back('/clips'); }}><Icon name="back" />Clips</button></div>
+<div class="top"><button class="btn ghost" onclick={() => { app.back('/clips'); }}><Icon name="back" />Back</button></div>
 
 {#if error}
   <div in:appear class="msg"><p>{error}</p><button class="btn" onclick={() => app.navigate('/clips', true)}>All clips</button></div>
@@ -258,7 +259,7 @@
         </div>
         <p class="meta">
           {#if clip.game}<button transition:fold class="lnk" onclick={() => { v.game = clip!.game!; v.by = ''; v.seen = ''; v.q = ''; app.navigate('/clips'); }}>{clip.game}</button> · {/if}
-          <span class="dim">Shared by</span> <button class="lnk" onclick={() => { v.by = clip!.by.id; v.game = ''; v.seen = ''; v.q = ''; app.navigate('/clips'); }}>{clip.by.name}</button>
+          <span class="dim">Shared by</span> <button class="lnk" onclick={() => openPerson(clip!.by)} translate="no">{clip.by.name}</button>
           <span class="dim">{ago(clip.added)}</span>
         </p>
         {#if clip.description}<p transition:fold class="desc">{clip.description}</p>{/if}
@@ -282,7 +283,7 @@
     {#each [false, true] as hide}
       <button class="opt" class:on={clip.private === hide} aria-pressed={clip.private === hide} onclick={() => show(hide)}>
         <Icon name={hide ? 'lock' : 'people'} size={21} />
-        <span class="ot"><b>{hide ? 'Private' : 'Public'}</b><span class="dim">{hide ? 'Only you. It disappears for everyone else, admins too.' : 'Everyone on this Lightcone.'}</span></span>
+        <span class="ot"><b>{hide ? 'Private' : 'Public'}</b><span class="dim">{hide ? 'Only you. It disappears for everyone else, admins too.' : 'Everyone who can see your page.'}</span></span>
         {#if clip.private === hide}<span in:appear><Icon name="check" size={20} /></span>{/if}
       </button>
     {/each}

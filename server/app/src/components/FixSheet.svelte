@@ -270,7 +270,7 @@
         <div in:appear class="danger">
           <p class="small"><b>Delete from the server</b>: removes the files from disk.</p>
           <div class="line">
-            <input class="input" type="password" bind:value={delPw} placeholder="Your password or PIN" autocomplete="current-password" />
+            <input class="input" type="password" bind:value={delPw} placeholder="Your password" autocomplete="current-password" />
             <button class="btn" disabled={!delPw || deleting} onclick={remove}><Icon name="trash" size={18} />{deleting ? 'Deleting…' : 'Delete'}</button>
           </div>
           {#if delError}<p transition:fold class="small err" role="alert">{delError}</p>{/if}

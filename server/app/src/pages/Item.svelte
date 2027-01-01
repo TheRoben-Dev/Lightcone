@@ -12,7 +12,7 @@
   import CaseBundle from '../components/CaseBundle.svelte';
   import Poster from '../components/Poster.svelte';
   import { app, itemPath } from '../lib/store.svelte';
-  import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList, seenElsewhere } from '../lib/actions';
+  import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList, seenElsewhere, writeReview } from '../lib/actions';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
@@ -289,6 +289,7 @@
           </button>
         {/if}
         {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
+          {#if !tv.on}<button transition:fold class="btn round" onclick={() => writeReview(item!)} aria-label="Write a review" title="Write a review"><Icon name="star" size={19} /></button>{/if}
           <button transition:fold class="btn round" onclick={() => { app.collecting = item!; }} aria-label="Your collections" title="Your collections"><Icon name="collection" size={19} /></button>
         {/if}
         {#if page?.canDownload && !tv.on}

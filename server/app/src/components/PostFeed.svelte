@@ -1,23 +1,28 @@
 <script lang="ts">
-  // Everyone's clips as a feed. Only the post nearest the middle of the screen has a player at all, so a
-  // long feed costs no more than its pictures.
+  // Posts under each other: clips and reviews. Only the clip nearest the middle of the screen has a
+  // player at all, so a long feed costs no more than its pictures.
+  import type { Snippet } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { clipView as v, clipsApi, nameOf, type Clip } from '../lib/clips.svelte';
+  import { postId, talk, type Post } from '../lib/social.svelte';
   import { flow, still } from '../lib/motion';
   import ClipComments from './ClipComments.svelte';
-  import ClipSide from './ClipSide.svelte';
   import ClipPost from './ClipPost.svelte';
+  import ReviewPost from './ReviewPost.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { clips, onsort }: { clips: Clip[]; onsort: () => void } = $props();
-  // As wide as the page lets it be: first the comments move beside the clip, then a column joins the feed.
+  let { posts, side, top, end }: { posts: Post[]; /** A column beside the feed, when there is room. */ side?: Snippet; /** Above the posts when there isn't. */ top?: Snippet; end?: Snippet } = $props();
+  // As wide as the page lets it be: first the comments move beside the post, then a column joins the feed.
   let room = $state(app.width - (app.size === 'compact' ? 0 : app.size === 'medium' ? 100 : 290));
-  const side = $derived(room >= 1230);
+  const column = $derived(!!side && room >= 1180);
   const wide = $derived(room >= 800);
   let feed = $state<HTMLElement | null>(null);
   let current = $state('');
-  let talk = $state('');
-  const about = $derived(talk ? v.all?.find((c) => c.id === talk) ?? null : null);
+  let open = $state('');
+  const about = $derived.by(() => {
+    const p = open ? posts.find((x) => postId(x) === open) : null;
+    return p ? (p.type === 'clip' ? p.clip : p.review) : null;
+  });
 
   // ---- naming the game of a clip that has none
   let naming = $state<Clip | null>(null);
@@ -28,7 +33,7 @@
     if (!naming || !name.trim() || busy) return;
     busy = true;
     try {
-      v.put(await clipsApi.edit(naming.id, { game: { name } }));
+      talk.put(await clipsApi.edit(naming.id, { game: { name } }));
       naming = null;
     } catch (err) {
       app.notify((err as Error).message, 'error');
@@ -44,17 +49,17 @@
       if (!feed || !v.autoplay || still() || document.hidden) return void (current = '');
       const mid = innerHeight * 0.48;
       let best = '', near = Infinity;
-      for (const p of feed.querySelectorAll<HTMLElement>('[data-clip] .media')) {
-        const b = p.getBoundingClientRect();
+      for (const p of feed.querySelectorAll<HTMLElement>('[data-post]')) {
+        const b = (p.querySelector('.media') ?? p).getBoundingClientRect();
         if (b.bottom < innerHeight * 0.15 || b.top > innerHeight * 0.85) continue;
         const d = Math.abs((b.top + b.bottom) / 2 - mid);
-        if (d < near) { near = d; best = p.closest<HTMLElement>('[data-clip]')!.dataset.clip!; }
+        if (d < near) { near = d; best = p.dataset.clip ?? ''; }
       }
       current = best;
     }, 140);
   }
   $effect(() => {
-    void clips.length;
+    void posts.length;
     void v.autoplay;
     look();
     return () => clearTimeout(wait);
@@ -64,11 +69,18 @@
 <svelte:window onscroll={look} onresize={look} />
 <svelte:document onvisibilitychange={look} />
 
-<div class="page"><div bind:clientWidth={room}><div class="cols" class:wide class:side>
-  <div class="feed" bind:this={feed} use:flow>
-    {#each clips as c (c.id)}<ClipPost clip={c} {wide} playing={c.id === current && !talk && !app.switching} oncomments={() => (talk = c.id)} ongame={() => { name = ''; naming = c; }} />{/each}
+<div class="page"><div bind:clientWidth={room}><div class="cols" class:wide class:column>
+  <div class="feed">
+    {#if !column}{@render top?.()}{/if}
+    <div class="feed" bind:this={feed} use:flow>
+      {#each posts as p (postId(p))}
+        {#if p.type === 'clip'}<ClipPost clip={p.clip} {wide} playing={p.clip.id === current && !open && !app.switching && !app.titled && !app.review} oncomments={() => (open = p.clip.id)} ongame={() => { name = ''; naming = p.clip; }} />
+        {:else}<ReviewPost review={p.review} {wide} oncomments={() => (open = p.review.id)} />{/if}
+      {/each}
+    </div>
+    {@render end?.()}
   </div>
-  {#if side}<ClipSide {onsort} />{/if}
+  {#if column}<aside>{@render side?.()}</aside>{/if}
 </div></div></div>
 
 <Sheet open={!!naming} onclose={() => (naming = null)} title="Which game is this?">
@@ -82,7 +94,7 @@
   {/if}
 </Sheet>
 
-<Sheet open={!!about} onclose={() => (talk = '')} title="Comments" wide>
+<Sheet open={!!about} onclose={() => (open = '')} title="Comments" wide>
   {#if about}<div class="talk"><ClipComments clip={about} /></div>{/if}
 </Sheet>
 
@@ -90,8 +102,9 @@
   .page { padding: 4px var(--gutter) 30px; }
   .cols { max-width: 680px; margin: 0 auto; }
   .cols.wide { max-width: 1240px; }
-  .cols.side { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 20%, 330px); gap: 20px; max-width: 1680px; }
-  .feed { display: grid; gap: 18px; min-width: 0; }
+  .cols.column { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 20%, 330px); gap: 20px; max-width: 1680px; }
+  .feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; align-content: start; }
+  aside { position: sticky; top: calc(16px + var(--safe-top)); align-self: start; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-height: calc(100dvh - 32px); overflow-y: auto; scrollbar-width: none; border-radius: var(--radius-lg); }
   .name { display: grid; gap: 12px; }
   .name p { margin: 0; font-size: 14px; }
   .talk { min-height: 40vh; }

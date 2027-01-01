@@ -163,13 +163,17 @@ export interface Account {
   name: string;
   role: Role;
   color: number;
+  /** Still gets in with an old 4-digit PIN, once. */
   hasPin: boolean;
   hasPassword: boolean;
+  /** Nothing opens before they have picked a password of their own. */
+  needsPassword?: boolean;
+  picture?: string | null;
   maxRating?: number | null;
   mayUpload: boolean;
   created?: string | null;
 }
-export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean; clips?: boolean }
+export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean; clips?: boolean; /** Someone here still has a PIN and no password. */ pins?: boolean }
 
 /** Avatar colours by Account.color: amber, teal, rose, violet, lime, sky, orange, slate (as on the server and in the app). */
 export const avatarColors = ['#e8a33d', '#2fb7a4', '#e5546b', '#a46cf0', '#9bcf3a', '#4f9cff', '#f07a3c', '#8494a8'];
@@ -187,6 +191,12 @@ let onUnpaired: ((why: 'not-paired' | 'no-account') => void) | null = null;
 /** Called when the server says this device isn't paired any more, or no one is signed in on it. */
 export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
   onUnpaired = fn;
+}
+
+let onPassword: (() => void) | null = null;
+/** Called when the server wants a new password before anything else (an admin reset it). */
+export function whenPassword(fn: () => void) {
+  onPassword = fn;
 }
 
 let answered: ((res: Response) => void) | null = null;
@@ -228,6 +238,10 @@ async function send(method: string, path: string, body?: unknown): Promise<strin
     onUnpaired?.(why);
     throw new ApiError(401, why === 'no-account' ? 'Pick who’s watching first.' : 'This device isn’t paired.');
   }
+  if (res.status === 403 && data?.error === 'set-password') {
+    onPassword?.();
+    throw new ApiError(403, 'Pick a password first.');
+  }
   throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
 }
 
@@ -240,16 +254,17 @@ export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, 
 
 export const api = {
   hello: () => get<Hello>('/api/hello'),
-  pair: (code: string, name: string) => post<{ device: string; profiles: Account[] }>('/api/pair', { code, name }),
+  pair: (code: string, name: string) => post<{ device: string; account: Account }>('/api/pair', { code, name }),
+  signup: (b: { username: string; displayName: string; password: string; deviceName: string }) => post<{ account: Account }>('/api/signup', b),
   setup: (b: { code: string; username: string; password: string; displayName: string; deviceName: string }) => post<{ account: Account }>('/api/setup', b),
   login: (username: string, password: string, deviceName: string) => post<{ account: Account }>('/api/login', { username, password, deviceName }),
   profiles: () => get<Account[]>('/api/profiles'),
-  selectProfile: (id: string, pin?: string, password?: string) => post<{ account: Account }>('/api/profiles/select', { id, pin, password }),
+  selectProfile: (id: string, password?: string) => post<{ account: Account }>('/api/profiles/select', { id, password }),
+  forgetProfile: (id: string) => del(`/api/profiles/${id}`),
   logout: (forget = false) => post(`/api/logout${forget ? '?forget=true' : ''}`),
   me: () => get<Account>('/api/me'),
   saveMe: (b: { displayName?: string; color?: number }) => put<Account>('/api/me', b),
   setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),
-  setPin: (pin: string) => post('/api/me/pin', { pin }),
   state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; music: boolean; libraryVersion: number }>('/api/state'),
   item: (id: string) => get<ItemPage>(`/api/item?id=${encodeURIComponent(id)}`),
   discover: () => get<Discover>('/api/discover'),
@@ -322,7 +337,7 @@ export const api = {
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
 };
 
-export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean }
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean; /** Shared without its date and seat. */ hidden?: boolean }
 /** A film Lightcone doesn't have, seen somewhere else. */
 export const elsewhere = (t: Ticket) => t.itemId.startsWith('tmdb:');
 /** Every movie watched, for the Memories page. */

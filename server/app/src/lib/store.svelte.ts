@@ -15,6 +15,8 @@ function parse(at = location.pathname + location.search): Route {
   if (seg[0] === 'play' && seg[1]) return { name: 'play', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'cast' && seg[2]) return { name: 'cast', params: { source: decodeURIComponent(seg[1]), key: decodeURIComponent(seg[2]) }, query };
   if (seg[0] === 'clips' && seg[1]) return { name: 'clip', params: { id: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'social') return { name: 'social', params: { section: seg[1] ?? '', id: decodeURIComponent(seg[2] ?? '') }, query };
+  if (seg[0] === 'u' && seg[1]) return { name: 'u', params: { name: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'anime') return { name: 'anime', params: { section: seg[1] ?? '', pick: decodeURIComponent(seg.slice(2).join('/')) }, query };
@@ -73,8 +75,8 @@ class AppState {
   seeing = $state<import('./api').Item | null>(null);
   /** One remembered film, opened from outside Memories. */
   memory = $state<import('./api').Ticket | null>(null);
-  /** After a finished movie: its ticket stub and the Review card (shown once the player has closed). */
-  review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean } | null>(null);
+  /** How was it? After a finished movie (once the player has closed), or asked for. `again`: changing what was said before. */
+  review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean; again?: boolean } | null>(null);
 
   /** Compact: phones in portrait. Medium: phones in landscape, small tablets. Regular: iPad and up. */
   get size(): 'compact' | 'medium' | 'regular' {

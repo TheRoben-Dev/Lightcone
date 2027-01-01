@@ -167,7 +167,7 @@
     newCode = (await api.pairCode()).code;
   }
   async function revoke(id: string, name: string, current: boolean) {
-    if (!confirm(current ? 'Unpair this device? You’ll need a new code to use it again.' : `Unpair ${name}?`)) return;
+    if (!confirm(current ? 'Unpair this device? You’ll have to sign in again to use it.' : `Unpair ${name}?`)) return;
     await del(`/api/devices/${id}`);
     if (current) location.reload();
     devices = await api.devices();
@@ -435,7 +435,7 @@
         {:else if active === 'devices'}
           <div in:appear class="group panel padded app">
             <p><b>Using a TV PC or a handheld?</b> The Lightcone app is made for a controller: Steam Deck, ROG Ally, or a PC connected to the TV. On anything with touch, or a mouse and keyboard, stay on this site.</p>
-            <p class="dim">In the app: Sources › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
+            <p class="dim">In the app: Sources › Lightcone Server, enter this server’s address and a code from below.</p>
             <a class="btn" href="https://github.com/TheRoben-Dev/Lightcone/releases" target="_blank" rel="noopener">Get the Lightcone app</a>
           </div>
           <div in:appear class="group panel">
@@ -447,15 +447,11 @@
               </div>
             {/each}
           </div>
-          {#if app.isAdmin}
           <div in:appear class="group panel padded">
-            <p class="dim">Pair the Lightcone app, a shared TV or a family tablet: enter this code there. People with a password can also just sign in.</p>
+            <p class="dim">Signing in on a TV or in the Lightcone app? Make a code here and type it there. It signs that device in as you, so don’t give it to others.</p>
             {#if newCode}<div transition:fold class="bigcode">{newCode}</div><p transition:fold class="dim small">Valid for 15 minutes.</p>{/if}
-            <button class="btn primary" onclick={makeCode}>New pairing code</button>
+            <button class="btn primary" onclick={makeCode}>Make a code</button>
           </div>
-          {:else}
-            <p in:appear class="dim small">To use the Lightcone app or another device, sign in there with your user name and password, or ask {'the server’s owner'} for a pairing code.</p>
-          {/if}
         {:else if active === 'updates'}
           <div in:appear class="group panel padded">
             {#if upd}

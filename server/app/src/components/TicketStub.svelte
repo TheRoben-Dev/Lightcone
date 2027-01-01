@@ -42,10 +42,10 @@
 
   const when = $derived(new Date(ticket.when));
   const dateText = $derived(
-    (ticket.when
+    (ticket.hidden ? '' : ticket.when
       ? when.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
         (brief || ticket.marked ? '' : '  ·  ' + clock(when))
-      : 'Some other time') + (ticket.runtime ? `  ·  ${fmtRuntime(ticket.runtime)}` : ''),
+      : 'Some other time') + (ticket.runtime ? `${ticket.hidden ? '' : '  ·  '}${fmtRuntime(ticket.runtime)}` : ''),
   );
   const light = $derived(app.theme.light);
 

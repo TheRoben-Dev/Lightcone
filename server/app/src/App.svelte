@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { api, whenUnpaired, type Account, type Hello } from './lib/api';
+  import { api, whenPassword, whenUnpaired, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
   import { dropCovers } from './lib/covers';
   import { forgetPages, warmTabs } from './lib/cache';
@@ -12,6 +12,7 @@
   import Toast from './components/Toast.svelte';
   import Welcome from './pages/Welcome.svelte';
   import Profiles from './pages/Profiles.svelte';
+  import NewPassword from './pages/NewPassword.svelte';
   import AddMedia from './pages/AddMedia.svelte';
   import Home from './pages/Home.svelte';
   import Library from './pages/Library.svelte';
@@ -26,6 +27,13 @@
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
   import ClipPage from './pages/Clip.svelte';
+  import SocialPage from './pages/Social.svelte';
+  import SocialPeople from './pages/SocialPeople.svelte';
+  import EditPage from './pages/EditPage.svelte';
+  import ReviewPage from './pages/ReviewPage.svelte';
+  import Profile from './pages/Profile.svelte';
+  import { social } from './lib/social.svelte';
+  import { clipView } from './lib/clips.svelte';
   import Memories from './pages/Memories.svelte';
   import Tickets from './pages/Tickets.svelte';
   import CastPage from './pages/CastPage.svelte';
@@ -33,7 +41,7 @@
   import SeenSheet from './components/SeenSheet.svelte';
   import MemorySheet from './components/MemorySheet.svelte';
   import DownloadSheet from './components/DownloadSheet.svelte';
-  import ReviewCard from './components/ReviewCard.svelte';
+  import ReviewSheet from './components/ReviewSheet.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
   import ShellUpdate from './components/ShellUpdate.svelte';
   import { tv, focus } from './lib/tv';
@@ -47,8 +55,8 @@
   const loadPlayer = () => import('./pages/Player.svelte');
 
   let hello = $state<Hello | null>(null);
-  /** Profiles handed back by pairing a shared device, before anyone is picked. */
-  let pairedProfiles = $state<Account[] | null>(null);
+  /** From Who's watching to the front door, for someone who isn't on the list. */
+  let door = $state<'login' | 'join' | null>(null);
   let failed = $state('');
   let main = $state<HTMLElement | null>(null);
 
@@ -60,8 +68,8 @@
   const pageKey = $derived(r.name + (r.name === 'settings' && app.size === 'regular' ? '' : JSON.stringify(r.params)));
   let shown = '', shownName = '', arrive: (() => void) | null = null;
   const order = $derived(app.size === 'compact'
-    ? ['home', 'movies', 'shows', 'anime', 'search', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']
-    : ['search', 'home', 'movies', 'shows', 'anime', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']);
+    ? ['home', 'movies', 'shows', 'social', 'search', 'anime', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']
+    : ['search', 'home', 'movies', 'shows', 'anime', 'music', 'social', 'clips', 'watchlist', 'memories', 'add', 'settings']);
   $effect.pre(() => {
     const key = pageKey, name = r.name;
     untrack(() => {
@@ -81,7 +89,7 @@
     arrive = null;
   });
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || r.name === 'u' || (r.name === 'social' && !!r.params.section) || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -109,19 +117,28 @@
   async function boot() {
     failed = '';
     forgetPages();
+    social.reset();
+    clipView.all = null;
     try {
       hello = await api.hello();
       app.version = hello.version;
       app.account = hello.account ?? null;
       app.clips = !!hello.clips;
       app.switching = false;
-      if (hello.paired && hello.account) {
+      door = null;
+      if (hello.paired && hello.account && !hello.account.needsPassword) {
         await app.loadSettings();
         if (!tv.on) warmTabs();
       }
     } catch (e) {
       failed = (e as Error).message || 'Can’t reach the Lightcone server.';
     }
+  }
+
+  /** Signed in. In place of someone else, the page loads again so nothing of theirs stays. */
+  function entered() {
+    if (hello?.account) location.href = '/';
+    else void boot();
   }
 
   // "/" or Ctrl+K puts the cursor in the search field from anywhere, as on most sites.
@@ -144,6 +161,7 @@
       hello = why === 'no-account' ? { ...hello, account: null } : { ...hello, paired: false, account: null };
       app.account = null;
     });
+    whenPassword(() => { if (hello?.account && !hello.account.needsPassword) void boot(); });
     boot();
     const off = edgeSwipe(() => document.querySelector<HTMLElement>('[data-title]') ?? main, () => app.back(), () => canSwipe);
     return off;
@@ -177,12 +195,14 @@
   </div>
 {:else if !hello}
   <div class="boot"><div class="pulse"><Wordmark size={30} /></div></div>
-{:else if hello.setup || (!hello.paired && !pairedProfiles)}
-  <Welcome {hello} ondone={boot} onprofiles={(p) => (pairedProfiles = p)} />
-{:else if !hello.account || pairedProfiles}
-  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); dropCovers(true); pairedProfiles = null; boot(); }} />
+{:else if hello.setup || !hello.paired || door}
+  {#key door}<Welcome {hello} start={door ?? 'login'} ondone={entered} onback={hello.paired ? () => { door = null; } : undefined} />{/key}
+{:else if !hello.account}
+  <Profiles ondone={entered} onother={(m) => (door = m)} onforget={async () => { await api.logout(true); dropCovers(true); boot(); }} />
+{:else if hello.account.needsPassword}
+  <NewPassword account={hello.account} ondone={boot} onleave={async () => { await api.logout(); boot(); }} />
 {:else if app.switching}
-  <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} />
+  <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} onother={(m) => (door = m)} />
 {:else if app.settings}
   {#if playing}
     {#key app.route.params.id}
@@ -204,6 +224,16 @@
           <AnimePage section={r.params.section} pick={r.params.pick} />
         {:else if r.name === 'music'}
           {#key 'album'}<Library kind="album" />{/key}
+        {:else if r.name === 'social' && r.params.section === 'people'}
+          <SocialPeople />
+        {:else if r.name === 'social' && r.params.section === 'edit'}
+          <EditPage />
+        {:else if r.name === 'social' && r.params.section === 'review' && r.params.id}
+          {#key r.params.id}<ReviewPage id={r.params.id} />{/key}
+        {:else if r.name === 'social'}
+          <SocialPage />
+        {:else if r.name === 'u'}
+          {#key r.params.name}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Profile name={r.params.name} /></svelte:boundary>{/key}
         {:else if r.name === 'clips'}
           <Clips />
         {:else if r.name === 'clip'}
@@ -247,7 +277,7 @@
   <DownloadSheet />
   <SeenSheet />
   {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
-  {#if app.review && !playing}<ReviewCard />{/if}
+  {#if app.review && !playing}<ReviewSheet />{/if}
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}
 <Toast />

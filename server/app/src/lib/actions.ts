@@ -1,6 +1,6 @@
 import { music } from './music.svelte';
 // Shared item actions (tile menu, detail page, player).
-import { api, type Item } from './api';
+import { api, type Item, type Ticket } from './api';
 import { app, itemPath } from './store.svelte';
 
 export function play(item: Item, fromStart = false) {
@@ -49,6 +49,11 @@ export async function toggleWatched(item: Item): Promise<Item | null> {
     app.notify((e as Error).message, 'error');
     return null;
   }
+}
+
+/** Stars and a few words about a movie or show, for yourself or for the people who follow you. */
+export function writeReview(item: Item, ticket: Ticket | null = null) {
+  app.review = { item, ticket, rate: true, again: !!ticket };
 }
 
 /** A film Lightcone doesn't have: ask when it was seen, or open the memory of it. */

@@ -2,8 +2,9 @@
   // One remembered film: its ticket, your stars, the day you saw it, and a note to yourself.
   import { fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
-  import { api, elsewhere, type Ticket } from '../lib/api';
+  import { api, elsewhere, type Item, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
+  import { writeReview } from '../lib/actions';
   import { tv } from '../lib/tv';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -52,6 +53,16 @@
   }
   onDestroy(saveNote);
 
+  async function review() {
+    await saveNote();
+    const t = ticket; // gone once this closes
+    onclose();
+    writeReview({ id: t.itemId, title: t.title, kind: 'movie' } as Item, t);
+  }
+  function go(path: string) {
+    onclose();
+    app.navigate(path);
+  }
   function rate(n: number) {
     void save({ stars: n });
   }
@@ -99,14 +110,15 @@
     </div>
     <div class="actions">
       {#if ticket.inLibrary}
-        <button transition:fold class="btn" onclick={() => { onclose(); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
+        <button transition:fold class="btn" onclick={() => go(`/play/${encodeURIComponent(ticket.itemId)}?start=0`)}><Icon name="replay" size={18} />Watch again</button>
       {/if}
       {#if ticket.inLibrary || elsewhere(ticket)}
-        <button transition:fold class="btn" onclick={() => { onclose(); app.navigate(itemPath(ticket.itemId)); }}>Movie page</button>
+        <button transition:fold class="btn" onclick={() => go(itemPath(ticket.itemId))}>Movie page</button>
       {/if}
       {#if elsewhere(ticket)}
         <button transition:fold class="btn ghost" onclick={remove}>{sure ? 'Remove for good?' : 'Remove'}</button>
       {/if}
+      {#if !tv.on}<button class="btn" onclick={review}><Icon name="send" size={18} />Review</button>{/if}
       <button class="btn primary done" onclick={onclose}>Done</button>
     </div>
   </div>

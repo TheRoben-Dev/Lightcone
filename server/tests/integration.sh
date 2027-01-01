@@ -139,6 +139,27 @@ clipid="$(api GET /api/clips | python3 -c 'import json,sys; print(json.load(sys.
 clip PATCH "/api/clips/$clipid" -H 'content-type: application/json' -d '{"private":true}' | grep -q '"private":true' || fail "clip key couldn't make its clip private"
 api GET /api/clips | grep -q "$clipid" || fail "the owner lost sight of a private clip"
 
+step "A friend signs up, follows, and only sees what they may"
+F="$WORK/friend.jar"
+friend() { local m="$1" p="$2"; shift 2; curl -fsS -b "$F" -c "$F" -X "$m" "$URL$p" -H 'content-type: application/json' "$@"; }
+fcode() { curl -s -o /dev/null -w '%{http_code}' -b "$F" -c "$F" "$@"; }
+[ "$(fcode -X POST "$URL/api/signup" -H 'content-type: application/json' -d '{"username":"friend","password":"1234","deviceName":"CI"}')" = 400 ] || fail "a four-digit password was accepted"
+friend POST /api/signup -d '{"username":"friend","displayName":"Friend","password":"violet-tractor","deviceName":"CI"}' | grep -q '"username":"friend"' || fail "sign-up didn't work"
+[ "$(fcode "$URL/api/admin/accounts")" = 403 ] || fail "a new account reached the user list"
+friend GET /api/clips | grep -q "$clipid" && fail "a private clip showed up for someone else"
+api PATCH "/api/clips/$clipid" -d '{"private":false}' >/dev/null
+friend GET /api/clips | grep -q "$clipid" || fail "a public clip is missing for a friend"
+api PUT /api/social/me -d '{"private":true}' >/dev/null || fail "couldn't make the page private"
+friend GET /api/clips | grep -q "$clipid" && fail "a private page's clip showed up in Clips"
+fid="$(api GET /api/admin/accounts | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d if isinstance(d,list) else d["accounts"]; print(next(a["id"] for a in d if a["username"]=="friend"))')"
+temp="$(api POST "/api/admin/accounts/$fid/reset" -d '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["password"])')"
+[ "$(fcode "$URL/api/clips")" = 401 ] || fail "a reset didn't sign the person out"
+friend POST /api/login -d "{\"username\":\"friend\",\"password\":\"$temp\",\"deviceName\":\"CI\"}" >/dev/null || fail "the reset password doesn't work"
+[ "$(fcode "$URL/api/clips")" = 403 ] || fail "got in without picking a password"
+friend POST /api/me/password -d '{"password":"orange-lighthouse"}' >/dev/null || fail "couldn't pick a password"
+friend GET /api/clips >/dev/null || fail "still locked out after picking a password"
+api PUT /api/social/me -d '{"private":false}' >/dev/null
+
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"

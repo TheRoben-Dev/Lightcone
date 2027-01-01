@@ -18,7 +18,7 @@ export interface Clip {
   mine: boolean;
   captured: string;
   added: string;
-  by: { id: string; name: string; color: number };
+  by: { id: string; name: string; username?: string | null; color: number; picture?: string | null };
   via?: string | null;
   size: number;
   duration: number;
@@ -44,7 +44,7 @@ export interface Clip {
   deleted?: string | null;
   goneAt?: string | null;
 }
-export interface ClipComment { id: string; text: string; at: string; by: { id: string; name: string; color: number }; mine: boolean; canDelete: boolean }
+export interface ClipComment { id: string; text: string; at: string; by: { id: string; name: string; username?: string | null; color: number; picture?: string | null }; mine: boolean; canDelete: boolean }
 export interface ClipList { enabled: boolean; mayShare: boolean; maxBytes: number; extensions: string[]; clips: Clip[] }
 export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number }
 export interface ClipAdmin {

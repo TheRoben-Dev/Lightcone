@@ -1,15 +1,17 @@
 <script lang="ts">
-  // What people say about a clip. As a list it has the newest first and the box on top, above a phone's
+  // What people say about a clip or a review. As a list it has the newest first and the box on top, above a phone's
   // keyboard. As a panel (`chat`) it reads downwards, scrolls by itself and has the box at the bottom.
   import { app } from '../lib/store.svelte';
-  import { clipView as v, clipsApi, type Clip, type ClipComment } from '../lib/clips.svelte';
+  import type { ClipComment } from '../lib/clips.svelte';
+  import { isReview, talk as about, type Talked } from '../lib/social.svelte';
+  import { tv } from '../lib/tv';
   import { appear, flow } from '../lib/motion';
   import type { Snippet } from 'svelte';
   import ClipBubble from './ClipBubble.svelte';
   import ClipSay from './ClipSay.svelte';
   import Icon from './Icon.svelte';
 
-  let { clip, onchange, chat = false, top, foot }: { clip: Clip; onchange?: (c: Clip) => void; chat?: boolean; /** Stays above the comments. */ top?: Snippet; /** Stays between the comments and the box. */ foot?: Snippet } = $props();
+  let { clip, onchange, chat = false, top, foot }: { clip: Talked; onchange?: (c: never) => void; chat?: boolean; /** Stays above the comments. */ top?: Snippet; /** Stays between the comments and the box. */ foot?: Snippet } = $props();
   let list = $state<ClipComment[] | null>(null);
   let error = $state('');
   let say = $state<ReturnType<typeof ClipSay> | null>(null);
@@ -18,7 +20,7 @@
 
   async function load(id: string) {
     try {
-      const got = await clipsApi.comments(id);
+      const got = await about.comments(clip);
       if (id !== clip.id) return;
       list = got;
       error = '';
@@ -52,9 +54,9 @@
   async function drop(x: ClipComment) {
     if (!confirm('Delete this comment?')) return;
     try {
-      const c = await clipsApi.uncomment(clip.id, x.id);
-      v.put(c);
-      onchange?.(c);
+      const c = await about.unsay(clip, x.id);
+      about.put(c);
+      onchange?.(c as never);
     } catch (err) {
       app.notify((err as Error).message, 'error');
     }
@@ -66,10 +68,10 @@
     <p in:appear class="dim note">{error}</p>
   {:else if rows.length}
     <ul in:appear use:flow>
-      {#each rows as x (x.id)}<li><ClipBubble comment={x} ondelete={() => drop(x)} /></li>{/each}
+      {#each rows as x (x.id)}<li><ClipBubble comment={x} link ondelete={() => drop(x)} /></li>{/each}
     </ul>
   {:else if list}
-    <div in:appear class="dim note"><Icon name="comment" size={26} stroke={1.5} /><p>{clip.private ? 'No comments. Only you can see this clip.' : 'No comments yet.'}</p></div>
+    <div in:appear class="dim note"><Icon name="comment" size={26} stroke={1.5} /><p>{!isReview(clip) && clip.private ? 'No comments. Only you can see this clip.' : 'No comments yet.'}</p></div>
   {/if}
 {/snippet}
 
@@ -78,7 +80,7 @@
     {@render top?.()}
     <div class="roll" bind:this={scroller}>{@render talk()}</div>
     {@render foot?.()}
-    <div class="say"><ClipSay bind:this={say} {clip} {onchange} /></div>
+    {#if !tv.on}<div class="say"><ClipSay bind:this={say} {clip} {onchange} /></div>{/if}
   </div>
 {:else}
   <ClipSay bind:this={say} {clip} {onchange} size={34} />

@@ -9,7 +9,8 @@
   import { app } from '../lib/store.svelte';
   import { fresh, peek } from '../lib/cache';
   import { tv } from '../lib/tv';
-  import { still } from '../lib/motion';
+  import { social } from '../lib/social.svelte';
+  import { appear, still } from '../lib/motion';
 
   /** Room for a search field under the logo. Elsewhere Search is an entry like the others. */
   const boxed = $derived(app.size === 'regular' && !tv.on);
@@ -23,21 +24,22 @@
     { id: 'shows', path: '/shows', label: 'Shows', icon: 'tv' },
     { id: 'anime', path: '/anime', label: 'Anime', icon: 'anime' },
     ...(app.settings?.musicTab ? [{ id: 'music', path: '/music', label: 'Music', icon: 'music' }] : []),
+    { id: 'social', path: '/social', label: 'Social', icon: 'social' },
     ...(app.clips ? [{ id: 'clips', path: '/clips', label: 'Clips', icon: 'gamepad' }] : []),
     { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
     { id: 'memories', path: '/memories', label: 'Memories', icon: 'ticket' },
     ...(app.size === 'compact' || tv.on ? [search] : []),
   ]);
   // A phone has room for six with their names. The rest are one tap away under More.
-  const FEW = ['home', 'movies', 'shows', 'anime', 'search'];
-  const front = $derived(tabs.filter((t) => FEW.includes(t.id)));
+  const FEW = ['home', 'movies', 'shows', 'social', 'search'];
+  const front = $derived(FEW.map((id) => tabs.find((t) => t.id === id)!));
   const rest = $derived(tabs.filter((t) => !FEW.includes(t.id)));
   let moreOpen = $state(false);
-  const current = $derived(app.here.name === 'item' ? '' : app.here.name === 'clip' ? 'clips' : app.here.name);
+  const current = $derived(app.here.name === 'item' ? '' : app.here.name === 'clip' ? 'clips' : app.here.name === 'u' ? 'social' : app.here.name);
 
   function go(path: string, id: string) {
     if (current === id && app.titled) return app.closeTitle();
-    if (current === id && app.route.name !== 'clip') {
+    if (current === id && app.route.name !== 'clip' && (id !== 'social' || location.pathname === path)) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -48,6 +50,14 @@
   $effect(() => {
     void app.dirty;
     if (boxed) fresh<Discover>('/api/discover').then((r) => { if (r) info = r.data; }).catch(() => {});
+  });
+
+  // Who wants to follow you: a number on Social, looked up now and then.
+  const asking = $derived(social.info?.requests.length ?? 0);
+  $effect(() => {
+    void social.refresh();
+    const timer = setInterval(() => { if (!document.hidden) void social.refresh(); }, 60000);
+    return () => clearInterval(timer);
   });
 
   // The marker glides to the page that is open; the menu itself never moves.
@@ -99,6 +109,7 @@
       <button class="tab" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label}>
         <Icon name={t.icon} size={23} />
         <span class="label">{t.label}</span>
+        {#if t.id === 'social' && asking}<span in:appear class="count" aria-label="Follow requests">{asking}</span>{/if}
       </button>
     {/each}
     <button class="tab" class:on={rest.some((t) => t.id === current)} onclick={() => (moreOpen = true)} aria-label="More" aria-haspopup="dialog">
@@ -155,6 +166,7 @@
         <button class="item" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label} title={t.label}>
           <Icon name={t.icon} />
           {#if app.size === 'regular'}<span class="label">{t.label}</span>{/if}
+          {#if t.id === 'social' && asking}<span in:appear class="count" aria-label="Follow requests">{asking}</span>{/if}
         </button>
       {/each}
     </div>
@@ -216,6 +228,8 @@
   .tab:active {
     opacity: 0.6;
   }
+  .tab { position: relative; }
+  .tab .count, .rail .item .count { position: absolute; top: 2px; left: calc(50% + 4px); min-width: 18px; margin: 0; padding: 0 5px; font-size: 11px; line-height: 17px; }
   .tab.on {
     color: var(--accent-text);
   }

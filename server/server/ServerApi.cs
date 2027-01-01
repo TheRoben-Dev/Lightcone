@@ -28,7 +28,7 @@ public sealed record ServerContext(
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
 
     /// <summary>Allowed for a paired device nobody has picked an account on yet.</summary>
-    public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile";
+    public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile" || path.StartsWith("/api/social/img/", StringComparison.Ordinal);
 
     /// <summary>All an account that still has to set a password can reach.</summary>
     public static bool IsPasswordPath(string path) => path is "/api/me" or "/api/me/password" || IsProfilePath(path);

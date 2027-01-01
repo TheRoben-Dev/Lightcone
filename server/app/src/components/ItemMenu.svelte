@@ -3,7 +3,7 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { menu } from '../lib/menu.svelte';
-  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow, seenElsewhere } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow, seenElsewhere, writeReview } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
 
@@ -49,6 +49,9 @@
       {/if}
       {#if item.kind !== 'collection' && !item.notInLibrary}
         <button transition:fold class="row" onclick={() => run(() => toggleWatched(item))}><Icon name={item.watched ? 'eye' : 'check'} /><span>{item.watched ? 'Mark unwatched' : 'Mark watched'}</span></button>
+      {/if}
+      {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary && !tv.on}
+        <button transition:fold class="row" onclick={() => run(() => writeReview(item))}><Icon name="star" /><span>Write a review</span></button>
       {/if}
       {#if item.kind === 'movie' || item.kind === 'show'}
         <button transition:fold class="row" onclick={() => run(() => toggleWatchlist(item))}>

@@ -1,12 +1,12 @@
 <script lang="ts">
-  // The box to write a comment in. Always there under a clip, so saying something is one tap.
+  // The box to write a comment in. Always there under a clip or a review, so saying something is one tap.
   import { app } from '../lib/store.svelte';
-  import { clipView as v, clipsApi, type Clip } from '../lib/clips.svelte';
+  import { talk, type Talked } from '../lib/social.svelte';
   import { fold } from '../lib/motion';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
 
-  let { clip, onchange, size = 32 }: { clip: Clip; onchange?: (c: Clip) => void; size?: number } = $props();
+  let { clip, onchange, size = 32 }: { clip: Talked; onchange?: (c: never) => void; size?: number } = $props();
   let text = $state('');
   let busy = $state(false);
   let box = $state<HTMLTextAreaElement | null>(null);
@@ -20,10 +20,10 @@
     if (!text.trim() || busy) return;
     busy = true;
     try {
-      const c = await clipsApi.comment(clip.id, text);
+      const c = await talk.say(clip, text);
       text = '';
-      v.put(c);
-      onchange?.(c);
+      talk.put(c);
+      onchange?.(c as never);
     } catch (err) {
       app.notify((err as Error).message, 'error');
     } finally {

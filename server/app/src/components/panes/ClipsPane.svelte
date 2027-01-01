@@ -2,6 +2,7 @@
   // Game clips: connecting Savefile (anyone who may share), and for admins the switch, folder and limits.
   import { appear, fold } from '../../lib/motion';
   import { onDestroy } from 'svelte';
+  import { tv } from '../../lib/tv';
   import { app } from '../../lib/store.svelte';
   import { clipsApi, clipView, copyText, ago, type ClipAdmin, type ClipKey } from '../../lib/clips.svelte';
   import { fmtBytes } from '../../lib/uploads.svelte';
@@ -121,6 +122,10 @@
         <button in:appear class="btn primary" onclick={connect}>Get a code</button>
       {/if}
     </div>
+  {/if}
+
+  {#if app.clips && !tv.on}
+    <div class="group panel"><Toggle label="Play clips while scrolling" hint="In Social, the clip in the middle of the screen plays without sound." checked={clipView.autoplay} onchange={(x) => clipView.setAutoplay(x)} /></div>
   {/if}
 
   {#if keys.length}
