@@ -160,6 +160,19 @@ friend POST /api/me/password -d '{"password":"orange-lighthouse"}' >/dev/null ||
 friend GET /api/clips >/dev/null || fail "still locked out after picking a password"
 api PUT /api/social/me -d '{"private":false}' >/dev/null
 
+step "Who may add what, notifications, and a vote on what to remove"
+[ "$(fcode -X POST "$URL/api/media/uploads" -H 'content-type: application/json' -d '{"name":"x.mkv","size":10,"kind":"movie"}')" = 403 ] || fail "a new account could add a movie"
+friend POST /api/clips/code -d '{}' | grep -q '"code"' || fail "a new account can't share game clips"
+api GET /api/notices | grep -q '"kind":"joined"' || fail "the owner wasn't told about the new account"
+friend POST "/api/clips/$clipid/comments" -d '{"text":"Nice one"}' >/dev/null
+api GET /api/notices | grep -q '"text":"Nice one"' || fail "no notification for a comment"
+space="$(api GET /api/admin/space)"; echo "$space"
+tid="$(python3 -c 'import json,sys; t=[x for x in json.load(sys.stdin)["titles"] if x["kind"]=="movie"]; assert t and t[0]["size"]>1000 and t[0]["itemId"], t; print(t[0]["id"])' <<<"$space")" || fail "sizes are missing"
+pid="$(api POST /api/admin/polls -d "{\"ids\":[\"$tid\"],\"days\":1}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+friend GET /api/notices | grep -q '"polls":1' || fail "the poll didn't reach a member"
+friend POST "/api/polls/$pid/vote" -d "{\"ids\":[\"$tid\"]}" | grep -q '"voted":1' || fail "voting didn't work"
+api DELETE "/api/admin/polls/$pid" >/dev/null
+
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
 install -d -m 700 -o root -g root /data/lc-local "$LOCAL/Sintel (2010)"

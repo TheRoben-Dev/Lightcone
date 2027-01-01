@@ -55,7 +55,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.().catch(() => {});
   // A tapped notification opens its page in the window that is already there.
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if (e.data?.type === 'open' && e.data.path === '/requests') app.requests = true;
+    if (e.data?.type === 'open' && (e.data.path === '/notifications' || e.data.path === '/requests')) app.notices = true;
     else if (e.data?.type === 'open' && typeof e.data.path === 'string' && e.data.path.startsWith('/')) app.navigate(e.data.path);
   });
 }

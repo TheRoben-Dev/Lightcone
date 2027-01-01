@@ -5,10 +5,9 @@
   import Avatar from './Avatar.svelte';
   import Sheet from './Sheet.svelte';
   import Wordmark from './Wordmark.svelte';
-  import type { Discover } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { fresh, peek } from '../lib/cache';
   import { tv } from '../lib/tv';
+  import { notices } from '../lib/notices.svelte';
   import { social } from '../lib/social.svelte';
   import { appear, still } from '../lib/motion';
 
@@ -46,18 +45,13 @@
     app.navigate(path);
   }
 
-  let info = $state.raw<Discover | null>(peek<Discover>('/api/discover') ?? null);
+  // The number on the bell, looked up now and then.
   $effect(() => {
-    void app.dirty;
-    if (boxed) fresh<Discover>('/api/discover').then((r) => { if (r) info = r.data; }).catch(() => {});
-  });
-
-  // Who wants to follow you: a number on Social, looked up now and then.
-  const asking = $derived(social.info?.requests.length ?? 0);
-  $effect(() => {
-    void social.refresh();
-    const timer = setInterval(() => { if (!document.hidden) void social.refresh(); }, 60000);
-    return () => clearInterval(timer);
+    const look = () => { if (!document.hidden) { void notices.refresh(); void social.refresh(); } };
+    look();
+    const timer = setInterval(look, 60000);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
   });
 
   // The marker glides to the page that is open; the menu itself never moves.
@@ -69,7 +63,7 @@
     void tabs;
     if (!side || !mark) return void (marked = false);
     const put = (glide: boolean) => {
-      const on = side?.querySelector<HTMLElement>('.item.on:not([data-requests])');
+      const on = side?.querySelector<HTMLElement>('.item.on:not([data-notices])');
       if (!mark) return;
       mark.style.transition = glide ? '' : 'none';
       mark.style.opacity = on ? '1' : '0';
@@ -109,7 +103,7 @@
       <button class="tab" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label}>
         <Icon name={t.icon} size={23} />
         <span class="label">{t.label}</span>
-        {#if t.id === 'social' && asking}<span in:appear class="count" aria-label="Follow requests">{asking}</span>{/if}
+        
       </button>
     {/each}
     <button class="tab" class:on={rest.some((t) => t.id === current)} onclick={() => (moreOpen = true)} aria-label="More" aria-haspopup="dialog">
@@ -166,17 +160,15 @@
         <button class="item" class:on={current === t.id} onclick={() => go(t.path, t.id)} aria-label={t.label} title={t.label}>
           <Icon name={t.icon} />
           {#if app.size === 'regular'}<span class="label">{t.label}</span>{/if}
-          {#if t.id === 'social' && asking}<span in:appear class="count" aria-label="Follow requests">{asking}</span>{/if}
+          
         </button>
       {/each}
     </div>
-    {#if boxed && info?.ready}
-      <button class="item" class:on={app.requests} data-requests onclick={() => (app.requests = !app.requests)} aria-label="Requests" aria-haspopup="dialog" aria-expanded={app.requests}>
-        <Icon name="bell" />
-        <span class="label">Requests</span>
-        {#if info.openRequests}<span class="count">{info.openRequests}</span>{/if}
-      </button>
-    {/if}
+    <button class="item" class:on={app.notices} data-notices onclick={() => (app.notices = !app.notices)} aria-label="Notifications" title="Notifications" aria-haspopup="dialog" aria-expanded={app.notices}>
+      <Icon name="bell" />
+      {#if app.size === 'regular'}<span class="label">Notifications</span>{/if}
+      {#if notices.count}<span in:appear class="count">{notices.count > 99 ? '99+' : notices.count}</span>{/if}
+    </button>
     {#if app.account?.mayUpload}
       <button class="item" class:on={current === 'add'} onclick={() => go('/add', 'add')} aria-label="Add media" title="Add media">
         <Icon name="upload" />
@@ -229,7 +221,7 @@
     opacity: 0.6;
   }
   .tab { position: relative; }
-  .tab .count, .rail .item .count { position: absolute; top: 2px; left: calc(50% + 4px); min-width: 18px; margin: 0; padding: 0 5px; font-size: 11px; line-height: 17px; }
+  .rail .item .count { position: absolute; top: 2px; left: calc(50% + 4px); min-width: 18px; margin: 0; padding: 0 5px; font-size: 11px; line-height: 17px; }
   .tab.on {
     color: var(--accent-text);
   }
@@ -365,7 +357,7 @@
     font-weight: 600;
     background: rgba(var(--accent-rgb), 0.2);
   }
-  .side .item.on:not([data-requests]) { background: none; }
+  .side .item.on:not([data-notices]) { background: none; }
   .mark {
     position: absolute;
     top: 0;

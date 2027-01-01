@@ -62,8 +62,8 @@ class AppState {
   playing = $state(false);
   /** What's typed in the search field: the one in the side menu, or the Search page's own. */
   search = $state('');
-  /** The requests pop-up is open. */
-  requests = $state(false);
+  /** The notifications pop-up is open. */
+  notices = $state(false);
   controller = $state(false);
   /** The title whose cover was tapped last: its window opens with it. */
   tapped: import('./api').Item | null = null;

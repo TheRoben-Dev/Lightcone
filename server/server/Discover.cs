@@ -16,7 +16,7 @@ public sealed record PushBody(string? Endpoint, string? P256dh, string? Auth);
 /// the ones it doesn't. Only movies, shows and people ever come out of here: other kinds of media in
 /// Lightcone (music, game clips) are never looked at.
 /// </summary>
-public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push, AccountStore accounts, Pairing pairing, Households households)
+public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push, AccountStore accounts, Pairing pairing, Households households, Notices notices)
 {
     private const string Prefix = "tmdb:";
     private static readonly TimeSpan Lists = TimeSpan.FromHours(24);
@@ -339,6 +339,9 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
 
     // ---------------- endpoints ----------------
 
+    /// <summary>Titles waiting for an answer. Only admins get them.</summary>
+    internal int Open(Account me) => me.IsAdmin ? requests.All.Count(r => r.IsOpen) : 0;
+
     private static Account Me(HttpContext ctx) => (Account)ctx.Items["account"]!;
     private static PairedDevice Dev(HttpContext ctx) => (PairedDevice)ctx.Items["device"]!;
     private static IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
@@ -349,7 +352,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         {
             ready = tmdb.Ready,
             genres = Genres.Select(g => new { g.Id, g.Name }),
-            openRequests = Me(ctx).IsAdmin ? requests.All.Count(r => r.IsOpen) : 0,
+            openRequests = Open(Me(ctx)),
         }));
 
         app.MapGet("/api/discover/home", async (CancellationToken ct) =>
@@ -523,7 +526,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             {
                 AppLog.Info($"requests: {me.Username} asked for {t.Key}");
                 var admins = accounts.All.Where(a => a.IsAdmin).Select(a => a.Id).ToList();
-                Notify(admins, new PushMessage("New request", $"{me.Name} would like {Describe(made with { Seasons = seasons })}", "/requests", "request:" + made.Id));
+                Notify(admins, new PushMessage("New request", $"{me.Name} would like {Describe(made with { Seasons = seasons })}", "/notifications", "request:" + made.Id));
             }
             return Results.Ok(RequestDto(made, me));
         });
@@ -546,12 +549,22 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                 return Results.NotFound();
             }
             var me = Me(ctx);
-            Notify(r.People.Where(p => p != me.Id).ToList(), b.Status == "available" ? Ready(r) : new PushMessage("Request declined", $"{Describe(r)} won’t be added.", "/requests", "request:" + r.Id));
+            Answered(r, r.People.Where(p => p != me.Id).ToList());
             return Results.Ok(RequestDto(r, me));
         });
     }
 
-    private static PushMessage Ready(MediaRequest r) => new("Ready to watch", $"{Describe(r)} is in Lightcone now.", "/item/" + Uri.EscapeDataString(Prefix + r.Id), "request:" + r.Id);
+    /// <summary>Tells the people who asked that it has arrived, or won't be added.</summary>
+    private void Answered(MediaRequest r, IReadOnlyCollection<string> people)
+    {
+        var ready = r.Status == "available";
+        foreach (var p in people)
+        {
+            notices.Add(p, ready ? "ready" : "declined", Prefix + r.Id, title: Describe(r), poster: r.Poster);
+        }
+        Notify(people, ready ? new PushMessage("Ready to watch", $"{Describe(r)} is in Lightcone now.", "/item/" + Uri.EscapeDataString(Prefix + r.Id), "request:" + r.Id)
+            : new PushMessage("Request declined", $"{Describe(r)} won’t be added.", "/notifications", "request:" + r.Id));
+    }
 
     internal static string Describe(MediaRequest r) =>
         r.Title + (r.Year is { } y ? $" ({y})" : "") + (r.Seasons.Count switch
@@ -597,8 +610,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                     var library = households.Get(a).Host.Library;
                     if (_index.Find(library, t.Kind, t.Id, r.Title, null, r.Year) is { } item && (r.Seasons.Count == 0 || OwnedSeasons(item, library).IsSupersetOf(r.Seasons)))
                     {
-                        requests.Close(r.Id, "available");
-                        Notify(r.People, Ready(r));
+                        Answered(requests.Close(r.Id, "available") ?? r, r.People);
                         break;
                     }
                 }
@@ -650,7 +662,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             return Results.Ok();
         });
         app.MapPost("/api/push/test", async (HttpContext ctx) =>
-            await push.SendAsync([Me(ctx).Id], new PushMessage("Lightcone", "Notifications work on this device.", "/requests", "test"), SignedIn, Dev(ctx).Id) > 0
+            await push.SendAsync([Me(ctx).Id], new PushMessage("Lightcone", "Notifications work on this device.", "/notifications", "test"), SignedIn, Dev(ctx).Id) > 0
                 ? Results.Ok()
                 : Error("The push service didn’t take the test. Turn notifications off and on again."));
     }

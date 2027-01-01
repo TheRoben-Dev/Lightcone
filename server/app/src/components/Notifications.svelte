@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Turns notifications on for this device: a new request (owner and admins), or a title you asked
-  // for that has arrived. They come through while Lightcone is closed.
+  // Turns notifications on for this device: comments, followers, votes, titles that arrived, and for
+  // admins also requests. They come through while Lightcone is closed.
   import { appear, fold } from '../lib/motion';
   import { api, get, post, del } from '../lib/api';
   import { app } from '../lib/store.svelte';
@@ -17,7 +17,7 @@
   let busy = $state(false);
   let blocked = $state(works && Notification.permission === 'denied');
 
-  const what = $derived(app.isAdmin ? 'When someone requests a title, or one you asked for arrives.' : 'When a title you asked for arrives.');
+  const what = $derived(app.isAdmin ? 'Requests, comments, followers, votes and new accounts.' : 'Comments, followers, votes and titles you asked for.');
   const problem = $derived(
     !window.isSecureContext
       ? app.isAdmin

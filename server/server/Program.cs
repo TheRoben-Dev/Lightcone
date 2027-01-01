@@ -54,7 +54,8 @@ var monitorTokens = new MonitorTokens(Path.Combine(opts.DataDir, "monitor-tokens
 var tmdb = new Tmdb(http, opts.DataDir, opts.CacheDir, server.MetadataLanguage, server.MetadataCountry,
     Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_API"), Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_IMAGES"));
 var push = new WebPush(http, opts.DataDir);
-var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households);
+var notices = new Notices(Path.Combine(opts.DataDir, "notices.json"));
+var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households, notices);
 var animeLists = new AnimeLists(http, opts.DataDir, opts.CacheDir, Environment.GetEnvironmentVariable("LIGHTCONE_ANIME_LISTS"));
 var anime = new Anime(animeLists, tmdb, discover, opts.CacheDir);
 households.Opened = anime.Attach;
@@ -70,7 +71,8 @@ var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
 var social = new Social(opts.DataDir);
 clips.Start();
 var googleCast = new GoogleCast(opts, hostHelper, http);
-var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push);
+var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, discover,
+    new Polls(Path.Combine(opts.DataDir, "polls.json")), new Space(jellyfin, accounts));
 
 if (!accounts.Any)
 {
@@ -1253,6 +1255,7 @@ discover.Map(app);
 anime.Map(app);
 _ = Task.Run(() => animeLists.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => discover.RunAsync(app.Lifetime.ApplicationStopping));
+_ = Task.Run(() => PollsApi.RunAsync(ctxs, app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------
 

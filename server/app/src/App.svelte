@@ -22,7 +22,9 @@
   import Browse from './pages/Browse.svelte';
   import Person from './pages/Person.svelte';
   import TitlePanel from './components/TitlePanel.svelte';
-  import RequestsPanel from './components/RequestsPanel.svelte';
+  import NoticesPanel from './components/NoticesPanel.svelte';
+  import PollMaker from './components/PollMaker.svelte';
+  import { notices } from './lib/notices.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
@@ -93,15 +95,15 @@
 
   $effect(() => {
     app.playing = playing;
-    if (playing) app.requests = false;
+    if (playing) app.notices = false;
   });
-  // Notifications open /requests: Home, with the pop-up over it.
+  // A tapped notification can open /notifications (/requests before 1.1): Home, with the pop-up over it.
   $effect(() => {
-    if (app.route.name !== 'requests' || !hello?.account) return;
+    if ((app.route.name !== 'notifications' && app.route.name !== 'requests') || !hello?.account) return;
     // Once this page is drawn: a page can't be swapped in the middle of drawing one.
     queueMicrotask(() => {
       app.navigate('/', true);
-      app.requests = true;
+      app.notices = true;
     });
   });
 
@@ -118,6 +120,7 @@
     failed = '';
     forgetPages();
     social.reset();
+    notices.reset();
     clipView.all = null;
     try {
       hello = await api.hello();
@@ -271,7 +274,7 @@
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
-  {#if !playing}<RequestsPanel />{/if}
+  {#if !playing}<NoticesPanel />{#if app.isAdmin}<PollMaker />{/if}{/if}
   <ItemMenu />
   <CollectSheet />
   <DownloadSheet />

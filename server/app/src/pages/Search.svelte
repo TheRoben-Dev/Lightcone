@@ -121,15 +121,7 @@
   }
 </script>
 
-<PageHeader title="Search">
-  {#snippet actions()}
-    {#if info?.ready && !boxed}
-      <button transition:fold class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} aria-haspopup="dialog" onclick={() => (app.requests = true)} aria-label="Requests">
-        <Icon name="bell" size={20} />{#if app.size !== 'compact'}<span transition:fold>Requests</span>{/if}{#if info.openRequests}<span transition:fold class="count">{info.openRequests}</span>{/if}
-      </button>
-    {/if}
-  {/snippet}
-</PageHeader>
+<PageHeader title="Search" />
 {#if !boxed}
 <div transition:fold class="box">
   <span class="icon"><Icon name="search" size={20} /></span>
@@ -181,16 +173,6 @@
 {/if}
 
 <style>
-  .count {
-    min-width: 20px;
-    padding: 1px 6px;
-    border-radius: 10px;
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: 12px;
-    font-weight: 700;
-    text-align: center;
-  }
   .box {
     position: relative;
     margin: 0 var(--gutter) 18px;

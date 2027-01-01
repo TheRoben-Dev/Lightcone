@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import { app } from '../lib/store.svelte';
+  import { notices } from '../lib/notices.svelte';
 
   let { title, actions }: { title: string; actions?: Snippet } = $props();
 </script>
@@ -14,6 +15,7 @@
   <div class="act">
     {#if actions}{@render actions()}{/if}
     {#if app.size === 'compact'}
+      <button transition:fold class="btn round ghost bell" onclick={() => (app.notices = true)} aria-label="Notifications" aria-haspopup="dialog"><Icon name="bell" />{#if notices.count}<span transition:fold class="count">{notices.count > 99 ? '99+' : notices.count}</span>{/if}</button>
       {#if app.account?.mayUpload}
         <button transition:fold class="btn round ghost" onclick={() => app.navigate('/add')} aria-label="Add media"><Icon name="upload" /></button>
       {/if}
@@ -26,6 +28,8 @@
 </header>
 
 <style>
+  .bell { position: relative; }
+  .count { position: absolute; top: 1px; left: calc(50% + 2px); min-width: 18px; padding: 0 5px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
   .ph {
     display: flex;
     align-items: center;

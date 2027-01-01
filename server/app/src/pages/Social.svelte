@@ -16,7 +16,6 @@
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PostFeed from '../components/PostFeed.svelte';
-  import Requests from '../components/Requests.svelte';
   import SavefileCard from '../components/SavefileCard.svelte';
   import Sheet from '../components/Sheet.svelte';
   import TitlePicker from '../components/TitlePicker.svelte';
@@ -89,14 +88,13 @@
     {#each kinds as k (k.id)}<button class="chip" role="radio" aria-checked={social.kind === k.id} class:on={social.kind === k.id} onclick={() => (social.kind = k.id)}>{k.label}</button>{/each}
   </div>
   <span class="gap"></span>
-  <button class="btn ghost round dot" onclick={() => app.navigate('/social/people')} aria-label="People" title="People"><Icon name="people" size={21} />{#if info?.requests.length}<span in:appear class="count">{info.requests.length}</span>{/if}</button>
+  <button class="btn ghost round dot" onclick={() => app.navigate('/social/people')} aria-label="People" title="People"><Icon name="people" size={21} /></button>
   {#if app.size === 'compact' && app.account}<button class="btn ghost round" onclick={() => app.navigate(me)} aria-label="My page" title="My page"><Icon name="user" size={21} /></button>{/if}
 </div>
 
 {#if !tv.on}<AddClips bind:this={adder} />{/if}
 
 {#snippet side()}
-  <Requests />
   <section class="panel box">
     <h2 class="label">Find people</h2>
     <FindPeople />
@@ -116,10 +114,6 @@
       </div>
     </section>
   {/if}
-{/snippet}
-
-{#snippet top()}
-  <Requests />
 {/snippet}
 
 {#snippet end()}
@@ -143,7 +137,7 @@
   {/if}
 {/snippet}
 
-<PostFeed {posts} {side} {top} {end} />
+<PostFeed {posts} {side} {end} />
 
 {#if social.waiting}
   <button transition:fold class="btn primary fresh" onclick={latest}><Icon name="upload" size={17} />{social.waiting === 1 ? '1 new post' : `${social.waiting} new posts`}</button>
@@ -166,7 +160,6 @@
   .gap { flex: 1; }
   .mine { padding-left: 9px; }
   .dot { position: relative; }
-  .count { position: absolute; top: 2px; right: 0; min-width: 19px; padding: 1px 5px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 11.5px; font-weight: 700; line-height: 17px; }
   .box { padding: 14px; border-radius: var(--radius-lg); }
   h2 { margin: 0 2px 9px; font-size: 15.5px; font-weight: 700; }
   .more { display: flex; align-items: center; gap: 6px; min-height: 40px; margin: 2px 2px -6px; font-size: 14px; font-weight: 600; color: var(--accent-text); }

@@ -16,7 +16,6 @@ public static class ClipsApi
 {
     private static Account Me(HttpContext ctx) => (Account)ctx.Items["account"]!;
     private static ClipKey? Key(HttpContext ctx) => ctx.Items["clipKey"] as ClipKey;
-    private static bool MayShare(Account a) => a.IsAdmin || a.MayUpload;
     private static IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
 
     /// <summary>
@@ -145,7 +144,7 @@ public static class ClipsApi
             var set = s.Clips.Settings;
             return Results.Ok(new
             {
-                enabled = s.Clips.Enabled && MayShare(Me(ctx)),
+                enabled = s.Clips.Enabled,
                 account = new { Me(ctx).Id, name = Me(ctx).Name },
                 maxBytes = set.MaxBytes,
                 freeBytes = set.Folder is { } f && Clips.Online(f) ? Ingest.FreeBytes(f) : null,
@@ -157,10 +156,6 @@ public static class ClipsApi
 
         app.MapPost("/api/clips/uploads", (HttpContext ctx, ClipUploadBody b) => Guard(() =>
         {
-            if (!MayShare(Me(ctx)))
-            {
-                return Error("Your account can't share clips. Ask the server's owner.", 403);
-            }
             var (up, clip) = s.Clips.StartUpload(b, Me(ctx), Key(ctx));
             return clip != null
                 ? Results.Ok(new { clip = Dto(s, ctx, clip) })
@@ -244,7 +239,7 @@ public static class ClipsApi
         app.MapGet("/api/clips", (HttpContext ctx) => Results.Ok(new
         {
             enabled = s.Clips.Enabled,
-            mayShare = s.Clips.Enabled && MayShare(Me(ctx)),
+            mayShare = s.Clips.Enabled,
             maxBytes = s.Clips.Settings.MaxBytes,
             extensions = Clips.Extensions,
             clips = s.Clips.Enabled ? s.Clips.All.Where(c => c.Deleted == null && MaySee(s, ctx, c)).OrderByDescending(c => c.Added).Select(c => Dto(s, ctx, c)) : [],
@@ -344,14 +339,27 @@ public static class ClipsApi
             s.Clips.Enabled && s.Clips.Get(id) is { Deleted: null } c && MaySee(s, ctx, c) ? f(c) : Error("That clip isn't here any more.", 404));
 
         app.MapPost("/api/clips/{id}/like", (HttpContext ctx, string id, ClipLikeBody b) =>
-            On(ctx, id, _ => Results.Ok(Dto(s, ctx, s.Clips.Like(id, Me(ctx).Id, b.On)!))));
+            On(ctx, id, c =>
+            {
+                var now = s.Clips.Like(id, Me(ctx).Id, b.On)!;
+                if (b.On)
+                {
+                    SocialApi.Liked(s, Me(ctx), c.AccountId, "clip:" + id);
+                }
+                return Results.Ok(Dto(s, ctx, now));
+            }));
 
         // Newest first, as the site shows them.
         app.MapGet("/api/clips/{id}/comments", (HttpContext ctx, string id) =>
             On(ctx, id, c => Results.Ok(c.Comments.AsEnumerable().Reverse().Select(x => CommentDto(s, ctx, c.AccountId, x)))));
 
         app.MapPost("/api/clips/{id}/comments", (HttpContext ctx, string id, ClipCommentBody b) =>
-            On(ctx, id, _ => Results.Ok(Dto(s, ctx, s.Clips.Comment(id, Me(ctx), b.Text)!))));
+            On(ctx, id, c =>
+            {
+                var now = s.Clips.Comment(id, Me(ctx), b.Text)!;
+                SocialApi.Commented(s, Me(ctx), c.AccountId, "clip:" + id, "/clips/" + id, b.Text);
+                return Results.Ok(Dto(s, ctx, now));
+            }));
 
         app.MapDelete("/api/clips/{id}/comments/{cid}", (HttpContext ctx, string id, string cid) => On(ctx, id, c =>
             c.Comments.FirstOrDefault(x => x.Id == cid) is { } x && !MayUncomment(ctx, c.AccountId, x)
@@ -368,7 +376,6 @@ public static class ClipsApi
 
         app.MapPost("/api/clips/code", (HttpContext ctx) =>
             !s.Clips.Enabled ? Error("Game clips are turned off on this server.", 403)
-            : !MayShare(Me(ctx)) ? Error("Your account can't share clips. Ask the server's owner.", 403)
             : Results.Ok(new { code = s.ClipKeys.NewCode(Me(ctx).Id), minutes = 15 }));
 
         // Your own connected apps; admins see everyone's.

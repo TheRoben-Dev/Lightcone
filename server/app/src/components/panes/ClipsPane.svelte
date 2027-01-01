@@ -107,7 +107,7 @@
     {/if}
   {/if}
 
-  {#if app.clips && app.account?.mayUpload}
+  {#if app.clips && app.account}
     <h3 transition:fold>Connect Savefile</h3>
     <div transition:fold class="group panel padded">
       {#if code}

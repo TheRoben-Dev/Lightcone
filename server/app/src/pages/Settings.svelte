@@ -32,7 +32,7 @@
     { id: 'library', label: 'Library', icon: 'film' },
     { id: 'sources', label: 'Other servers', icon: 'collection' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
-    ...(app.isAdmin || (app.clips && app.account?.mayUpload) ? [{ id: 'clips', label: 'Game clips', icon: 'gamepad' }] : []),
+    ...(app.isAdmin || app.clips ? [{ id: 'clips', label: 'Game clips', icon: 'gamepad' }] : []),
     ...(app.isAdmin
       ? [
           { id: 'server', label: 'Server', icon: 'server', admin: true },

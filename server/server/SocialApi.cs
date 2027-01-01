@@ -65,7 +65,7 @@ public static class SocialApi
         };
     }
 
-    private static string? Poster(ServerContext s, string? url) => url != null && url.StartsWith("/api/", StringComparison.Ordinal) ? url : s.Images.Link(url);
+    internal static string? Poster(ServerContext s, string? url) => url != null && url.StartsWith("/api/", StringComparison.Ordinal) ? url : s.Images.Link(url);
 
     /// <summary>The same title in the library of the person looking, who may have it from another server.</summary>
     private static MediaItem? Here(string id, string kind, string title, int? year)
@@ -99,8 +99,34 @@ public static class SocialApi
         MapReviews(app, s);
     }
 
-    private static void Tell(ServerContext s, string to, PushMessage m) =>
+    /// <summary>Puts it under the person's notifications, and on their devices when there is a message with it.</summary>
+    internal static void Tell(ServerContext s, string to, string kind, string about, string? who, PushMessage? m, bool once = false)
+    {
+        if (s.Notices.Add(to, kind, about, who, once: once) && m != null)
+        {
+            Push(s, to, m);
+        }
+    }
+
+    internal static void Push(ServerContext s, string to, PushMessage m) =>
         _ = Task.Run(() => s.Push.SendAsync([to], m, d => s.Pairing.Devices.Any(x => x.Id == d && x.AccountId == to)));
+
+    /// <summary>A like or comment on someone's clip or review. Likes stay quiet: they wait under Notifications.</summary>
+    internal static void Liked(ServerContext s, Account me, string owner, string about)
+    {
+        if (owner != me.Id)
+        {
+            Tell(s, owner, "like", about, me.Id, null, once: true);
+        }
+    }
+
+    internal static void Commented(ServerContext s, Account me, string owner, string about, string url, string? text)
+    {
+        if (owner != me.Id && text?.Trim() is { Length: > 0 } t)
+        {
+            Tell(s, owner, "comment", about, me.Id, new PushMessage($"{me.Name} commented", t.Length > 140 ? t[..139] + "…" : t, url, "comment:" + about));
+        }
+    }
 
     // ------------------------------------------------------------------ the feed
 
@@ -142,7 +168,7 @@ public static class SocialApi
                 loved = s.Social.Reviews.Where(r => r.Stars == 5 && following.Contains(r.AccountId) && MaySee(s, ctx, r)).OrderByDescending(r => r.Added)
                     .DistinctBy(r => (r.Kind, r.Title.ToLowerInvariant(), r.Year)).Take(4).Select(r => ReviewDto(s, ctx, r)),
                 following = following.Count,
-                savefile = s.Clips.Enabled && (Me(ctx).MayUpload || Me(ctx).IsAdmin) && !s.Social.Of(me).NoSavefile,
+                savefile = s.Clips.Enabled && !s.Social.Of(me).NoSavefile,
             });
         });
 
@@ -202,8 +228,15 @@ public static class SocialApi
             var now = s.Social.Follow(me.Id, id, b.On);
             if (before == null && now != null)
             {
-                Tell(s, id, now == true ? new PushMessage("New follower", $"{me.Name} follows you now.", "/u/" + me.Username, "follow:" + me.Id)
-                    : new PushMessage("Follow request", $"{me.Name} wants to follow you.", "/social/people", "follow:" + me.Id));
+                if (now == true)
+                {
+                    Tell(s, id, "follow", me.Id, me.Id, new PushMessage("New follower", $"{me.Name} follows you now.", "/u/" + me.Username, "follow:" + me.Id), once: true);
+                }
+                else
+                {
+                    // Waits for an answer on top of their notifications (Social.Requests), not as a line of its own.
+                    Push(s, id, new PushMessage("Follow request", $"{me.Name} wants to follow you.", "/notifications", "follow:" + me.Id));
+                }
             }
             return Results.Ok(PersonDto(s, ctx, a));
         });
@@ -218,7 +251,7 @@ public static class SocialApi
             }
             if (b.Accept)
             {
-                Tell(s, id, new PushMessage("Request accepted", $"You follow {me.Name} now.", "/u/" + me.Username, "follow:" + me.Id));
+                Tell(s, id, "accepted", me.Id, me.Id, new PushMessage("Request accepted", $"You follow {me.Name} now.", "/u/" + me.Username, "follow:" + me.Id));
             }
             return Results.Ok(PersonDto(s, ctx, a));
         });
@@ -401,10 +434,26 @@ public static class SocialApi
         IResult Now(HttpContext ctx, Review? r) => r == null ? Error("That review isn't here any more.", 404) : Results.Ok(ReviewDto(s, ctx, r));
 
         app.MapGet("/api/social/reviews/{id}", (HttpContext ctx, string id) => On(ctx, id, r => Results.Ok(ReviewDto(s, ctx, r))));
-        app.MapPost("/api/social/reviews/{id}/like", (HttpContext ctx, string id, ClipLikeBody b) => On(ctx, id, _ => Now(ctx, s.Social.Like(id, Me(ctx).Id, b.On))));
+        app.MapPost("/api/social/reviews/{id}/like", (HttpContext ctx, string id, ClipLikeBody b) => On(ctx, id, r =>
+        {
+            var now = s.Social.Like(id, Me(ctx).Id, b.On);
+            if (b.On && now != null)
+            {
+                Liked(s, Me(ctx), r.AccountId, "review:" + id);
+            }
+            return Now(ctx, now);
+        }));
         app.MapGet("/api/social/reviews/{id}/comments", (HttpContext ctx, string id) =>
             On(ctx, id, r => Results.Ok(r.Comments.AsEnumerable().Reverse().Select(x => ClipsApi.CommentDto(s, ctx, r.AccountId, x)))));
-        app.MapPost("/api/social/reviews/{id}/comments", (HttpContext ctx, string id, ClipCommentBody b) => On(ctx, id, _ => Now(ctx, s.Social.Comment(id, Me(ctx), b.Text))));
+        app.MapPost("/api/social/reviews/{id}/comments", (HttpContext ctx, string id, ClipCommentBody b) => On(ctx, id, r =>
+        {
+            var now = s.Social.Comment(id, Me(ctx), b.Text);
+            if (now != null)
+            {
+                Commented(s, Me(ctx), r.AccountId, "review:" + id, "/social/review/" + id, b.Text);
+            }
+            return Now(ctx, now);
+        }));
         app.MapDelete("/api/social/reviews/{id}/comments/{cid}", (HttpContext ctx, string id, string cid) => On(ctx, id, r =>
             r.Comments.FirstOrDefault(x => x.Id == cid) is { } x && !ClipsApi.MayUncomment(ctx, r.AccountId, x)
                 ? Error("You can only delete your own comments.", 403)

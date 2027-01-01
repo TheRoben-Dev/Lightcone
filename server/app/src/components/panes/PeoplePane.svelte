@@ -49,7 +49,7 @@
   const mayReset = (a: User) => a.id !== app.account?.id && a.role !== 'owner' && (a.role !== 'admin' || app.account?.role === 'owner');
 
   function add() {
-    form = { username: '', displayName: '', password: '', role: 'member', maxRating: 7, mayUpload: true };
+    form = { username: '', displayName: '', password: '', role: 'member', maxRating: 7, mayUpload: false };
   }
   function edit(a: User) {
     form = { id: a.id, username: a.username, displayName: a.name, password: '', role: a.role, maxRating: a.maxRating ?? 7, mayUpload: a.mayUpload };
@@ -117,7 +117,7 @@
         <Avatar account={a} size={40} />
         <span class="stext">
           <span><span translate="no">{a.name}</span>{#if a.id === app.account?.id}<span class="tag">You</span>{/if}{#if standing(a)}<span class="tag hot">{standing(a)}</span>{/if}</span>
-          <span class="dim small facts"><span translate="no">{a.username}</span><span>{roleNames[a.role]}</span>{#if a.role === 'kids' && a.maxRating}<span>up to {a.maxRating}</span>{/if}{#if a.created}<span>{a.signedUp ? 'Joined' : 'Added'} {day(a.created)}</span>{/if}<span>{a.lastSeen ? `Here ${ago(a.lastSeen)}` : 'Not signed in anywhere'}</span>{#if a.devices > 1}<span>{a.devices} devices</span>{/if}</span>
+          <span class="dim small facts"><span translate="no">{a.username}</span><span>{roleNames[a.role]}</span>{#if a.role === 'member' && a.mayUpload}<span>Adds movies and shows</span>{/if}{#if a.role === 'kids' && a.maxRating}<span>up to {a.maxRating}</span>{/if}{#if a.created}<span>{a.signedUp ? 'Joined' : 'Added'} {day(a.created)}</span>{/if}<span>{a.lastSeen ? `Here ${ago(a.lastSeen)}` : 'Not signed in anywhere'}</span>{#if a.devices > 1}<span>{a.devices} devices</span>{/if}</span>
         </span>
         <Icon name="forward" size={16} />
       </button>
@@ -125,7 +125,7 @@
     {#if people && !shown.length}<p class="dim none">Nobody matches.</p>{/if}
     <button class="srow" onclick={add}><span class="ico"><Icon name="plus" size={18} /></span><span class="stext"><span>Add someone</span></span></button>
   </div>
-  <p class="dim small note">Anyone who can open this site can make their own account on the sign-in page.</p>
+  <p class="dim small note">Anyone who can open this site can make their own account on the sign-in page. New accounts can share game clips, but add movies and shows only once an admin allows it.</p>
 </div>
 
 <Sheet open={!!form} onclose={() => (form = null)} wide title={form?.id ? `Edit ${form.displayName}` : 'Add someone'}>
@@ -156,7 +156,7 @@
         </label>
       {/if}
       {#if form.role === 'member' || form.role === 'admin'}
-        <label transition:fold class="check"><input type="checkbox" bind:checked={form.mayUpload} /> May add media</label>
+        <label transition:fold class="check"><input type="checkbox" bind:checked={form.mayUpload} /> May add movies and shows</label>
       {/if}
       <div class="btns">
         <button class="btn primary" disabled={busy || !form.username || (!form.id && form.password.length < 8)}>{form.id ? 'Save' : 'Add'}</button>

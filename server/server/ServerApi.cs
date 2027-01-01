@@ -22,7 +22,11 @@ public sealed record ServerContext(
     Clips Clips,
     ClipKeys ClipKeys,
     Social Social,
-    WebPush Push)
+    WebPush Push,
+    Notices Notices,
+    Discover Discover,
+    Polls Polls,
+    Space Space)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -108,6 +112,8 @@ public static class ServerApi
         MapMedia(app, c);
         ClipsApi.Map(app, c);
         SocialApi.Map(app, c);
+        NoticesApi.Map(app, c);
+        PollsApi.Map(app, c);
     }
 
     // ================================================================== accounts, sign-in, pairing
@@ -201,7 +207,7 @@ public static class ServerApi
             {
                 return Error("A lot of accounts were made just now. Try again in a few minutes.", 429);
             }
-            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, Role.Member, null, Random.Shared.Next(Colors.Length), true, ctx.RequestAborted, signedUp: true);
+            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, Role.Member, null, Random.Shared.Next(Colors.Length), false, ctx.RequestAborted, signedUp: true);
             if (r.Account is not { } a)
             {
                 return Error(r.Error!);
@@ -212,6 +218,10 @@ public static class ServerApi
                 SignUps.TryDequeue(out _);
             }
             SignInHere(c, ctx, a, b.DeviceName);
+            foreach (var admin in c.Accounts.All.Where(x => x.IsAdmin))
+            {
+                SocialApi.Tell(c, admin.Id, "joined", a.Id, a.Id, new PushMessage("New account", $"{a.Name} made an account.", "/settings/people", "joined:" + a.Id));
+            }
             return Results.Ok(new { account = Public(a) });
         });
 
@@ -632,7 +642,7 @@ public static class ServerApi
             {
                 return Error("Only the owner can add admins.", 403);
             }
-            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, role, b.MaxRating, b.Color ?? c.Accounts.All.Count % Colors.Length, b.MayUpload ?? true, ctx.RequestAborted, mustChange: true);
+            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, role, b.MaxRating, b.Color ?? c.Accounts.All.Count % Colors.Length, b.MayUpload ?? false, ctx.RequestAborted, mustChange: true);
             return r.Error != null ? Error(r.Error) : Results.Ok(Public(r.Account!, true));
         });
 
@@ -659,6 +669,10 @@ public static class ServerApi
                 Color = b.Color is { } col ? Math.Clamp(col, 0, Colors.Length - 1) : x.Color,
                 MayUpload = role != Role.Kids && (b.MayUpload ?? x.MayUpload),
             })!;
+            if (updated.MayUpload && !a.MayUpload && !a.IsAdmin && id != Me(ctx).Id)
+            {
+                SocialApi.Tell(c, id, "upload", "", null, new PushMessage("You can add media now", "Movies and shows you add go straight to the library.", "/add", "upload"));
+            }
             try
             {
                 await c.Jellyfin.SetPolicyAsync(updated.JellyfinUserId, updated.Role == Role.Kids ? updated.MaxRating : null, ctx.RequestAborted);
@@ -711,6 +725,8 @@ public static class ServerApi
             c.ClipKeys.ForgetAccount(id);
             c.Clips.ForgetAccount(id, everything: c.Social.Of(id).Private);
             c.Social.ForgetAccount(id);
+            c.Notices.ForgetAccount(id);
+            c.Polls.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");
             return Results.Ok();
@@ -955,6 +971,8 @@ public static class ServerApi
                 return Error("Jellyfin couldn't delete the files. Its log says why: run lightcone-server logs jellyfin on the server.", 502);
             }
             AppLog.Info($"server: {me.Username} deleted item {id}");
+            c.Polls.Removed(id);
+            c.Space.Stale();
             await Cur.Host.Jellyfin.RefreshAllAsync();   // so the page they go back to no longer has it
             Later(c, 0);
             return Results.Ok();

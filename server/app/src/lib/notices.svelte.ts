@@ -1,0 +1,84 @@
+// Notifications: what happened to you, what waits for your answer, and votes on what to remove.
+import { api, del, get, post } from './api';
+import { app } from './store.svelte';
+import type { Review } from './social.svelte';
+
+export interface Notice {
+  id: string;
+  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll';
+  at: string;
+  seen: boolean;
+  about?: 'clip' | 'review' | null;
+  title?: string | null;
+  picture?: string | null;
+  text?: string | null;
+  url: string;
+  people: Review['by'][];
+  others: number;
+}
+export interface SpaceTitle {
+  id: string; title: string; year?: number | null; kind: 'movie' | 'show'; size: number; episodes: number;
+  people: number; midway: number; plays: number; last?: string | null; added?: string | null; removed: boolean;
+  votes?: number | null; itemId?: string | null; poster?: string | null;
+}
+export interface Poll {
+  id: string; message?: string | null; asked: string; ends?: string | null; closed?: string | null; open: boolean;
+  by: Review['by']; /** The titles you can do without; null before you answered. */ mine?: string[] | null;
+  voted: number; voters: number; options: SpaceTitle[];
+}
+interface Got { items: Notice[]; unseen: number; follows: number; titles: number; polls: number }
+
+export const pollApi = {
+  space: () => get<{ titles: SpaceTitle[]; disks: { path: string; total: number; free: number; network: boolean }[] }>('/api/admin/space'),
+  ask: (ids: string[], message: string, days: number | null) => post<Poll>('/api/admin/polls', { ids, message, days }),
+  vote: (id: string, ids: string[]) => post<Poll>(`/api/polls/${id}/vote`, { ids }),
+  close: (id: string) => post<Poll>(`/api/admin/polls/${id}/close`),
+  drop: (id: string) => del(`/api/admin/polls/${id}`),
+};
+
+class Notices {
+  got = $state.raw<Got | null>(null);
+  polls = $state.raw<Poll[]>([]);
+  /** The number on the bell. */
+  readonly count = $derived(this.got ? this.got.unseen + this.got.follows + this.got.titles + this.got.polls : 0);
+  /** An admin is picking titles to ask about. */
+  asking = $state(false);
+  private run = 0;
+
+  async refresh(polls = app.notices) {
+    const run = ++this.run;
+    try {
+      const [got, list] = await Promise.all([get<Got>('/api/notices'), polls ? get<Poll[]>('/api/polls') : null]);
+      if (run !== this.run) return;
+      this.got = got;
+      if (list) this.polls = list;
+      // Just allowed to add media: the button should be there without a reload.
+      if (app.account && !app.account.mayUpload && got.items.some((n) => n.kind === 'upload' && !n.seen)) app.account = await api.me();
+    } catch {
+      /* the number can wait */
+    }
+  }
+  /** What is on the screen counts as seen; anything that comes in meanwhile doesn't. */
+  async see() {
+    const newest = this.got?.items[0]?.at;
+    if (!newest || !this.got!.unseen) return;
+    try {
+      await post('/api/notices/seen', { until: newest });
+      if (this.got) this.got = { ...this.got, unseen: 0 };
+    } catch {
+      /* next time */
+    }
+  }
+  put(p: Poll) {
+    this.polls = this.polls.some((x) => x.id === p.id) ? this.polls.map((x) => (x.id === p.id ? p : x)) : [p, ...this.polls];
+    void this.refresh();
+  }
+  /** Someone else signed in. */
+  reset() {
+    this.run++;
+    this.got = null;
+    this.polls = [];
+    this.asking = false;
+  }
+}
+export const notices = new Notices();

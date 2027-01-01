@@ -11,7 +11,7 @@
   import ReviewPost from './ReviewPost.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { posts, side, top, end }: { posts: Post[]; /** A column beside the feed, when there is room. */ side?: Snippet; /** Above the posts when there isn't. */ top?: Snippet; end?: Snippet } = $props();
+  let { posts, side, end }: { posts: Post[]; /** A column beside the feed, when there is room. */ side?: Snippet; /** Above the posts when there isn't. */ end?: Snippet } = $props();
   // As wide as the page lets it be: first the comments move beside the post, then a column joins the feed.
   let room = $state(app.width - (app.size === 'compact' ? 0 : app.size === 'medium' ? 100 : 290));
   const column = $derived(!!side && room >= 1180);
@@ -71,7 +71,6 @@
 
 <div class="page"><div bind:clientWidth={room}><div class="cols" class:wide class:column>
   <div class="feed">
-    {#if !column}{@render top?.()}{/if}
     <div class="feed" bind:this={feed} use:flow>
       {#each posts as p (postId(p))}
         {#if p.type === 'clip'}<ClipPost clip={p.clip} {wide} playing={p.clip.id === current && !open && !app.switching && !app.titled && !app.review} oncomments={() => (open = p.clip.id)} ongame={() => { name = ''; naming = p.clip; }} />
