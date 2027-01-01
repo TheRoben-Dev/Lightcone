@@ -247,7 +247,7 @@
         {:else if r.name === 'clips'}
           <Clips />
         {:else if r.name === 'clip'}
-          {#key r.params.id}<ClipPage id={r.params.id} />{/key}
+          {#key r.params.id}<ClipPage id={r.params.id} shot={!!r.params.shot} />{/key}
         {:else if r.name === 'item'}
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Item id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'search'}

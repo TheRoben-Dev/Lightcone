@@ -4,7 +4,7 @@
   import { onDestroy } from 'svelte';
   import { tv } from '../../lib/tv';
   import { app } from '../../lib/store.svelte';
-  import { clipsApi, clipView, copyText, ago, type ClipAdmin, type ClipKey } from '../../lib/clips.svelte';
+  import { clipsApi, clipView, copyText, countOf, ago, type ClipAdmin, type ClipKey } from '../../lib/clips.svelte';
   import { fmtBytes } from '../../lib/uploads.svelte';
   import Icon from '../Icon.svelte';
   import Toggle from '../Toggle.svelte';
@@ -73,7 +73,7 @@
   onDestroy(() => clearInterval(timer));
 
   async function revoke(k: ClipKey) {
-    if (!confirm(`Disconnect ${k.app} on ${k.device}? It stops sending clips. Clips it already sent stay.`)) return;
+    if (!confirm(`Disconnect ${k.app} on ${k.device}? It can’t send anything more. What it already sent stays.`)) return;
     try {
       await clipsApi.revoke(k.id);
       loadKeys();
@@ -95,7 +95,7 @@
         {#if a.folder}
           <button transition:fold class="srow" onclick={() => (choosing = true)}>
             <span class="ico"><Icon name="folder" size={18} /></span>
-            <span class="stext"><span>{a.folder}</span><span class="dim small">{a.online ? `${a.count} ${a.count === 1 ? 'clip' : 'clips'} · ${fmtBytes(a.used)} used${a.free != null ? ` · ${fmtBytes(a.free)} free` : ''}` : 'This drive isn’t connected right now'}</span></span>
+            <span class="stext"><span>{a.folder}</span><span class="dim small">{a.online ? `${countOf(a.count, a.shots)} · ${fmtBytes(a.used)} used${a.free != null ? ` · ${fmtBytes(a.free)} free` : ''}` : 'This drive isn’t connected right now'}</span></span>
             <Icon name="forward" size={16} />
           </button>
           <Choice label="Largest clip" value={a.maxBytes} options={limits} onchange={(x) => save({ enabled: a!.enabled, maxBytes: x })} />
@@ -114,11 +114,11 @@
         <p in:appear>In Savefile, open Settings › Lightcone and enter:</p>
         <button in:appear class="addr" onclick={copyAddress} title="Copy"><span class="dim small">Server address</span><code>{location.origin}</code></button>
         <span in:appear class="bigcode" aria-label="Code {code.code}">{code.code}</span>
-        <p in:appear class="dim small">The code works once, for 15 minutes. Clips sent from there are shared as {app.account.name}.</p>
+        <p in:appear class="dim small">The code works once, for 15 minutes. What you send from there is shared as {app.account.name}.</p>
         <button in:appear class="btn ghost small" onclick={() => (code = null)}>Cancel</button>
       {:else}
         {#if connected}<p transition:fold class="ok"><Icon name="check" size={18} />{connected}</p>{/if}
-        <p in:appear class="dim">Send clips from Savefile straight to the Clips page. Each computer connects once.</p>
+        <p in:appear class="dim">Send clips and screenshots from Savefile straight to Lightcone. Each computer connects once.</p>
         <button in:appear class="btn primary" onclick={connect}>Get a code</button>
       {/if}
     </div>
@@ -134,7 +134,7 @@
       {#each keys as k (k.id)}
         <div transition:fold class="srow">
           <span class="ico"><Icon name="gamepad" size={18} /></span>
-          <span class="stext"><span>{k.app} on {k.device}</span><span class="dim small">{k.account ?? 'Removed account'} · {k.sent} {k.sent === 1 ? 'clip' : 'clips'} · {k.lastUsed ? `last used ${ago(k.lastUsed)}` : 'not used yet'}</span></span>
+          <span class="stext"><span>{k.app} on {k.device}</span><span class="dim small">{#if k.account}<span translate="no">{k.account}</span>{:else}<span>Removed account</span>{/if} · <span translate="no">{countOf(k.sent, k.shots)}</span> · {#if k.lastUsed}<span>last used</span> <span>{ago(k.lastUsed)}</span>{:else}<span>not used yet</span>{/if}</span></span>
           <button class="btn ghost small" onclick={() => revoke(k)} aria-label="Disconnect {k.app} on {k.device}"><Icon name="trash" size={16} /></button>
         </div>
       {/each}

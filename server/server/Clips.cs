@@ -7,7 +7,7 @@ using Lightcone.Host;
 
 namespace Lightcone.Web;
 
-/// <summary>A shared game clip. The original file is always kept as it was sent.</summary>
+/// <summary>A shared game clip or screenshot. The original file is always kept as it was sent.</summary>
 public sealed record Clip
 {
     public required string Id { get; init; }
@@ -62,6 +62,14 @@ public sealed record Clip
     /// <summary>Oldest first.</summary>
     public List<ClipComment> Comments { get; init; } = [];
     public List<ClipTag> With { get; init; } = [];
+
+    /// <summary>A screenshot. It lives in the same store and by the same rules as a clip, and shows in Social instead of on the Clips page.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsShot => Clips.IsPicture(File);
+
+    /// <summary>Its page on the site.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Url => (IsShot ? "/social/shot/" : "/clips/") + Id;
 
     /// <summary>Stands on this person's page: they shared it, or were tagged in it and said yes.</summary>
     public bool IsOn(string accountId) => AccountId == accountId || With.Any(t => t.AccountId == accountId && t.State == "shown");
@@ -151,6 +159,12 @@ public sealed class Clips
 
     public static readonly string[] Extensions = [".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts", ".mts"];
 
+    /// <summary>Screenshots. Nothing that can carry a script, so no SVG.</summary>
+    public static readonly string[] PictureExtensions = [".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp"];
+    public const long MaxPictureBytes = 100L << 20;
+
+    public static bool IsPicture(string file) => PictureExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
+
     private readonly string _file;
     private readonly string _uploadsDir;
     private readonly Action<string> _own;
@@ -160,6 +174,8 @@ public sealed class Clips
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
     private readonly ConcurrentDictionary<string, double> _progress = new();
     private readonly Channel<string> _work = Channel.CreateUnbounded<string>();
+    // A screenshot takes a moment; it doesn't wait behind a long clip.
+    private readonly Channel<string> _quick = Channel.CreateUnbounded<string>();
     private ClipsFile _data;
     private Timer? _sweeper;
 
@@ -230,11 +246,14 @@ public sealed class Clips
     {
         foreach (var c in All.Where(c => c.State == "processing" && c.Deleted == null))
         {
-            _work.Writer.TryWrite(c.Id);
+            Queue(c);
         }
-        _ = Task.Run(WorkAsync);
+        _ = Task.Run(() => WorkAsync(_work.Reader));
+        _ = Task.Run(() => WorkAsync(_quick.Reader));
         _sweeper = new Timer(_ => Sweep(DateTime.UtcNow), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
     }
+
+    private void Queue(Clip c) => (c.IsShot ? _quick : _work).Writer.TryWrite(c.Id);
 
     // ------------------------------------------------------------------ settings
 
@@ -308,13 +327,18 @@ public sealed class Clips
         {
             throw new ClipException("clientId is missing.");
         }
-        if (!Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase))
+        var picture = IsPicture(name);
+        if (!picture && !Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase))
         {
-            throw new ClipException("Only video files can be shared as clips.");
+            throw new ClipException("Only videos and pictures can be shared.");
         }
         if (b.Size <= 0)
         {
             throw new ClipException("The clip is empty.");
+        }
+        if (picture && b.Size > MaxPictureBytes)
+        {
+            throw new ClipException("This screenshot is too large. The limit is 100 MB.", 413);
         }
         if (b.Size > s.MaxBytes)
         {
@@ -331,13 +355,20 @@ public sealed class Clips
                 }
                 // Coming back, it follows what the sender says now; it must not turn up in front of everyone by surprise.
                 var back = Restore(have.Id);
-                return (null, b.Private is { } hide && back!.Private != hide ? Update(have.Id, x => x with { Private = hide }) : back);
+                return (null, b.Private == null && b.Description == null ? back : Update(have.Id, x => x with
+                {
+                    Private = b.Private ?? x.Private,
+                    Description = b.Description == null ? x.Description : Clean(b.Description, 2000),
+                }));
             }
             if (_uploads.Values.FirstOrDefault(u => u.AccountId == who.Id && u.Body.ClientId == clientId && u.Body.Size == b.Size && File.Exists(PartPath(u))) is { } going)
             {
-                if (b.Private is { } now && going.Body.Private != now)
+                // Private or public, and the caption, can still change while the file is on its way.
+                var hide = b.Private ?? going.Body.Private;
+                var caption = b.Description == null ? going.Body.Description : Clean(b.Description, 2000);
+                if (hide != going.Body.Private || caption != going.Body.Description)
                 {
-                    going = going with { Body = going.Body with { Private = now } };
+                    going = going with { Body = going.Body with { Private = hide, Description = caption } };
                     File.WriteAllText(UploadMeta(going.Id), JsonSerializer.Serialize(going, Json.Options));
                     _uploads[going.Id] = going;
                 }
@@ -451,7 +482,11 @@ public sealed class Clips
         var game = GameName(u.Body.Game?.Name);
         var ext = Path.GetExtension(u.Body.FileName!).ToLowerInvariant();
         var stem = NameParser.Safe(u.Body.Title ?? Path.GetFileNameWithoutExtension(u.Body.FileName!)).TrimStart('.');
-        stem = stem.Length == 0 ? "Clip" : Bytes(stem, 150);
+        if (IsPicture(ext))
+        {
+            stem = stem.Replace("%", "").Trim();   // ffmpeg reads %d in a picture's name as a numbered series
+        }
+        stem = stem.Length == 0 ? IsPicture(ext) ? "Screenshot" : "Clip" : Bytes(stem, 150);
         var dir = NameParser.Safe(game ?? "").TrimStart('.') is { Length: > 0 } g ? Bytes(g, 100) : "Other";
         var rel = Path.Combine(dir, $"{stem} [{id}]{ext}");
         var target = Path.Combine(u.Root, rel);
@@ -473,7 +508,7 @@ public sealed class Clips
         }
         Forget(u);
         AppLog.Info($"clips: {clip.AccountName} {(clip.Private ? "added a private clip" : "shared " + rel)} ({Ingest.Gb(clip.Size)}){(clip.Via == null ? "" : " from " + clip.Via)}");
-        _work.Writer.TryWrite(id);
+        Queue(clip);
         return clip;
     }
 
@@ -553,7 +588,7 @@ public sealed class Clips
             var back = Update(id, x => x with { Deleted = null });
             if (back?.State == "processing")
             {
-                _work.Writer.TryWrite(id);
+                Queue(back);
             }
             return back;
         }
@@ -644,7 +679,7 @@ public sealed class Clips
     // ------------------------------------------------------------------ files
 
     public string PathOf(Clip c) => Path.Combine(c.Root, c.File);
-    public string CopyPath(Clip c) => Path.Combine(c.Root, MetaName, "play", c.Id + ".mp4");
+    public string CopyPath(Clip c) => Path.Combine(c.Root, MetaName, "play", c.Id + (c.IsShot ? ".jpg" : ".mp4"));
     public string ThumbPath(Clip c) => Path.Combine(c.Root, MetaName, "thumbs", c.Id + ".jpg");
     private static string TrashPath(Clip c) => Path.Combine(c.Root, MetaName, "deleted", c.Id + Path.GetExtension(c.File));
     private static string PartPath(ClipUpload u) => Path.Combine(u.Root, MetaName, "parts", u.Id + ".part");
@@ -657,6 +692,11 @@ public sealed class Clips
         ".mp4" or ".m4v" or ".mov" => "video/mp4",
         ".webm" => "video/webm",
         ".mkv" => "video/x-matroska",
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".webp" => "image/webp",
+        ".avif" => "image/avif",
+        ".bmp" => "image/bmp",
         _ => "application/octet-stream",
     };
 
@@ -709,9 +749,9 @@ public sealed class Clips
 
     // ------------------------------------------------------------------ the worker
 
-    private async Task WorkAsync()
+    private async Task WorkAsync(ChannelReader<string> queue)
     {
-        await foreach (var id in _work.Reader.ReadAllAsync())
+        await foreach (var id in queue.ReadAllAsync())
         {
             if (Get(id) is not { State: "processing", Deleted: null })
             {
@@ -738,6 +778,11 @@ public sealed class Clips
     {
         var c = Get(id)!;
         var src = PathOf(c);
+        if (c.IsShot)
+        {
+            await PictureAsync(c, src);
+            return;
+        }
         var (code, json) = await RunAsync("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", src], null);
         if (code != 0 || Probe(json) is not { } p)
         {
@@ -787,6 +832,56 @@ public sealed class Clips
         File.Move(tmp, copy, overwrite: true);
         _own(copy);
         Update(id, x => x with { State = "ready", Error = null, Copy = true, CopySize = new FileInfo(copy).Length });
+    }
+
+    // A picture that unpacks to more than this is refused before it eats the memory.
+    private static readonly string[] PixelLimit = ["-max_pixels", "150000000"];
+
+    /// <summary>A small picture for tiles, and one that loads quickly and opens in every browser.</summary>
+    private async Task PictureAsync(Clip c, string src)
+    {
+        var (code, json) = await RunAsync("ffprobe", ["-v", "error", .. PixelLimit, "-print_format", "json", "-show_format", "-show_streams", src], null);
+        if (code != 0 || Probe(json) is not { Info: { Width: > 0, Height: > 0 } p })
+        {
+            Update(c.Id, x => x with { State = "failed", Error = "This file isn't a picture the server can read." });
+            return;
+        }
+        var everywhere = p.VideoCodec is "png" or "mjpeg" or "webp";
+        Update(c.Id, x => x with { Width = p.Width, Height = p.Height, Codec = p.VideoCodec == "mjpeg" ? "jpeg" : p.VideoCodec, Original = everywhere ? "all" : "none" });
+        if (!await Shrink(ThumbPath(c), 960, "4", "yuvj420p"))
+        {
+            Update(c.Id, x => x with { State = "failed", Error = "This file isn't a picture the server can read." });
+            return;
+        }
+        Update(c.Id, x => x with { Thumb = true });
+        var copy = !everywhere || c.Size > 1_500_000 || Math.Max(p.Width, p.Height) > 2560;
+        if (copy && !await Shrink(CopyPath(c), 2560, "2", "yuvj444p"))
+        {
+            Update(c.Id, x => x with { State = everywhere ? "ready" : "failed", Error = everywhere ? null : "The server couldn't prepare this screenshot." });
+            return;
+        }
+        if (Get(c.Id) == null)
+        {
+            TryDelete(CopyPath(c));
+            TryDelete(ThumbPath(c));
+            return;
+        }
+        Update(c.Id, x => x with { State = "ready", Error = null, Copy = copy, CopySize = copy ? new FileInfo(CopyPath(c)).Length : 0 });
+
+        async Task<bool> Shrink(string to, int side, string quality, string pixels)
+        {
+            var tmp = to + ".tmp";
+            var (r, _) = await RunAsync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", .. PixelLimit, "-i", src, "-map", "0:v:0", "-frames:v", "1", "-map_metadata", "-1",
+                "-vf", $"scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease", "-c:v", "mjpeg", "-pix_fmt", pixels, "-q:v", quality, "-f", "image2", "-update", "1", tmp], null);
+            if (r != 0 || new FileInfo(tmp) is not { Exists: true, Length: > 0 })
+            {
+                TryDelete(tmp);
+                return false;
+            }
+            File.Move(tmp, to, overwrite: true);
+            _own(to);
+            return true;
+        }
     }
 
     /// <param name="Original">Who can play the file as it is: "all", "some" (needs its codec) or "none".</param>

@@ -193,11 +193,24 @@ public static class ShrinkApi
         return all;
     }
 
+    /// <summary>The file's own size: Jellyfin's can be a minute old.</summary>
+    private static long? SizeOf(string path)
+    {
+        try
+        {
+            return new FileInfo(path) is { Exists: true } f ? f.Length : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     private static ShrinkFacts Facts(JsonElement m, string path)
     {
         var streams = m.TryGetProperty("MediaStreams", out var ms) && ms.ValueKind == JsonValueKind.Array ? ms.EnumerateArray().ToList() : [];
         var v = streams.FirstOrDefault(x => Str(x, "Type") == "Video");
-        return new ShrinkFacts(Shrinker.Fits(path) ? Str(m, "Container") ?? Path.GetExtension(path) : "", (long)(Num(m, "Size") ?? 0), (Num(m, "RunTimeTicks") ?? 0) / 1e7,
+        return new ShrinkFacts(Shrinker.Fits(path) ? Str(m, "Container") ?? Path.GetExtension(path) : "", SizeOf(path) ?? (long)(Num(m, "Size") ?? 0), (Num(m, "RunTimeTicks") ?? 0) / 1e7,
             Str(v, "Codec") ?? "", (int)(Num(v, "Width") ?? 0), (int)(Num(v, "Height") ?? 0), Num(v, "RealFrameRate") ?? Num(v, "AverageFrameRate") ?? 0, Num(v, "BitDepth") > 8,
             Str(v, "ColorTransfer"), false, (int?)Num(v, "DvProfile"), (int?)Num(v, "DvBlSignalCompatibilityId"),
             streams.Where(x => Str(x, "Type") == "Audio" && !(x.TryGetProperty("IsExternal", out var e) && e.ValueKind == JsonValueKind.True))
@@ -268,10 +281,11 @@ public sealed class ShrinkWorld(Func<ServerContext> server) : IShrinkWorld
         {
             await S.Jellyfin.RefreshItemAsync(id, false, CancellationToken.None);
         }
-        // Jellyfin reads the new file in its own time; the sizes people see come from it.
+        // A refresh reads the new tracks but not always the new size; this does, after Jellyfin's own minute of waiting.
+        await S.Jellyfin.MediaUpdatedAsync([job.Path], CancellationToken.None);
         _ = Task.Run(async () =>
         {
-            foreach (var wait in new[] { 6, 20 })
+            foreach (var wait in new[] { 6, 84 })
             {
                 await Task.Delay(TimeSpan.FromSeconds(wait));
                 S.Space.Stale();

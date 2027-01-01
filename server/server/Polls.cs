@@ -119,6 +119,9 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
     private readonly SemaphoreSlim _one = new(1, 1);
     private (DateTime At, IReadOnlyDictionary<string, SpaceTitle> Titles)? _last;
 
+    /// <summary>The size of a file that was just replaced, which Jellyfin takes a minute to notice.</summary>
+    public Func<string, long?>? Replaced { get; set; }
+
     /// <summary>What was found last, however old; null before the first time.</summary>
     public IReadOnlyDictionary<string, SpaceTitle>? Known => _last?.Titles;
 
@@ -141,7 +144,7 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
                 seen.AddRange((await PagesAsync(user + "IsPlayed", ct)).Select(i => (a.Id, true, i)));
                 seen.AddRange((await PagesAsync(user + "IsResumable", ct)).Select(i => (a.Id, false, i)));
             }
-            var titles = Count(items, seen);
+            var titles = Count(items, seen, Replaced);
             _last = (DateTime.UtcNow, titles);
             return titles;
         }
@@ -167,7 +170,7 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
         }
     }
 
-    internal static IReadOnlyDictionary<string, SpaceTitle> Count(IReadOnlyList<JsonElement> items, IReadOnlyList<(string Account, bool Finished, JsonElement Item)> seen)
+    internal static IReadOnlyDictionary<string, SpaceTitle> Count(IReadOnlyList<JsonElement> items, IReadOnlyList<(string Account, bool Finished, JsonElement Item)> seen, Func<string, long?>? replaced = null)
     {
         // An episode counts for its show.
         static string? Of(JsonElement i) => Str(i, "Type") == "Episode" ? Str(i, "SeriesId") : Str(i, "Id");
@@ -185,9 +188,10 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
             foreach (var m in i.TryGetProperty("MediaSources", out var ms) && ms.ValueKind == JsonValueKind.Array ? ms.EnumerateArray().ToList() : [])
             {
                 // Two episodes can share a file, and a film can have several versions.
-                if (Str(m, "Path") is not { } path || files.Add(path))
+                var path = Str(m, "Path");
+                if (path == null || files.Add(path))
                 {
-                    size[id] = size.GetValueOrDefault(id) + (m.TryGetProperty("Size", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt64(out var n) ? n : 0);
+                    size[id] = size.GetValueOrDefault(id) + ((path == null ? null : replaced?.Invoke(path)) ?? (m.TryGetProperty("Size", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt64(out var n) ? n : 0));
                 }
             }
         }

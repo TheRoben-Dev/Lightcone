@@ -139,6 +139,24 @@ clipid="$(api GET /api/clips | python3 -c 'import json,sys; print(json.load(sys.
 clip PATCH "/api/clips/$clipid" -H 'content-type: application/json' -d '{"private":true}' | grep -q '"private":true' || fail "clip key couldn't make its clip private"
 api GET /api/clips | grep -q "$clipid" || fail "the owner lost sight of a private clip"
 
+step "A screenshot with a caption, sent the same way"
+clip GET /api/clips/connection | grep -q '"screenshots":true' || fail "the server doesn't say it takes screenshots"
+python3 - "$WORK/shot.png" <<'PY'
+import struct, sys, zlib
+w, h = 1600, 900
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 120)) for y in range(h))
+part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+PY
+shotup="$(clip POST /api/clips/uploads -H 'content-type: application/json' -d "{\"clientId\":\"ci-shot\",\"fileName\":\"shot.png\",\"size\":$(stat -c %s "$WORK/shot.png"),\"description\":\"Two moons, nobody home\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+shotid="$(clip PATCH "/api/clips/uploads/$shotup?offset=0" -H 'content-type: application/octet-stream' --data-binary @"$WORK/shot.png" | python3 -c 'import json,sys; c=json.load(sys.stdin)["clip"]; assert c["kind"]=="screenshot" and c["url"]=="/social/shot/"+c["id"] and c["description"]=="Two moons, nobody home", c; print(c["id"])')" || fail "the screenshot didn't arrive"
+for _ in $(seq 1 30); do api GET "/api/clips/$shotid" | grep -q '"state":"ready"' && break; sleep 1; done
+api GET "/api/clips/$shotid" | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["state"]=="ready" and c["thumb"] and c["width"]==1600, c' || fail "the screenshot wasn't prepared"
+api GET "/api/clips/$shotid/picture?full=true" -o "$WORK/shot.back"; cmp "$WORK/shot.png" "$WORK/shot.back" || fail "the full-size screenshot isn't the original"
+api GET "/api/social/feed?kind=screenshots" | grep -q "$shotid" || fail "the screenshot isn't in the feed"
+api GET /api/clips | grep -q "$shotid" && fail "a screenshot is on the Clips page"
+clip DELETE "/api/clips/$shotid" >/dev/null || fail "the key couldn't delete its screenshot"
+
 step "A friend signs up, follows, and only sees what they may"
 F="$WORK/friend.jar"
 friend() { local m="$1" p="$2"; shift 2; curl -fsS -b "$F" -c "$F" -X "$m" "$URL$p" -H 'content-type: application/json' "$@"; }
@@ -278,6 +296,40 @@ jf /Plugins/4b9ed42f-5185-48b5-9803-6ff2989014c4/Configuration | python3 -c 'imp
 # The person's own Jellyfin user must be allowed to search (Jellyfin refuses it by default).
 jitem="${mid2##*:}"
 curl -fsS "$URL/jellyfin/Items/$jitem/RemoteSearch/Subtitles/eng" -H "X-Emby-Authorization: $auth" | grep -q '^\[' || fail "Jellyfin refused the subtitle search"
+
+step "Shrinking a film in a folder that was shared read-only"
+install -d -m 755 "$LOCAL/Big (2015)"
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=12:size=1920x1080:rate=24 \
+  -f lavfi -i sine=frequency=300:duration=12 -f lavfi -i sine=frequency=900:duration=12 -map 0 -map 1 -map 2 -c:v libx264 -preset ultrafast -b:v 30M -minrate 30M -maxrate 30M -bufsize 30M -x264-params nal-hrd=cbr \
+  -c:a:0 flac -c:a:1 ac3 -metadata:s:a:0 language=eng -metadata:s:a:1 language=swe /out/big.mkv
+big="$LOCAL/Big (2015)/Big (2015).mkv"; cp "$WORK/big.mkv" "$big"; chmod 644 "$big"; was="$(stat -c %s "$big")"
+api POST /api/admin/scan >/dev/null 2>&1 || docker exec lightcone-jellyfin curl -fsS -X POST -H "X-Emby-Token: $jkey" http://127.0.0.1:8096/Library/Refresh
+film=""
+for _ in $(seq 1 60); do
+  api POST /api/refresh >/dev/null || true
+  film="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Big" in i["title"]), ""))')"
+  [ -n "$film" ] && break; sleep 3
+done
+[ -n "$film" ] || fail "the site never listed the big film"
+api POST /api/watched -d "{\"id\":\"$film\",\"on\":true}" >/dev/null
+pick="{\"titles\":[{\"id\":\"${film##*:}\"}],\"target\":\"720\",\"password\":\"PW\"}"
+[ "$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X POST "$URL/api/admin/shrink" -H 'content-type: application/json' -d "${pick/PW/wrong}")" = 403 ] || fail "shrunk without the password"
+[ "$(fcode -X POST "$URL/api/admin/shrink" -H 'content-type: application/json' -d "${pick/PW/orange-lighthouse}")" = 403 ] || fail "a member could shrink files"
+api POST /api/admin/shrink/plan -d "$pick"; echo
+api POST /api/admin/shrink -d "${pick/PW/ci-password-1}" >/dev/null || fail "shrinking didn't start"
+for _ in $(seq 1 120); do state="$(api GET /api/admin/shrink | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][0]; print(j["state"], j["error"] or "")')"; case "$state" in done*|failed*|skipped*) break ;; esac; sleep 2; done
+[ "${state%% *}" = done ] || fail "shrinking ended as: $state"
+now="$(stat -c %s "$big")"; echo "$was bytes before, $now after"
+[ "$now" -lt $((was / 2)) ] || fail "the film isn't smaller"
+[ -z "$(find "$LOCAL" -name '.lightcone-*')" ] || fail "a half-made copy stayed behind"
+codecs="$(docker run --rm --entrypoint ffprobe -v "$LOCAL:/in:ro" "$IMAGE:$TAG" -v error -show_entries stream=codec_name,height -of csv=p=0 "/in/Big (2015)/Big (2015).mkv" | tr '\n' ' ')"
+[ "$codecs" = "hevc,720 eac3 ac3 " ] || fail "the smaller copy has: $codecs"
+for _ in $(seq 1 30); do
+  api POST /api/refresh >/dev/null || true
+  after="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"]+" "+str(i["watched"]) for i in json.load(sys.stdin)["items"] if "Big" in i["title"]), ""))')"
+  [ "$after" = "$film True" ] && break; sleep 2
+done
+[ "$after" = "$film True" ] || fail "the film lost its place or its history: $after"
 
 step "Deleting a film from a local folder that was shared read-only"
 [ "$(stat -c %U "$LOCAL/Sintel (2010)")" = root ] || fail "the test folder should belong to someone else"

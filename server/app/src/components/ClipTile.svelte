@@ -2,11 +2,12 @@
   import { appear } from '../lib/motion';
   import { app } from '../lib/store.svelte';
   import { fmtTime } from '../lib/api';
-  import { ago, nameOf, sourceOf, type Clip } from '../lib/clips.svelte';
+  import { ago, isShot, lineOf, sourceOf, type Clip } from '../lib/clips.svelte';
   import Icon from './Icon.svelte';
 
   let { clip, picking = false, picked = false, onpick }: { clip: Clip; /** Tapping picks the clip instead of opening it. */ picking?: boolean; picked?: boolean; onpick?: (e: MouseEvent) => void } = $props();
-  const waiting = $derived(clip.state === 'processing' && !sourceOf(clip));
+  const waiting = $derived(clip.state === 'processing' && !sourceOf(clip) && !clip.thumb);
+  const shot = $derived(isShot(clip));
 </script>
 
 <button class="tile" class:picking class:picked class:other={picking && !clip.mine} disabled={picking && !clip.mine} aria-pressed={picking ? picked : undefined} onclick={(e) => { if (onpick && (picking || e.ctrlKey || e.metaKey)) onpick(e); else app.navigate(clip.url); }}>
@@ -15,19 +16,19 @@
       <span in:appear class="blur" style="background-image: url(/api/clips/{clip.id}/thumb)"></span>
       <img in:appear src="/api/clips/{clip.id}/thumb" alt="" loading="lazy" />
     {:else}
-      <span in:appear class="none"><Icon name="gamepad" size={34} stroke={1.5} /></span>
+      <span in:appear class="none"><Icon name={shot ? 'image' : 'gamepad'} size={34} stroke={1.5} /></span>
     {/if}
-    {#if clip.private}<span in:appear class="only" title="Only you see this clip"><Icon name="lock" size={13} />Private</span>{/if}
+    {#if clip.private}<span in:appear class="only" title={shot ? 'Only you see this screenshot' : 'Only you see this clip'}><Icon name="lock" size={13} />Private</span>{/if}
     {#if waiting}
       <span in:appear class="tag">{clip.progress ? `Preparing ${Math.round(clip.progress * 100)}%` : 'Preparing'}</span>
     {:else if clip.duration}
       <span in:appear class="tag">{fmtTime(clip.duration)}</span>
     {/if}
     {#if picking && clip.mine}<span in:appear class="check">{#if picked}<span in:appear><Icon name="check" size={16} stroke={2.6} /></span>{/if}</span>{/if}
-    <span class="hover"><Icon name="play" size={26} /></span>
+    <span class="hover"><Icon name={shot ? 'expand' : 'play'} size={26} /></span>
   </span>
-  <span class="t" translate="no">{nameOf(clip)}</span>
-  <span class="s dim"><span translate="no">{clip.game && clip.named ? `${clip.game} · ` : ''}{clip.by.name}{' · '}</span><span>{ago(clip.added)}</span></span>
+  <span class="t" translate="no">{lineOf(clip)}</span>
+  <span class="s dim"><span translate="no">{clip.game && (clip.named || clip.description) ? `${clip.game} · ` : ''}{clip.by.name}{' · '}</span><span>{ago(clip.added)}</span></span>
 </button>
 
 <style>

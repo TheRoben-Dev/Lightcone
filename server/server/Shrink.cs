@@ -96,6 +96,26 @@ public sealed class Shrinker
     public bool Paused { get { lock (_gate) { return _paused; } } }
     /// <summary>Bytes freed since the space saver was first used.</summary>
     public long Freed { get { lock (_gate) { return _freed; } } }
+    /// <summary>The real size of a file this has replaced, or null for any other file.</summary>
+    public long? SizeNow(string path)
+    {
+        lock (_gate)
+        {
+            if (!_jobs.Any(j => j.State == "done" && j.Path == path))
+            {
+                return null;
+            }
+        }
+        try
+        {
+            return new FileInfo(path) is { Exists: true } f ? f.Length : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>A live conversion has the graphics chip: ours stands still.</summary>
     public bool SteppedAside { get; private set; }
     /// <summary>"vaapi", "nvenc" or "cpu"; null until the first file was started.</summary>

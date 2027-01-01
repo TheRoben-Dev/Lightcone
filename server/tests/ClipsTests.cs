@@ -180,6 +180,22 @@ public sealed class ClipsTests : IDisposable
     public void KeysOnlySendClips(string method, string path, bool allowed) => Assert.Equal(allowed, ClipKeys.Allows(method, path));
 
     [Fact]
+    public async Task A_caption_can_change_while_the_file_is_on_its_way()
+    {
+        var c = Make();
+        c.StartUpload(Body("cap") with { Description = "First" }, Ann, null);
+        var (u, _) = c.StartUpload(Body("cap") with { Description = "  Line one\nLine two  " }, Ann, null);
+        Assert.Equal("Line one\nLine two", u!.Body.Description);
+        // Saying nothing leaves it; an empty one takes it away.
+        Assert.Equal("Line one\nLine two", c.StartUpload(Body("cap"), Ann, null).Upload!.Body.Description);
+        Assert.Null(c.StartUpload(Body("cap") with { Description = "" }, Ann, null).Upload!.Body.Description);
+        var clip = await Send(c, Body("cap") with { Description = "Done" }, Ann);
+        Assert.Equal("Done", clip.Description);
+        c.Delete(clip.Id);
+        Assert.Equal("Again", c.StartUpload(Body("cap") with { Description = "Again" }, Ann, null).Clip!.Description);
+    }
+
+    [Fact]
     public async Task PrivateFollowsTheSendersLastWord()
     {
         var c = Make();
@@ -232,5 +248,53 @@ public sealed class ClipsTests : IDisposable
         Assert.Null(c.Get(open.Id)!.Deleted);
         Assert.NotNull(c.Get(hidden.Id)!.Deleted);
         Assert.Null(c.Get(other.Id)!.Deleted);
+    }
+
+    private static byte[] Picture(string ext, int w, int h)
+    {
+        var f = Path.Combine(Path.GetTempPath(), $"lc-pic-{Guid.NewGuid():N}{ext}");
+        using (var p = System.Diagnostics.Process.Start("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", $"testsrc2=size={w}x{h}", "-frames:v", "1", f])!)
+        {
+            p.WaitForExit();
+        }
+        var b = File.ReadAllBytes(f);
+        File.Delete(f);
+        return b;
+    }
+
+    private static async Task<Clip> SendPicture(Clips c, string name, byte[] data)
+    {
+        var (u, _) = c.StartUpload(new(name, name, data.Length, "100%d done", new ClipGame("Warframe", null), null, "Found it. 🎉", null), Ann, null);
+        var (_, shot) = await c.AppendAsync(u!, 0, new MemoryStream(data), default);
+        await c.ProcessAsync(shot!.Id);
+        return c.Get(shot.Id)!;
+    }
+
+    [Theory]
+    [InlineData("a.png", 3840, 2160, true, "all")]
+    [InlineData("b.jpg", 640, 360, false, "all")]
+    [InlineData("c.BMP", 320, 180, true, "none")]
+    public async Task A_screenshot_gets_a_small_picture_and_one_every_browser_shows(string name, int w, int h, bool copy, string original)
+    {
+        var c = Make();
+        var shot = await SendPicture(c, name, Picture(Path.GetExtension(name).ToLowerInvariant(), w, h));
+        Assert.Equal(("ready", w, h, copy, original, true), (shot.State, shot.Width, shot.Height, shot.Copy, shot.Original, shot.IsShot));
+        Assert.Equal(("Found it. 🎉", "/social/shot/" + shot.Id), (shot.Description, shot.Url));
+        Assert.True(shot.Thumb && File.Exists(c.ThumbPath(shot)) && File.Exists(c.CopyPath(shot)) == copy);
+        c.Delete(shot.Id);
+        Assert.Equal("ready", c.Restore(shot.Id)!.State);
+        c.Delete(shot.Id);
+        Assert.True(c.Purge(shot.Id));
+        Assert.False(File.Exists(c.CopyPath(shot)) || File.Exists(c.ThumbPath(shot)));
+    }
+
+    [Fact]
+    public async Task Something_else_named_like_a_picture_is_refused()
+    {
+        var c = Make();
+        var bad = await SendPicture(c, "page.png", "<html><script>alert(1)</script></html>"u8.ToArray());
+        Assert.Equal(("failed", false), (bad.State, bad.Thumb));
+        Assert.Throws<ClipException>(() => c.StartUpload(Body(file: "a.svg"), Ann, null));
+        Assert.Equal(413, Assert.Throws<ClipException>(() => c.StartUpload(Body(file: "a.png", size: Clips.MaxPictureBytes + 1), Ann, null)).Status);
     }
 }

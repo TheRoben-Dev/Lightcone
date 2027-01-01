@@ -30,7 +30,7 @@ public static partial class Talk
     internal sealed record Spot(string About, string Owner, string Title, string? Picture, string Url, bool Covered, List<ClipComment> Comments, ClipComment? Comment)
     {
         public string To => Comment?.AccountId ?? Owner;
-        public string Kind => About[..About.IndexOf(':')];
+        public string Kind { get; init; } = About[..About.IndexOf(':')];
     }
 
     /// <summary>Null when it is gone, or not for them.</summary>
@@ -45,7 +45,7 @@ public static partial class Talk
         switch (p[0])
         {
             case "clip" when s.Clips.Enabled && s.Clips.Get(p[1]) is { Deleted: null } c && (c.AccountId == me || !c.Private && s.Social.MaySee(me, c.AccountId)):
-                spot = new Spot(about, c.AccountId, c.Title ?? c.Game ?? "", $"/api/clips/{c.Id}/thumb", "/clips/" + c.Id, false, c.Comments, null);
+                spot = new Spot(about, c.AccountId, c.Title ?? c.Game ?? "", $"/api/clips/{c.Id}/thumb", c.Url, false, c.Comments, null) { Kind = c.IsShot ? "screenshot" : "clip" };
                 break;
             case "review" when s.Social.Review(p[1]) is { } r && (r.AccountId == me || r.Shared && s.Social.MaySee(me, r.AccountId)):
                 spot = new Spot(about, r.AccountId, r.Title, SocialApi.Poster(s, r.PosterUrl), "/social/review/" + r.Id, r.AccountId != me && SocialApi.Covered(r), r.Comments, null);

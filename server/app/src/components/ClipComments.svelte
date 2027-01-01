@@ -87,7 +87,7 @@
       {#each rows as { x, deep, to } (x.id)}<li class:deep data-c={x.id}><ClipBubble comment={x} link size={deep ? 26 : 32} answers={to} onreply={() => say?.reply(x)} ondelete={() => drop(x)} /></li>{/each}
     </ul>
   {:else if list}
-    <div in:appear class="dim note"><Icon name="comment" size={26} stroke={1.5} /><p>{'private' in clip && clip.private ? 'No comments. Only you can see this clip.' : 'No comments yet.'}</p></div>
+    <div in:appear class="dim note"><Icon name="comment" size={26} stroke={1.5} /><p>{'private' in clip && clip.private ? 'No comments. Only you can see this.' : 'No comments yet.'}</p></div>
   {/if}
 {/snippet}
 

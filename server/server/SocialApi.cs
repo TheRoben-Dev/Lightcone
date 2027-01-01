@@ -140,7 +140,7 @@ public static class SocialApi
 
     private static void MapFeed(WebApplication app, ServerContext s)
     {
-        // ?kind=clips|reviews, ?who=<account> for one person's page, ?before=<cursor> for the next part. Newest first.
+        // ?kind=clips|screenshots|reviews, ?who=<account> for one person's page, ?before=<cursor> for the next part. Newest first.
         app.MapGet("/api/social/feed", (HttpContext ctx, string? kind, string? who, string? before) =>
         {
             var me = Me(ctx).Id;
@@ -150,13 +150,14 @@ public static class SocialApi
             }
             var people = who != null ? new HashSet<string> { who } : [me, .. s.Social.Following(me)];
             var posts = new List<(string Key, Func<object> Dto)>();
-            if (kind != "reviews" && s.Clips.Enabled)
+            if (kind is not "reviews" && s.Clips.Enabled)
             {
-                // What was shared: your own private clips stay on the Clips page.
-                posts.AddRange(s.Clips.All.Where(c => c.Deleted == null && !c.Private && (who != null ? c.IsOn(who) : people.Contains(c.AccountId)) && ClipsApi.MaySee(s, ctx, c))
+                // What was shared: your own private clips stay on the Clips page. Screenshots have no page like that, so
+                // the private ones are on your own page, where nobody else sees them.
+                posts.AddRange(s.Clips.All.Where(c => c.Deleted == null && (!c.Private || c.IsShot && who == me) && (kind is not ("clips" or "screenshots") || c.IsShot == (kind == "screenshots")) && (who != null ? c.IsOn(who) : people.Contains(c.AccountId)) && ClipsApi.MaySee(s, ctx, c))
                     .Select(c => (Key(c.Added, c.Id), (Func<object>)(() => new { type = "clip", clip = ClipsApi.Dto(s, ctx, c) }))));
             }
-            if (kind != "clips")
+            if (kind is not ("clips" or "screenshots"))
             {
                 posts.AddRange(s.Social.Reviews.Where(r => people.Contains(r.AccountId) && MaySee(s, ctx, r) && (r.Shared || who == me))
                     .Select(r => (Key(r.Added, r.Id), (Func<object>)(() => new { type = "review", review = ReviewDto(s, ctx, r) }))));
@@ -176,6 +177,7 @@ public static class SocialApi
                 loved = s.Social.Reviews.Where(r => r.Stars == 5 && following.Contains(r.AccountId) && MaySee(s, ctx, r)).OrderByDescending(r => r.Added)
                     .DistinctBy(r => (r.Kind, r.Title.ToLowerInvariant(), r.Year)).Take(4).Select(r => ReviewDto(s, ctx, r)),
                 following = following.Count,
+                shots = s.Clips.Enabled && s.Clips.All.Any(c => c.IsShot && !c.Private && c.Deleted == null && (c.AccountId == me || following.Contains(c.AccountId) && ClipsApi.MaySee(s, ctx, c))),
                 savefile = s.Clips.Enabled && !s.Social.Of(me).NoSavefile,
             });
         });
@@ -219,7 +221,8 @@ public static class SocialApi
                 open,
                 followers = s.Social.Followers(a.Id).Count,
                 following = s.Social.Following(a.Id).Count,
-                clips = open ? s.Clips.Enabled ? s.Clips.All.Count(c => c.IsOn(a.Id) && c.Deleted == null && ClipsApi.MaySee(s, ctx, c) && !c.Private) : 0 : (int?)null,
+                clips = open ? s.Clips.Enabled ? s.Clips.All.Count(c => !c.IsShot && c.IsOn(a.Id) && c.Deleted == null && ClipsApi.MaySee(s, ctx, c) && !c.Private) : 0 : (int?)null,
+                shots = open ? s.Clips.Enabled ? s.Clips.All.Count(c => c.IsShot && c.IsOn(a.Id) && c.Deleted == null && ClipsApi.MaySee(s, ctx, c) && (!c.Private || a.Id == Me(ctx).Id)) : 0 : (int?)null,
                 reviews = open ? s.Social.Reviews.Count(r => r.AccountId == a.Id && r.Shared) : (int?)null,
                 favorites = open ? p.Favorites.Select(f => FavoriteDto(s, f)) : null,
                 shelf = open ? Shelf(s, ctx, a.Id, p) : null,

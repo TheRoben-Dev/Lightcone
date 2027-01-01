@@ -36,6 +36,9 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
   the upload is written straight onto that drive and resumes after a dropped connection), the Inbox
   network share (Settings › Storage), or a watched folder. Files are sorted into
   `Movies/Name (Year)/` and `Shows/Name/Season NN/`; unsure matches wait for a confirm.
+- **Free up space:** Settings › Free up space makes movies and shows smaller instead of deleting them: H.265 at the
+  same resolution, 1080p or 720p, on the graphics chip when it can. Each copy is checked before it replaces the
+  original, which is then gone. Needs room for one copy next to the original, and write access to the folder.
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.

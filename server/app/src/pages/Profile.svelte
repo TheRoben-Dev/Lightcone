@@ -25,7 +25,7 @@
   const path = socialPaths.page(name);
   let page = $state.raw<Page | null>(peek<Page>(path) ?? null);
   let error = $state('');
-  let tab = $state<'' | 'clips' | 'reviews'>('');
+  let tab = $state<'' | 'clips' | 'screenshots' | 'reviews'>('');
   const p = $derived(page?.person);
 
   async function load() {
@@ -34,7 +34,7 @@
       if (!got) return;
       page = got.data;
       error = '';
-      if (page.open) await Promise.all([social.load('reviews', page.person.id), ...(app.clips ? [social.load('clips', page.person.id)] : [])]);
+      if (page.open) await Promise.all([social.load('reviews', page.person.id), ...(app.clips ? [social.load('clips', page.person.id), ...(page.shots ? [social.load('screenshots', page.person.id)] : [])] : [])]);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -57,10 +57,15 @@
   });
   const reviews = $derived(p && page?.open ? social.list('reviews', p.id) : undefined);
   const clips = $derived(p && page?.open && app.clips ? social.list('clips', p.id) : undefined);
+  const shots = $derived(p && page?.open && app.clips && page.shots ? social.list('screenshots', p.id) : undefined);
   const some = <T,>(list: T[], n: number) => (tab ? list : list.slice(0, n));
   const shownReviews = $derived(some((reviews?.posts ?? []).flatMap((x) => (x.type === 'review' ? [x.review] : [])), app.width >= 1500 ? 6 : 4));
   const shownClips = $derived(some((clips?.posts ?? []).flatMap((x) => (x.type === 'clip' ? [x.clip] : [])), app.width >= 1500 ? 10 : 8));
-  const empty = $derived(page?.open && reviews && (!app.clips || clips) && !reviews.posts.length && !clips?.posts.length);
+  const shownShots = $derived(some((shots?.posts ?? []).flatMap((x) => (x.type === 'clip' ? [x.clip] : [])), app.width >= 1500 ? 10 : 8));
+  const shownNow = $derived(tab === 'clips' ? shownClips : tab === 'screenshots' ? shownShots : shownReviews);
+  // The last one taken away: back to everything.
+  $effect(() => { if (tab === 'screenshots' && page && !page.shots) tab = ''; });
+  const empty = $derived(page?.open && reviews && (!app.clips || clips) && !reviews.posts.length && !clips?.posts.length && !page.shots);
 
   function followed(now: Person) {
     if (page) page = { ...page, person: now, followers: page.followers + (now.follows === 'yes' ? 1 : 0) - (p?.follows === 'yes' ? 1 : 0) };
@@ -104,6 +109,7 @@
       {#if page.open}
         {#if page.reviews != null}<span>{@render num(page.reviews, 'review', 'reviews')}</span>{/if}
         {#if page.clips != null && app.clips}<span>{@render num(page.clips, 'clip', 'clips')}</span>{/if}
+        {#if page.shots && app.clips}<span transition:fold>{@render num(page.shots, 'screenshot', 'screenshots')}</span>{/if}
       {/if}
     </div>
 
@@ -145,24 +151,31 @@
       {:else}
         {#if app.clips}
           <div class="chips" role="radiogroup" aria-label="What to show">
-            {#each [['', 'Everything'], ['reviews', 'Reviews'], ['clips', 'Clips']] as const as [id, label]}<button class="chip" role="radio" aria-checked={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}
+            {#each [['', 'Everything'], ['reviews', 'Reviews'], ['clips', 'Clips'], ...(page.shots ? [['screenshots', 'Screenshots'] as const] : [])] as const as [id, label]}<button class="chip" role="radio" aria-checked={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}
           </div>
         {/if}
-        {#if tab !== 'clips' && shownReviews.length}
+        {#if (!tab || tab === 'reviews') && shownReviews.length}
           <section transition:fold>
             {#if !tab}<div class="sh"><h2 class="label">Reviews</h2>{#if (page.reviews ?? 0) > shownReviews.length}<button class="all" onclick={() => (tab = 'reviews')}>Show all</button>{/if}</div>{/if}
             <div class="rgrid" use:flow>{#each shownReviews as r (r.id)}<ReviewTile review={r} onclick={() => open(r)} />{/each}</div>
             {#if tab && reviews?.next}<div use:whenNear={() => void social.more('reviews', p!.id)} class="near"></div>{/if}
           </section>
         {/if}
-        {#if tab !== 'reviews' && shownClips.length}
+        {#if (!tab || tab === 'clips') && shownClips.length}
           <section transition:fold>
             {#if !tab}<div class="sh"><h2 class="label">Clips</h2>{#if (page.clips ?? 0) > shownClips.length}<button class="all" onclick={() => (tab = 'clips')}>Show all</button>{/if}</div>{/if}
             <div class="cgrid" use:flow>{#each shownClips as c (c.id)}<ClipTile clip={c} />{/each}</div>
             {#if tab && clips?.next}<div use:whenNear={() => void social.more('clips', p!.id)} class="near"></div>{/if}
           </section>
         {/if}
-        {#if tab && !(tab === 'clips' ? shownClips : shownReviews).length}<p in:appear class="dim nothing">Nothing here yet.</p>{/if}
+        {#if (!tab || tab === 'screenshots') && shownShots.length}
+          <section transition:fold>
+            {#if !tab}<div class="sh"><h2 class="label">Screenshots</h2>{#if (page.shots ?? 0) > shownShots.length}<button class="all" onclick={() => (tab = 'screenshots')}>Show all</button>{/if}</div>{/if}
+            <div class="cgrid" use:flow>{#each shownShots as c (c.id)}<ClipTile clip={c} />{/each}</div>
+            {#if tab && shots?.next}<div use:whenNear={() => void social.more('screenshots', p!.id)} class="near"></div>{/if}
+          </section>
+        {/if}
+        {#if tab && !shownNow.length}<p in:appear class="dim nothing">Nothing here yet.</p>{/if}
       {/if}
     {/if}
   </div>
@@ -191,8 +204,8 @@
   .favs { display: flex; gap: 14px; }
   .fav { width: clamp(70px, 21vw, 148px); }
   .fav > span { display: grid; place-items: center; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--panel-hi); font-weight: 600; font-size: 14px; transition: transform 0.25s var(--ease); }
-  .chips { display: flex; gap: 8px; margin-bottom: 18px; }
-  .chip { min-height: 42px; padding: 0 16px; border-radius: 999px; background: var(--panel-hi); border: 1px solid var(--line); font-size: 14.5px; font-weight: 600; transition: background-color 0.2s, color 0.2s, transform 0.15s; }
+  .chips { display: flex; gap: 8px; margin-bottom: 18px; overflow-x: auto; scrollbar-width: none; }
+  .chip { flex: none; min-height: 42px; padding: 0 16px; border-radius: 999px; background: var(--panel-hi); border: 1px solid var(--line); font-size: 14.5px; font-weight: 600; transition: background-color 0.2s, color 0.2s, transform 0.15s; }
   .chip:active { transform: scale(0.95); }
   .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   .sh { display: flex; align-items: baseline; justify-content: space-between; }
