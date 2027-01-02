@@ -18,6 +18,7 @@ function parse(at = location.pathname + location.search): Route {
   if (seg[0] === 'social' && seg[1] === 'shot' && seg[2]) return { name: 'clip', params: { id: decodeURIComponent(seg[2]), shot: '1' }, query };
   if (seg[0] === 'social') return { name: 'social', params: { section: seg[1] ?? '', id: decodeURIComponent(seg[2] ?? '') }, query };
   if (seg[0] === 'u' && seg[1]) return { name: 'u', params: { name: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'messages') return { name: 'messages', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'anime') return { name: 'anime', params: { section: seg[1] ?? '', pick: decodeURIComponent(seg.slice(2).join('/')) }, query };
@@ -63,6 +64,8 @@ class AppState {
   search = $state('');
   /** The notifications pop-up is open. */
   notices = $state(false);
+  /** The messages pop-up: null while it is closed, '' for the list, or the id of who you're writing with. */
+  chat = $state<string | null>(null);
   controller = $state(false);
   /** The title whose cover was tapped last: its window opens with it. */
   tapped: import('./api').Item | null = null;
@@ -70,8 +73,6 @@ class AppState {
   collecting = $state<import('./api').Item | null>(null);
   /** A title on its way to a friend. */
   sending = $state<import('./api').Item | null>(null);
-  /** Picking what to download of this item. */
-  downloading = $state<import('./api').Item | null>(null);
   /** Asking which day this film, which Lightcone doesn't have, was seen. */
   seeing = $state<import('./api').Item | null>(null);
   /** One remembered film, opened from outside Memories. */

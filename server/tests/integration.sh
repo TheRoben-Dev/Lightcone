@@ -78,7 +78,7 @@ done
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
 
-step "Download the movie from the site"
+step "The site lists the movie and offers no download of it"
 mid=""
 for _ in $(seq 1 40); do
   mid="$(api GET /api/library/movie | python3 -c 'import json,sys; i=json.load(sys.stdin)["items"]; print(i[0]["id"] if i else "")')"
@@ -87,11 +87,8 @@ done
 [ -n "$mid" ] || fail "the site never listed the movie"
 mid2="$mid"   # $mid is reused below
 q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$mid")"
-api GET "/api/download?id=$q" -D "$WORK/head" -o "$WORK/film" || fail "download failed"
-grep -i '^content-disposition: attachment' "$WORK/head" || fail "download has no file name"
-cmp "$f" "$WORK/film" || fail "the downloaded file differs from the uploaded one"
-part="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$URL/api/download?id=$q")"
-[ "$part" = 206 ] || fail "a partial download answered $part, not 206"
+code="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' "$URL/api/download?id=$q")"
+[ "$code" = 404 ] || fail "/api/download answered $code, not 404"
 
 step "Google Cast: a pretend Chromecast on the host is found through the helper and plays the movie"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/cast.key" -out "$WORK/cast.pem" -days 2 -subj /CN=cast 2>/dev/null
@@ -207,7 +204,12 @@ sent_id="$(head -1 <<<"$about_q")"; about_q="$(tail -1 <<<"$about_q")"
 api POST /api/social/reviews -d "{\"itemId\":\"$sent_id\",\"stars\":4,\"text\":\"The gardener did it\",\"share\":true,\"spoiler\":true}" >/dev/null || fail "couldn't share a review"
 friend GET "/api/social/about?$about_q" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["stars"]==4 and d["reviews"][0]["cover"], d' || fail "the friend's page doesn't show the covered review"
 friend POST /api/social/send -d "{\"to\":[\"$oid\"],\"itemId\":\"$sent_id\",\"note\":\"Watch this\"}" | grep -q '"sent":1' || fail "couldn't send a title"
-api GET /api/notices | grep -q '"text":"Watch this"' || fail "the title didn't arrive"
+api GET /api/messages | grep -q '"text":"Watch this"' || fail "the title didn't arrive"
+[ "$(fcode -X POST "$URL/api/messages/$oid" -H 'content-type: application/json' -d '{"text":"Hi"}')" = 403 ] || fail "wrote to someone who doesn't follow back"
+api POST "/api/social/people/$fid/follow" -d '{"on":true}' >/dev/null
+api POST "/api/messages/$fid" -d "{\"text\":\"On it\",\"itemId\":\"$sent_id\"}" | grep -q '"mine":true' || fail "couldn't write back"
+friend GET "/api/messages/$oid" | python3 -c 'import json,sys; d=json.load(sys.stdin); m=d["messages"]; assert d["may"] and [x["text"] for x in m]==["Watch this","On it"] and m[0]["mine"] and m[1]["title"]["url"], d' || fail "the chat isn't the same for both"
+friend GET /api/messages | grep -q '"unread":1' || fail "the answer isn't counted as unread"
 
 step "A shared list, a tag in a clip, an answer, an award and the top shelf"
 said_id="$(api GET "/api/clips/$clipid/comments" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d if isinstance(d,list) else d["comments"])[0]["id"])')"

@@ -1,7 +1,8 @@
 <script lang="ts">
-  // A title for a friend, with a line about why. It lands in their notifications. Only your own people
+  // A title for a friend, with a line about why. It lands in your messages with them. Only your own people
   // are here: the ones you follow and the ones who follow you.
   import { app } from '../lib/store.svelte';
+  import { messages } from '../lib/messages.svelte';
   import { socialApi } from '../lib/social.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
@@ -29,6 +30,7 @@
       const one = to.length === 1 ? picker?.nameOf(to[0]) : null;
       app.notify(one ? `Sent to ${one}` : `Sent to ${sent} people`, 'good');
       close();
+      void messages.refresh();
     } catch (err) {
       app.notify((err as Error).message, 'error');
     } finally {

@@ -78,9 +78,6 @@
       {#if app.isAdmin && (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
         <button transition:fold class="row" onclick={() => move(item.id, !item.anime)}><Icon name="anime" /><span>{item.anime ? 'Not anime' : 'Move to Anime'}</span></button>
       {/if}
-      {#if item.playable && item.source !== 'demo' && (item.kind === 'movie' || item.kind === 'episode') && !tv.on}
-        <button transition:fold class="row" onclick={() => run(() => (app.downloading = item))}><Icon name="download" /><span>Download…</span></button>
-      {/if}
     </div>
   {/if}
 </Sheet>

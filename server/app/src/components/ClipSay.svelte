@@ -3,6 +3,7 @@
   import { app } from '../lib/store.svelte';
   import type { ClipComment } from '../lib/clips.svelte';
   import { socialApi, talk, type Person, type Talked } from '../lib/social.svelte';
+  import { fit } from '../lib/actions';
   import { fold } from '../lib/motion';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
@@ -72,16 +73,6 @@
     } finally {
       busy = false;
     }
-  }
-  /** The box grows with what is written. */
-  function fit(el: HTMLTextAreaElement, _: string) {
-    const go = () => {
-      if (!el.value) return void (el.style.height = '');
-      el.style.height = 'auto';
-      el.style.height = `${Math.min(130, el.scrollHeight)}px`;
-    };
-    go();
-    return { update: go };
   }
 </script>
 

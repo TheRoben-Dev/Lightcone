@@ -1,6 +1,7 @@
 <script lang="ts">
   // Memories: a scrapbook of every movie you've watched. One film from the past in the lamplight, the
   // ones you loved, then an album page for each month with its tickets taped in, and the numbers.
+  import { sideways } from '../lib/sideways';
   import { appear, flow, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import { type Item, type Memories, type Ticket } from '../lib/api';
@@ -208,7 +209,7 @@
   {/if}
 
   {#if years.length > 1}
-    <div transition:fold class="years scroll-x" role="group" aria-label="Year">
+    <div transition:fold class="years scroll-x" use:sideways role="group" aria-label="Year">
       <button class="chip" class:on={year === null} aria-pressed={year === null} onclick={() => pickYear(null)}>All years</button>
       {#each years as y (y)}<button class="chip" class:on={year === y} aria-pressed={year === y} onclick={() => pickYear(y)}>{y}</button>{/each}
     </div>
@@ -226,7 +227,7 @@
   {#if loved.length && shown.length > loved.length}
     <section transition:fold>
       <h2 class="head hand">The ones you loved</h2>
-      <div class="shelf scroll-x" style="--w: {Math.min(380, Math.floor(cell * 0.94))}px">{#each loved.slice(0, 20) as t (key(t))}<div class="cell"><ScrapTicket ticket={t} note={false} loose={0.7} onclick={() => look(t)} /></div>{/each}</div>
+      <div class="shelf scroll-x" use:sideways style="--w: {Math.min(380, Math.floor(cell * 0.94))}px">{#each loved.slice(0, 20) as t (key(t))}<div class="cell"><ScrapTicket ticket={t} note={false} loose={0.7} onclick={() => look(t)} /></div>{/each}</div>
     </section>
   {/if}
 

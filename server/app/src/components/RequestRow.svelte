@@ -1,5 +1,6 @@
 <script lang="ts">
   // The most wanted titles on the Search page, each with its vote. The whole list is beside the notifications.
+  import { sideways } from '../lib/sideways';
   import { app, itemPath } from '../lib/store.svelte';
   import { notices } from '../lib/notices.svelte';
   import { requests } from '../lib/requests.svelte';
@@ -18,8 +19,8 @@
 
 {#if top.length}
   <section transition:fold>
-    <header><h2 class="label">Requested, most wanted first</h2><button class="more label" data-notices onclick={all}>See all</button></header>
-    <div class="scroll-x row" use:flow>
+    <header><h2 class="label">Requested, most wanted first</h2><button class="more label" data-pop="notices" onclick={all}>See all</button></header>
+    <div class="scroll-x row" use:sideways use:flow>
       {#each top as r (r.id)}
         <div class="one">
           <button class="open" onclick={() => app.navigate(itemPath(r.itemId))} aria-label={r.title} data-raw data-tilt>

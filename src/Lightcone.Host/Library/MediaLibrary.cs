@@ -346,16 +346,34 @@ public sealed partial class MediaLibrary
     /// A show's episodes by season, in order: numbered seasons, then episodes without a season,
     /// then specials (season 0) last, as most apps list them.
     /// </summary>
-    public IReadOnlyList<ShowSeason> Seasons(MediaItem show) =>
-        Children(show.Id).GroupBy(e => e.Season)
+    public IReadOnlyList<ShowSeason> Seasons(MediaItem show)
+    {
+        var groups = Children(show.Id).GroupBy(e => e.Season)
             .OrderBy(g => g.Key switch { null => 1, 0 => 2, _ => 0 }).ThenBy(g => g.Key)
-            .Select(g =>
+            .Select(g => (Number: g.Key, Title: NameOf(g), Episodes: g.OrderBy(e => e.Index ?? int.MaxValue).ThenBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase).ToList()))
+            .ToList();
+        return groups.Select(g => new ShowSeason(g.Number, Title(g.Number, g.Title), g.Episodes, g.Episodes.Select(e => e.SeasonPosterUrl).FirstOrDefault(u => u != null))).ToList();
+
+        // The name most of its episodes carry.
+        static string? NameOf(IEnumerable<MediaItem> episodes) =>
+            episodes.Select(e => e.SeasonTitle).OfType<string>().GroupBy(t => t).MaxBy(t => t.Count())?.Key;
+
+        // A server names an episode's season after the folder it is in: a special (S00E01) kept in the
+        // "Season 1" folder says "Season 1". The number decides, so that name goes to the real one only.
+        string Title(int? number, string? name)
+        {
+            var plain = number switch { 0 => "Specials", { } n => $"Season {n}", null => "Episodes" };
+            if (name == null || name == plain)
             {
-                var eps = g.OrderBy(e => e.Index ?? int.MaxValue).ThenBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
-                var title = eps.Select(e => e.SeasonTitle).FirstOrDefault(t => t != null)
-                    ?? g.Key switch { 0 => "Specials", { } n => $"Season {n}", null => "Episodes" };
-                return new ShowSeason(g.Key, title, eps, eps.Select(e => e.SeasonPosterUrl).FirstOrDefault(u => u != null));
-            }).ToList();
+                return plain;
+            }
+            var borrowed = number is null or 0
+                ? groups.Any(o => o.Number is > 0 && (o.Title == name || name == $"Season {o.Number}"))
+                : groups.Any(o => o.Number is > 0 && o.Number != number && name == $"Season {o.Number}");
+            var numbered = number == 0 && name.StartsWith("Season ", StringComparison.OrdinalIgnoreCase) && int.TryParse(name.AsSpan(7), out var said) && said > 0;
+            return borrowed || numbered ? plain : name;
+        }
+    }
 
     /// <summary>
     /// What "play" on a show or album starts: the one in progress, else the first not watched

@@ -115,16 +115,6 @@ public static class NoticesApi
                 picture = SocialApi.Poster(s, n.Poster ?? list.Titles.LastOrDefault()?.Poster);
                 url = "/social/list/" + list.Id;
                 break;
-            case "sent" when n.Sent is { } t && title != null:
-                var here = SocialApi.Here(t.Id, t.Kind, title, t.Year);
-                if (here == null && me.Role == Role.Kids)
-                {
-                    return null;   // not a title for them
-                }
-                text = n.Note;
-                picture = SocialApi.Poster(s, n.Poster);
-                url = "/item/" + Uri.EscapeDataString(here?.Id ?? t.Id);
-                break;
             case "ready" or "declined":
                 url = "/item/" + Uri.EscapeDataString(n.About);
                 break;

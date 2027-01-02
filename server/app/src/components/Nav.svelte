@@ -8,6 +8,7 @@
   import { app } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
   import { notices } from '../lib/notices.svelte';
+  import { messages } from '../lib/messages.svelte';
   import { openPerson, social } from '../lib/social.svelte';
   import { appear, still } from '../lib/motion';
 
@@ -32,7 +33,7 @@
   // A phone has room for six with their names. The rest are one tap away under More.
   const FEW = ['home', 'movies', 'shows', 'social', 'search'];
   const front = $derived(FEW.map((id) => tabs.find((t) => t.id === id)!));
-  const rest = $derived(tabs.filter((t) => !FEW.includes(t.id)));
+  const rest = $derived([...tabs.filter((t) => !FEW.includes(t.id)), ...(app.account?.mayUpload ? [{ id: 'add', path: '/add', label: 'Add media', icon: 'upload' }] : [])]);
   let moreOpen = $state(false);
   /** Your own page, and editing it, belong to your name at the bottom. On a phone it's under Social, like everyone's. */
   const mine = $derived(app.size !== 'compact' && !!app.account && (app.here.name === 'u'
@@ -70,6 +71,15 @@
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
   });
 
+  // Messages are looked up more often: someone may be waiting for an answer.
+  $effect(() => {
+    const look = () => { if (!document.hidden) void messages.refresh(); };
+    look();
+    const timer = setInterval(look, 20000);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
+  });
+
   // The marker glides to the page that is open; the menu itself never moves.
   let side = $state<HTMLElement>();
   let mark = $state<HTMLElement>();
@@ -79,7 +89,7 @@
     void tabs;
     if (!side || !mark) return void (marked = false);
     const put = (glide: boolean) => {
-      const on = side?.querySelector<HTMLElement>('.item.on:not([data-notices])');
+      const on = side?.querySelector<HTMLElement>('.item.on:not([data-pop])');
       if (!mark) return;
       mark.style.transition = glide ? '' : 'none';
       mark.style.opacity = on ? '1' : '0';
@@ -180,7 +190,12 @@
         </button>
       {/each}
     </div>
-    <button class="item" class:on={app.notices} data-notices onclick={() => (app.notices = !app.notices)} aria-label="Notifications" title="Notifications" aria-haspopup="dialog" aria-expanded={app.notices}>
+    <button class="item" class:on={app.chat !== null} data-pop="messages" onclick={() => (app.chat === null ? messages.open() : messages.close())} aria-label="Messages" title="Messages" aria-haspopup="dialog" aria-expanded={app.chat !== null}>
+      <Icon name="mail" />
+      {#if app.size === 'regular'}<span class="label">Messages</span>{/if}
+      {#if messages.unread}<span in:appear class="count">{messages.unread > 99 ? '99+' : messages.unread}</span>{/if}
+    </button>
+    <button class="item" class:on={app.notices} data-pop="notices" onclick={() => (app.notices = !app.notices)} aria-label="Notifications" title="Notifications" aria-haspopup="dialog" aria-expanded={app.notices}>
       <Icon name="bell" />
       {#if app.size === 'regular'}<span class="label">Notifications</span>{/if}
       {#if notices.count}<span in:appear class="count">{notices.count > 99 ? '99+' : notices.count}</span>{/if}
@@ -373,7 +388,7 @@
     font-weight: 600;
     background: rgba(var(--accent-rgb), 0.2);
   }
-  .side .item.on:not([data-notices]) { background: none; }
+  .side .item.on:not([data-pop]) { background: none; }
   .mark {
     position: absolute;
     top: 0;

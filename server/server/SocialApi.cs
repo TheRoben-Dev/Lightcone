@@ -522,9 +522,6 @@ public static class SocialApi
 
     private const int MaxNote = 300;
 
-    /// <summary>More from one person than this, unseen, and the rest has to wait.</summary>
-    private const int MaxUnseen = 10;
-
     private static void MapTitles(WebApplication app, ServerContext s)
     {
         // What the people you follow made of a title. Someone who saw it twice shows with their latest.
@@ -544,7 +541,7 @@ public static class SocialApi
             return Results.Ok(new { stars = rated.Count == 0 ? (double?)null : Math.Round(rated.Average(r => r.Stars), 1), rated = rated.Count, reviews = reviews.Select(r => ReviewDto(s, ctx, r)) });
         });
 
-        // A title for friends: people you follow, or who follow you.
+        // A title for friends: people you follow, or who follow you. It is a message, also for those who can't write back yet.
         app.MapPost("/api/social/send", async (HttpContext ctx, SendBody b) =>
         {
             var me = Me(ctx);
@@ -553,24 +550,13 @@ public static class SocialApi
             {
                 return Error("Pick who to send it to.");
             }
-            (string Kind, string Title, int? Year, string? Poster)? what =
-                Cur.Host.Library.Find(b.ItemId) is { Kind: MediaKind.Movie or MediaKind.Show } i ? (i.Kind == MediaKind.Show ? "show" : "movie", i.Title, i.Year, i.PosterUrl)
-                : await s.Discover.NameAsync(b.ItemId, ctx.RequestAborted);
-            if (what is not { } w)
+            if (await MessagesApi.TitleAsync(s, b.ItemId, ctx.RequestAborted) is not { } title)
             {
                 return Error("Only movies and shows can be sent.", 404);
             }
             var note = Clips.Clean(b.Note, MaxNote);
-            var full = to.Where(x => s.Notices.Of(x).Count(n => n.Kind == "sent" && !n.Seen && n.People.Contains(me.Id) && n.Sent?.Id != b.ItemId) >= MaxUnseen).ToList();
-            foreach (var x in to.Except(full))
-            {
-                // A kids account may not be allowed this title: it only shows under Notifications, and only if it is.
-                if (s.Notices.Send(x, me.Id, new SentTitle(b.ItemId, w.Kind, w.Year), w.Title, w.Poster, note) && s.Accounts.Get(x)!.Role != Role.Kids)
-                {
-                    Push(s, x, new PushMessage($"{me.Name} sent you {w.Title}", note ?? "Have a look at it in Lightcone.", "/notifications", $"sent:{me.Id}:{b.ItemId}"));
-                }
-            }
-            return full.Count == to.Count ? Error("They have a lot from you already. Wait until they’ve had a look.", 429) : Results.Ok(new { sent = to.Count - full.Count });
+            var sent = to.Count(x => MessagesApi.Send(s, me, x, note, title) != null);
+            return sent == 0 ? MessagesApi.Full() : Results.Ok(new { sent });
         });
     }
 

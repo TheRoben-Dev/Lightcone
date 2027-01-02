@@ -1,6 +1,7 @@
 <script lang="ts">
   // Library care for one title on this server (owner and admins): fix a wrong match, edit the
   // details, pick artwork, refresh, split or delete. Edited fields are locked so a refresh keeps them.
+  import { sideways } from '../lib/sideways';
   import { appear, fold } from '../lib/motion';
   import { get, post, put, del, type Item } from '../lib/api';
   import { app } from '../lib/store.svelte';
@@ -189,7 +190,7 @@
     {:else if !dto}
       <p in:appear class="dim">Loading…</p>
     {:else}
-      <div in:appear class="tabs">
+      <div in:appear class="tabs" use:sideways>
         <button class:on={tab === 'match'} onclick={() => (tab = 'match')}><Icon name="wand" size={16} />Fix match</button>
         <button class:on={tab === 'details'} onclick={() => (tab = 'details')}><Icon name="edit" size={16} />Details</button>
         <button class:on={tab === 'art'} onclick={() => (tab = 'art')}><Icon name="image" size={16} />Artwork</button>
@@ -240,7 +241,7 @@
           {#if dto.LockedFields?.length}<p transition:fold class="dim tiny">Kept on refresh: {dto.LockedFields.join(', ')}</p>{/if}
         </div>
       {:else if tab === 'art'}
-        <div in:appear class="tabs small">
+        <div in:appear class="tabs small" use:sideways>
           {#each ['Primary', 'Backdrop', 'Logo'] as t}
             <button transition:fold class:on={artType === t} onclick={() => (artType = t as typeof artType)}>{t === 'Primary' ? 'Poster' : t}</button>
           {/each}

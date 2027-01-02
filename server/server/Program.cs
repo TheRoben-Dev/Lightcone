@@ -55,6 +55,14 @@ var tmdb = new Tmdb(http, opts.DataDir, opts.CacheDir, server.MetadataLanguage, 
     Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_API"), Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_IMAGES"));
 var push = new WebPush(http, opts.DataDir);
 var notices = new Notices(Path.Combine(opts.DataDir, "notices.json"));
+var messages = new Messages(Path.Combine(opts.DataDir, "messages"));
+notices.MoveSent((to, n) =>
+{
+    if (n.People is [var from, ..] && accounts.Get(from) != null && accounts.Get(to) != null)
+    {
+        messages.Import(to, from, n);
+    }
+});
 var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households, notices);
 var animeLists = new AnimeLists(http, opts.DataDir, opts.CacheDir, Environment.GetEnvironmentVariable("LIGHTCONE_ANIME_LISTS"));
 var anime = new Anime(animeLists, tmdb, discover, opts.CacheDir);
@@ -72,7 +80,7 @@ var social = new Social(opts.DataDir);
 clips.Start();
 var googleCast = new GoogleCast(opts, hostHelper, http) { Settle = discover.SettleAsync };
 ServerContext? ctxs = null;
-ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, discover,
+ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, discover,
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Space(jellyfin, accounts),
     new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")),
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)));
@@ -383,7 +391,6 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         series = item.Kind is MediaKind.Movie ? Cur.Map.Items(Cur.Host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? Cur.Host.Library.MarkersOf(item) : null,
         canCast = Cur.Host.Library.CanCast(item) || item is { Playable: true, Kind: MediaKind.Movie or MediaKind.Episode },
-        canDownload = LibraryApi.CanDownload(item),
         recap = RecapFor(item),
         trivia = await TriviaFor(item, ct),
     });
@@ -1252,7 +1259,7 @@ app.MapGet("/api/log", () =>
     return Results.Text(string.Join('\n', lines.TakeLast(400)), "text/plain");
 });
 
-LibraryApi.Map(app, http);
+LibraryApi.Map(app);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
 discover.Map(app);

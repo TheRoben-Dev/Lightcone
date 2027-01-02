@@ -1,10 +1,12 @@
 <script lang="ts">
   // Someone's page, or your own: who they are, favourites, reviews as tickets, and clips. A private
   // page shows only its top until they let you in.
+  import { sideways } from '../lib/sideways';
   import { onDestroy, untrack } from 'svelte';
   import { avatarColors } from '../lib/api';
   import { fresh, peek } from '../lib/cache';
   import { app, itemPath } from '../lib/store.svelte';
+  import { messages } from '../lib/messages.svelte';
   import { social, socialPaths, type Page, type Person, type Review, type SharedList } from '../lib/social.svelte';
   import { appear, flow, fold, still } from '../lib/motion';
   import { whenNear } from '../lib/more';
@@ -99,7 +101,7 @@
       </div>
       <div class="do">
         {#if p.me}{#if !tv.on}<button class="btn" onclick={() => app.navigate('/social/edit')}><Icon name="edit" size={18} />Edit my page</button>{/if}
-        {:else}<FollowButton person={p} big onchange={followed} />{/if}
+        {:else}{#if p.follows === 'yes' && p.followsYou}<button transition:fold class="btn" data-pop="messages" onclick={() => messages.open(p!.id)}><Icon name="mail" size={18} />Message</button>{/if}<FollowButton person={p} big onchange={followed} />{/if}
       </div>
     </div>
     {#if page.bio}<p class="bio" translate="no">{page.bio}</p>{/if}
@@ -156,7 +158,7 @@
         <p in:appear class="dim nothing">{p.me ? 'Nothing shared yet. Reviews and clips you share show up here.' : `${p.name} hasn’t shared anything yet.`}</p>
       {:else}
         {#if app.clips}
-          <div class="chips" style="scroll-margin-top: calc(20px + var(--safe-top))" bind:this={chips} role="radiogroup" aria-label="What to show">
+          <div class="chips" use:sideways style="scroll-margin-top: calc(20px + var(--safe-top))" bind:this={chips} role="radiogroup" aria-label="What to show">
             {#each [['', 'Everything'], ['reviews', 'Reviews'], ['clips', 'Clips'], ...(page.shots ? [['screenshots', 'Screenshots'] as const] : [])] as const as [id, label]}<button class="chip" role="radio" aria-checked={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}
           </div>
         {/if}
@@ -200,7 +202,7 @@
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0; font-size: 14.5px; }
   .pv { display: inline-flex; align-items: center; gap: 5px; }
   .tag { padding: 2px 8px; border-radius: 6px; background: var(--panel-hi); font-size: 12.5px; font-weight: 600; }
-  .do { padding-top: 12px; }
+  .do { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
   .bio { max-width: 760px; margin: 16px 0 0; padding: 0 clamp(4px, 2vw, 28px); font-size: 16.5px; line-height: 1.5; overflow-wrap: anywhere; }
   .nums { display: flex; flex-wrap: wrap; gap: 2px 22px; margin: 10px 0 22px; padding: 0 clamp(4px, 2vw, 28px); font-size: 15px; }
   .nums > * { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
