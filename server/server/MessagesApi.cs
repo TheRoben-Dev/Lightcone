@@ -28,7 +28,7 @@ public static class MessagesApi
             return Results.Ok(new
             {
                 unread = chats.Sum(x => x.Unread),
-                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = x.Last.Text, gif = x.Last.Gif != null, title = x.Last.Title, at = x.Last.At }),
+                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = Hushed(s, me, x.Last) ? null : x.Last.Text, gif = x.Last.Gif != null, title = x.Last.Title, at = x.Last.At }),
             });
         });
 
@@ -159,7 +159,7 @@ public static class MessagesApi
         }
         else if (news && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
         {
-            var push = new PushMessage(scene != null ? $"{me.Name} sent you a scene" : title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? (scene != null ? "Watch it in Lightcone." : title == null ? "Sent you a GIF" : "Have a look at it in Lightcone."), "/messages/" + me.Id, "chat:" + me.Id);
+            var push = new PushMessage(scene != null ? $"{me.Name} sent you a scene" : title == null ? me.Name : $"{me.Name} sent you {title.Title}", (scene is { Spoiler: true } ? null : Clips.Clean(text, 140)) ?? (scene != null ? "Watch it in Lightcone." : title == null ? "Sent you a GIF" : "Have a look at it in Lightcone."), "/messages/" + me.Id, "chat:" + me.Id);
             _ = Task.Run(() => PushUnreadAsync(s, me.Id, to, m.Id, push));
         }
         return m;
@@ -193,6 +193,9 @@ public static class MessagesApi
             TellBoth(s, c.People[0], c.People[1]);
         }
     }
+
+    /// <summary>The words come with a scene that gives something away, and this person hasn't watched the title.</summary>
+    private static bool Hushed(ServerContext s, Account me, Message m) => m.Scene != null && s.Scenes.Get(m.Scene) is { } x && ScenesApi.Covered(me, x);
 
     /// <summary>Scenes that were only sent, and that nobody has any more.</summary>
     internal static void TidyScenes(ServerContext s)

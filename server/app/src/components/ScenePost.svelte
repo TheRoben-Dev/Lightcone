@@ -2,9 +2,9 @@
   // One scene in the feed: a few seconds of a movie or an episode. It plays right here, and its name leads to the title.
   import { app, itemPath } from '../lib/store.svelte';
   import { sceneFrom, social, socialApi, talk as about, type Scene } from '../lib/social.svelte';
+  import { fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import ClipComments from './ClipComments.svelte';
-  import Covered from './Covered.svelte';
   import Icon from './Icon.svelte';
   import PostActs from './PostActs.svelte';
   import PostHead from './PostHead.svelte';
@@ -53,7 +53,7 @@
 
 {#snippet words()}
   <button class="title" disabled={!scene.page} onclick={() => app.navigate(itemPath(scene.page!))}><span class="n"><b translate="no">{scene.title}</b>{#if from}<span class="dim" translate="no">{from}</span>{/if}</span>{#if scene.page}<Icon name="forward" size={17} />{/if}</button>
-  {#if scene.text}<div class="text"><Covered review={scene}><p translate="no">{scene.text}</p></Covered></div>{/if}
+  {#if scene.text && !social.covered(scene)}<p transition:fold class="text" translate="no">{scene.text}</p>{/if}
 {/snippet}
 
 <article class="post panel" class:wide data-post={scene.id} data-clip={scene.id}>
@@ -88,8 +88,7 @@
   .n { min-width: 0; display: grid; gap: 1px; font-size: 13.5px; }
   .title b { font-size: 16.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
   @media (hover: hover) { .title:not(:disabled):hover b { text-decoration: underline; text-underline-offset: 3px; } }
-  .text { margin-top: 4px; }
-  .text p { margin: 0; font-size: 15.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+  .text { margin: 4px 0 0; font-size: 15.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
   .wide { display: grid; grid-template-columns: minmax(0, 1fr) clamp(310px, 30%, 420px); }
   .wide .media { min-height: 400px; }
   .beside { position: relative; min-width: 0; }

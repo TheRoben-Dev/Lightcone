@@ -8,7 +8,7 @@
   import { clock, locale } from '../lib/i18n.svelte';
   import { live } from '../lib/live';
   import { messages, messagesApi, type Chat, type Draft, type Marked, type Message, type News } from '../lib/messages.svelte';
-  import type { By } from '../lib/social.svelte';
+  import { social, type By } from '../lib/social.svelte';
   import { appear, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import { gifs, type Gif } from '../lib/gifs.svelte';
@@ -278,7 +278,7 @@
           {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
         {#if m.scene}<SceneCard scene={m.scene} />{/if}
-        {#if m.text || m.gif}
+        {#if (m.text && !(m.scene && social.covered(m.scene))) || m.gif}
           <div class="body">
             {#if m.gif}<button class="gif" aria-expanded={tapped === m.id} onclick={() => tap(m.id)} style:width="{Math.round(Math.min(250, (210 * m.gif.w) / m.gif.h))}px" style:aspect-ratio="{m.gif.w} / {m.gif.h}"><img src={m.gif.url} alt={m.gif.title || 'GIF'} referrerpolicy="no-referrer" translate="no" /></button>
             {:else}<button class="say" translate="no" aria-expanded={tapped === m.id} onclick={() => tap(m.id)}>{m.text}</button>{/if}

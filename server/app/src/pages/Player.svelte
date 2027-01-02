@@ -357,7 +357,7 @@
     if (!res || !item) return false;
     try {
       await socialApi.share({ ...b, itemId: item.id, session: res.session, audio: res.audio, subtitle: subIndex, subDelay, audioDelay });
-      app.notify('Making your scene. You hear when it’s ready.', 'good');
+      app.notify('Making your scene. You’ll hear when it’s ready.', 'good');
       void sceneDone();
       return true;
     } catch (e) {
@@ -1037,9 +1037,9 @@
 
   function onTime() {
     local = video.currentTime;
-    if (markable && !video.seeking) marks.pass(offset + local, !intro && !document.hidden);
     if (video.buffered.length) buffered = offset + video.buffered.end(video.buffered.length - 1);
     if (making) return;
+    if (markable && !video.seeking) marks.pass(offset + local, !intro && !document.hidden);
     // Skip intro by itself when asked to.
     if (marker?.kind === 'intro' && skipIntro && !party) seek(marker.end);
     // This show's endings too: on to what's behind them, or to the next episode.

@@ -252,7 +252,9 @@ public sealed class Scenes : Shelf<Scene>
         else if (c.ImageSub is { } sub && lavfi == null)
         {
             // They are drawn for the whole screen, also when the film's black bars were cut off: the same width, and centred.
+            // A wide film gets the bars back, or the lines that stand in them would be lost.
             var width = (int)(p.Width * Math.Min(1, Math.Min(1920d / Math.Max(1, p.Width), 1080d / Math.Max(1, p.Height)))) / 2 * 2;
+            graph = $"[0:v:0]{vf},pad=w=iw:h='max(ih,trunc(iw*9/32)*2)':x=0:y=(oh-ih)/2[pic]";
             graph += $";[0:{sub}]scale={width}:-2{(c.SubDelay == 0 ? "" : $",setpts=PTS+{Num(c.SubDelay)}/TB")}[sub];[pic][sub]overlay=(W-w)/2:(H-h)/2:eof_action=pass,trim=start={Num(pre)},setpts=PTS-STARTPTS,format=yuv420p[out]";
         }
         else

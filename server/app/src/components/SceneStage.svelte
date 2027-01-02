@@ -39,7 +39,7 @@
   });
   function tap() {
     if (hid) social.uncover(scene.id);
-    if (on) {
+    else if (on) {
       asked = false;
       held = true;
       return;

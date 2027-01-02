@@ -1,11 +1,11 @@
 <script lang="ts">
   // Words that give something away: blurred until they are tapped. Whoever wrote them or has watched the title never gets here covered.
   import type { Snippet } from 'svelte';
-  import { social } from '../lib/social.svelte';
+  import { social, type Review } from '../lib/social.svelte';
   import { fold } from '../lib/motion';
   import Icon from './Icon.svelte';
 
-  let { review, children }: { review: { id: string; cover: boolean }; children: Snippet } = $props();
+  let { review, children }: { review: Review; children: Snippet } = $props();
   const on = $derived(social.covered(review));
 </script>
 

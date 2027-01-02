@@ -227,7 +227,7 @@
   .line > .btn { flex: none; }
   .glass { background: rgba(255, 255, 255, 0.14); color: #fff; border: 0; }
   .strip { position: relative; flex: 1; min-width: 0; height: 56px; touch-action: none; }
-  .pics { position: absolute; inset: 0; display: flex; border-radius: 8px; overflow: hidden; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 2px, rgba(255, 255, 255, 0.09) 2px calc(100% / 12)); }
+  .pics { position: absolute; inset: 0; display: flex; border-radius: 8px; overflow: hidden; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.34) 0 2px, rgba(255, 255, 255, 0.2) 2px calc(100% / 12)); }
   .pic { position: relative; flex: 1; min-width: 0; overflow: hidden; }
   .pic i { position: absolute; left: 50%; top: 50%; }
   .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
