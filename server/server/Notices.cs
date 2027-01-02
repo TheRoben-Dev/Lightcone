@@ -7,7 +7,7 @@ public sealed record Notice
 {
     public required string Id { get; init; }
 
-    /// <summary>follow, accepted, like, comment, reply, mention, award, tagged, helper, listed, listfollow, ready, declined, joined, upload or poll.</summary>
+    /// <summary>follow, accepted, like, comment, reply, mention, award, tagged, helper, listed, listfollow, ready, declined, joined, upload, poll (the result is in), pollnew, pollsoon or wish (someone asked for a title).</summary>
     public required string Kind { get; init; }
 
     /// <summary>"clip:…", "review:…" or a request's id. The same kind about the same thing is one line with more people.</summary>
@@ -132,7 +132,7 @@ public sealed class Notices
             foreach (var key in _all.Keys.ToList())
             {
                 _all[key] = _all[key].Select(n => n.People.Contains(accountId) ? n with { People = n.People.Where(p => p != accountId).ToList() } : n)
-                    .Where(n => n.People.Count > 0 || n.Kind is "ready" or "declined" or "upload" or "poll").ToList();
+                    .Where(n => n.People.Count > 0 || n.Kind is "ready" or "declined" or "upload" or "poll" or "pollsoon").ToList();
             }
             Save();
         }

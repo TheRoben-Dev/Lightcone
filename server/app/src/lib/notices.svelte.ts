@@ -6,7 +6,7 @@ import type { Review } from './social.svelte';
 
 export interface Notice {
   id: string;
-  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll';
+  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll' | 'pollnew' | 'pollsoon' | 'wish';
   at: string;
   seen: boolean;
   about?: 'clip' | 'screenshot' | 'review' | 'comment' | null;
@@ -16,6 +16,8 @@ export interface Notice {
   gifts?: { kind: string; at: string; by: string }[] | null;
   /** The clip you were tagged in, while it waits for your answer. */
   asks?: string | null;
+  /** About an open poll: whether you answered it. */
+  voted?: boolean | null;
   title?: string | null;
   picture?: string | null;
   text?: string | null;
@@ -37,8 +39,9 @@ interface Got { items: Notice[]; unseen: number; follows: number; titles: number
 
 export const pollApi = {
   space: () => get<{ titles: SpaceTitle[]; disks: { path: string; total: number; free: number; network: boolean }[] }>('/api/admin/space'),
-  ask: (ids: string[], message: string, days: number | null) => post<Poll>('/api/admin/polls', { ids, message, days }),
+  ask: (ids: string[], message: string, days: number) => post<Poll>('/api/admin/polls', { ids, message, days }),
   vote: (id: string, ids: string[]) => post<Poll>(`/api/polls/${id}/vote`, { ids }),
+  extend: (id: string, days: number) => post<Poll>(`/api/admin/polls/${id}/extend`, { days }),
   close: (id: string) => post<Poll>(`/api/admin/polls/${id}/close`),
   drop: (id: string) => del(`/api/admin/polls/${id}`),
 };
@@ -47,14 +50,12 @@ class Notices {
   got = $state.raw<Got | null>(null);
   polls = $state.raw<Poll[]>([]);
   /** The number on the bell. */
-  readonly count = $derived(this.got ? this.got.unseen + this.got.follows + this.got.titles + this.got.polls : 0);
-  /** Which side of the pop-up shows. */
-  tab = $state<'news' | 'requests'>('news');
+  readonly count = $derived(this.got ? this.got.unseen + this.got.follows : 0);
   /** An admin is picking titles to ask about. */
   asking = $state(false);
   private run = 0;
 
-  async refresh(polls = app.notices) {
+  async refresh(polls = app.here.name === 'ballot') {
     const run = ++this.run;
     try {
       const [got, list] = await Promise.all([get<Got>('/api/notices'), polls ? get<Poll[]>('/api/polls') : null]);
@@ -88,7 +89,6 @@ class Notices {
     this.got = null;
     this.polls = [];
     this.asking = false;
-    this.tab = 'news';
     requests.reset();
   }
 }

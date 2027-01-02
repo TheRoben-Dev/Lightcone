@@ -212,7 +212,7 @@ public class DiscoverTests
         var key = WebPush.Url64(WebPush.Point(browser.ExportParameters(false).Q));
         Assert.False(push.Add("d1", "a", "https://10.0.0.1/x", key, WebPush.Url64(new byte[16])));
         Assert.True(push.Add("d1", "a", "https://web.push.apple.com/x", key, WebPush.Url64(new byte[16])));
-        var msg = new PushMessage("New request", "Robin would like Heat (1995)", "/requests", "t");
+        var msg = new PushMessage("New request", "Robin would like Heat (1995)", "/ballot", "t");
         Assert.Equal(0, await push.SendAsync(["b"], msg, _ => true));
         Assert.Equal(1, await push.SendAsync(["a"], msg, _ => true));
 
