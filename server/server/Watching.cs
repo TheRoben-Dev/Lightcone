@@ -71,6 +71,17 @@ public sealed class Watching(Func<DateTime>? now = null)
         }
     }
 
+    /// <summary>The page with the player in it was closed, which says nothing about where the film is.</summary>
+    public bool Close(string accountId, string device)
+    {
+        lock (_gate)
+        {
+            var before = Get(accountId);
+            _all.Remove((accountId, device));
+            return before?.ItemId != Get(accountId)?.ItemId;
+        }
+    }
+
     /// <summary>What someone is watching: of several screens the one that plays, and then the one that started last.</summary>
     public WatchingNow? Of(string accountId)
     {
