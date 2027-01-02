@@ -29,9 +29,11 @@ public sealed record ServerContext(
     Live Live,
     Discover Discover,
     Polls Polls,
+    Reports Reports,
     Space Space,
     Awards Awards,
     Episodes Episodes,
+    Marks Marks,
     SharedLists Lists,
     Shrinker Shrinker,
     CheckUp CheckUp)
@@ -126,9 +128,11 @@ public static class ServerApi
         GroupPicksApi.Map(app, c);
         LiveApi.Map(app, c);
         PollsApi.Map(app, c);
+        ReportsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         CheckUpApi.Map(app, c);
         Talk.Map(app, c);
+        MarksApi.Map(app, c);
         ListsApi.Map(app, c);
     }
 
@@ -693,7 +697,9 @@ public static class ServerApi
             c.Messages.ForgetAccount(id);
             c.Parties.ForgetAccount(id);
             c.Polls.ForgetAccount(id);
+            c.Reports.ForgetAccount(id);
             c.Awards.ForgetAccount(id);
+            c.Marks.ForgetAccount(id);
             c.Lists.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");

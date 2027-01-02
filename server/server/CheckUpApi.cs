@@ -94,6 +94,31 @@ public static class CheckUpApi
     /// <summary>How many files are broken and not hidden.</summary>
     internal static int Broken(ServerContext s) => s.CheckUp.Files?.Count(f => !s.CheckUp.Hidden(f, "file") && s.CheckUp.Of(f)?.Faults.Any(x => CheckUp.IsFile(x.Kind)) == true) ?? 0;
 
+    private static List<CheckFile> Files(ServerContext s, string lightconeId) => Stats.JellyfinKey(lightconeId) is { } key ? s.CheckUp.Files?.Where(f => f.ItemId == key).ToList() ?? [] : [];
+
+    /// <summary>Someone reported this movie or episode: a quick look at its file.</summary>
+    internal static void Reported(ServerContext s, string lightconeId) => s.CheckUp.Ask(Files(s, lightconeId), false);
+
+    /// <summary>What the check-up says about a reported movie or episode, for the admin's card. Null when it knows nothing of it.</summary>
+    internal static object? Answer(ServerContext s, string lightconeId)
+    {
+        if (Files(s, lightconeId) is not { Count: > 0 } files)
+        {
+            return null;
+        }
+        var wanted = Wanted(s);
+        var paths = files.Select(f => f.Path).ToHashSet();
+        var seen = files.Select(s.CheckUp.Of).OfType<CheckResult>().ToList();
+        return new
+        {
+            title = files[0].TitleId, files = files.Select(f => f.Id),
+            busy = s.CheckUp.Asks.Any(a => a.State is "queued" or "checking" && a.Files.Any(paths.Contains)),
+            at = seen.Count > 0 ? seen.Max(r => r.At) : (DateTime?)null,
+            full = seen.Count == files.Count && seen.All(r => r.Full != null),
+            problems = files.SelectMany(f => Problems(s, f, wanted)).Select(p => p.Text).Distinct(),
+        };
+    }
+
     internal sealed record Problem(string Group, string Kind, string Text);
 
     private static IEnumerable<Problem> Problems(ServerContext s, CheckFile f, IReadOnlyList<string> wanted) => Problems(f, s.CheckUp.Of(f), s.CheckUp.Original(f), wanted);

@@ -1,18 +1,19 @@
 <script lang="ts">
-  // Over the film in a watch party: everything people throw, and who did it.
+  // Over the film in a watch party, for what was left in a film, and over a chat in Messages: everything people throw, and who did it.
   import { untrack } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { House, placeOf, type Throw } from '../lib/house';
   import { still } from '../lib/motion';
   import { room } from '../lib/party.svelte';
   import HouseArt from './HouseArt.svelte';
+  let { bus = room, shaken }: { /** Calls `thrown` for each. */ bus?: Pick<typeof room, 'thrown'>; /** What jumps when it's hit, where that isn't the film. */ shaken?: () => HTMLElement | null | undefined } = $props();
   let canvas: HTMLCanvasElement;
   let tags = $state<{ key: number; kind: Throw; name: string; x: number; calm: boolean; big: boolean }[]>([]);
   let keys = 0;
   $effect(() => {
     let house: House | null = null;
     // Without a graphics card to draw on, the picture and the name still show.
-    try { if (!untrack(still)) house = new House(canvas); } catch { house = null; }
+    try { if (!untrack(still)) house = new House(canvas, shaken); } catch { house = null; }
     const hear: typeof room.thrown = (kind, name, seed, big) => {
       const calm = still() || !house;
       if (!calm) house!.add(kind, seed, big);
@@ -23,11 +24,11 @@
     };
     const lost = () => (house = null);
     canvas.addEventListener('webglcontextlost', lost);
-    room.thrown = hear;
+    bus.thrown = hear;
     return () => {
       canvas.removeEventListener('webglcontextlost', lost);
       house?.stop();
-      if (room.thrown === hear) room.thrown = null;
+      if (bus.thrown === hear) bus.thrown = null;
     };
   });
 </script>

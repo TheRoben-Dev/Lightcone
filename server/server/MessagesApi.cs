@@ -1,6 +1,7 @@
 namespace Lightcone.Web;
 
-public sealed record MessageBody(string? Text, string? ItemId, string? Key = null);
+public sealed record MessageBody(string? Text, string? ItemId, string? Key = null, Gif? Gif = null);
+public sealed record MessageMarkBody(string? Kind, bool On, uint? Seed);
 
 /// <summary>Messages between people who follow each other. Nobody else, admins included, can open them here.</summary>
 public static class MessagesApi
@@ -27,7 +28,7 @@ public static class MessagesApi
             return Results.Ok(new
             {
                 unread = chats.Sum(x => x.Unread),
-                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = x.Last.Text, title = x.Last.Title, at = x.Last.At }),
+                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = x.Last.Text, gif = x.Last.Gif != null, title = x.Last.Title, at = x.Last.At }),
             });
         });
 
@@ -67,11 +68,12 @@ public static class MessagesApi
             {
                 return Error("Only movies and shows can be sent.", 404);
             }
-            if (string.IsNullOrEmpty(text) && title == null)
+            var gif = Gifs.Check(b.Gif);
+            if (string.IsNullOrEmpty(text) && title == null && gif == null)
             {
                 return Error("Write something first.");
             }
-            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
+            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null, gif: gif) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
         });
 
         app.MapPost("/api/messages/{id}/seen", (HttpContext ctx, string id, SeenBody b) =>
@@ -82,6 +84,32 @@ public static class MessagesApi
                 Tell(s, me, id);
             }
             return Results.Ok();
+        });
+
+        // Like the watch party's reactions, and it flies over the chat of both. No notification: the message it is on is already read.
+        app.MapPost("/api/messages/{id}/{message}/mark", (HttpContext ctx, string id, string message, MessageMarkBody b) =>
+        {
+            var me = Me(ctx);
+            if (!Parties.Kinds.Contains(b.Kind))
+            {
+                return Error("There is no such reaction.");
+            }
+            if (s.Accounts.Get(id) == null || !MayWrite(s, me.Id, id))
+            {
+                return Error("You can write to each other once you follow each other.", 403);
+            }
+            if (s.Messages.Between(me.Id, id).Messages.Find(m => m.Id == message) is not { } there || !Shows(me, there) || s.Messages.Mark(me.Id, id, message, b.Kind!, b.On) is not { } got)
+            {
+                return Error("That message isn't here any more.", 404);
+            }
+            if (got.Changed)
+            {
+                void To(string who, string with) => s.Live.Send(who, "mark", x => !Shows(x, got.Message) ? null
+                    : new { with, message, marks = Marks(x, got.Message), kind = b.Kind, seed = b.On ? b.Seed ?? 0 : (uint?)null, mine = x.Id == me.Id });
+                To(me.Id, id);
+                To(id, me.Id);
+            }
+            return Results.Ok(new { marks = Marks(me, got.Message) });
         });
 
         app.MapDelete("/api/messages/{id}/{message}", (HttpContext ctx, string id, string message) =>
@@ -109,14 +137,14 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, Gif? gif = null)
     {
         var unread = s.Messages.Between(me.Id, to).Unread(to).Where(m => title == null || m.Sent?.Id != title.Sent.Id).ToList();
         if (unread.Count >= MaxUnread || title != null && !MayWrite(s, me.Id, to) && unread.Count(m => m.Sent != null) >= MaxUnreadTitles)
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, key, party);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, key, party, gif);
         TellBoth(s, me.Id, to, m);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
         if (party != null)
@@ -126,7 +154,7 @@ public static class MessagesApi
         }
         else if (news && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
         {
-            var push = new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? "Have a look at it in Lightcone.", "/messages/" + me.Id, "chat:" + me.Id);
+            var push = new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? (title == null ? "Sent you a GIF" : "Have a look at it in Lightcone."), "/messages/" + me.Id, "chat:" + me.Id);
             _ = Task.Run(() => PushUnreadAsync(s, me.Id, to, m.Id, push));
         }
         return m;
@@ -173,9 +201,12 @@ public static class MessagesApi
         return found;
     }
 
+    private static IEnumerable<object> Marks(Account me, Message m) =>
+        (m.Marks ?? []).GroupBy(x => x.Kind).Select(g => new { kind = g.Key, mine = g.Any(x => x.Who == me.Id), count = g.Count() });
+
     private static object Dto(ServerContext s, Account me, Message m) => new
     {
-        m.Id, mine = m.From == me.Id, m.Text, m.At,
+        m.Id, mine = m.From == me.Id, m.Text, m.Gif, m.At, marks = Marks(me, m),
         title = m.Sent is not { } t ? null : new
         {
             name = m.Title, t.Kind, t.Year, poster = SocialApi.Poster(s, m.Poster),

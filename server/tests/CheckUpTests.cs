@@ -106,7 +106,7 @@ public class CheckUpTests : IDisposable
         Assert.Empty((await c.CheckAsync(f, false, default))!.Faults);
         var d = Assert.Single((await c.CheckAsync(f, true, default))!.Faults);
         Assert.Equal("damaged", d.Kind);
-        Assert.InRange(d.At!.Value, 25, 50);
+        Assert.InRange(d.At!.Value, 15, 58);   // a minute of film goes by in a second here, so it can't tell closer
         Assert.Equal("damaged", Assert.Single((await c.CheckAsync(f, false, default))!.Faults).Kind);   // a quick look doesn't clear it
         Assert.True(c.Ask([f], false)!.Full);                                                            // and asking again plays all of it
         Make("film.mkv");

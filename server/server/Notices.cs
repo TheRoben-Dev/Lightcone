@@ -7,7 +7,7 @@ public sealed record Notice
 {
     public required string Id { get; init; }
 
-    /// <summary>follow, accepted, like, comment, reply, mention, award, tagged, helper, listed, listfollow, ready, declined, joined, upload, poll (the result is in), pollnew, pollsoon, wish (someone asked for a title) or checkup (broken files in the library).</summary>
+    /// <summary>follow, accepted, like, comment, reply, mention, award, tagged, helper, listed, listfollow, ready, declined, joined, upload, report (a problem while watching, for admins), fixed (the one they reported), poll (the result is in), pollnew, pollsoon, wish (someone asked for a title) or checkup (broken files in the library).</summary>
     public required string Kind { get; init; }
 
     /// <summary>"clip:…", "review:…" or a request's id. The same kind about the same thing is one line with more people.</summary>
@@ -80,9 +80,10 @@ public sealed class Notices
             }
             var people = (who == null ? [] : new[] { who }).Concat(old?.People ?? []).Distinct().Take(50).ToList();
             list.Insert(0, new Notice { Id = Social.NewId(), Kind = kind, About = about, People = people, Title = title, Poster = poster });
-            if (list.Count > Most)
+            // A report stays until it is dealt with.
+            while (list.Count(n => n.Kind != "report") > Most)
             {
-                list.RemoveRange(Most, list.Count - Most);
+                list.RemoveAt(list.FindLastIndex(n => n.Kind != "report"));
             }
             Save();
             return true;
@@ -124,6 +125,18 @@ public sealed class Notices
         }
     }
 
+    /// <summary>Takes a line away from everyone: it has been dealt with.</summary>
+    public void Drop(string kind, string about)
+    {
+        lock (_gate)
+        {
+            if (_all.Values.Sum(l => l.RemoveAll(n => n.Kind == kind && n.About == about)) > 0)
+            {
+                Save();
+            }
+        }
+    }
+
     public void ForgetAccount(string accountId)
     {
         lock (_gate)
@@ -132,7 +145,7 @@ public sealed class Notices
             foreach (var key in _all.Keys.ToList())
             {
                 _all[key] = _all[key].Select(n => n.People.Contains(accountId) ? n with { People = n.People.Where(p => p != accountId).ToList() } : n)
-                    .Where(n => n.People.Count > 0 || n.Kind is "ready" or "declined" or "upload" or "poll" or "pollsoon" or "checkup").ToList();
+                    .Where(n => n.People.Count > 0 || n.Kind is "ready" or "declined" or "upload" or "poll" or "pollsoon" or "fixed" or "checkup").ToList();
             }
             Save();
         }
