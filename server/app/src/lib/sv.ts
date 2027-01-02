@@ -288,6 +288,8 @@ export const table: Record<string, string> = {
   "Keep everything": "Behåll allt",
   "Vote": "Rösta",
   "Voted": "Röstat",
+  "People you follow": "Personer du följer",
+  "Find": "Hitta",
   "Change my vote": "Ändra min röst",
   "You keep everything": "Du behåller allt",
   "Open until an admin closes it": "Öppen tills en administratör stänger den",

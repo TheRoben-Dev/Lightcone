@@ -14,6 +14,7 @@
   import Cover from '../components/Cover.svelte';
   import Lists from '../components/Lists.svelte';
   import FindPeople from '../components/FindPeople.svelte';
+  import FollowRow from '../components/FollowRow.svelte';
   import Icon from '../components/Icon.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PostFeed from '../components/PostFeed.svelte';
@@ -84,6 +85,8 @@
     {/if}
   {/snippet}
 </PageHeader>
+
+<FollowRow />
 
 <div class="bar">
   <div class="chips" role="radiogroup" aria-label="What to show">
