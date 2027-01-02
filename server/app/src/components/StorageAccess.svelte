@@ -92,7 +92,7 @@
 <div class="group panel">
   <div class="srow">
     <span class="ico" class:bad={access?.at && bad > 0}><Icon name={access?.at && !bad ? 'check' : 'disk'} size={18} /></span>
-    <span class="stext"><span>{sum}</span><span class="dim small">{access?.at ? `Checked at ${clock(new Date(access.at))}, by writing a small file in each and deleting it` : 'It writes a small file in each and deletes it again'}</span></span>
+    <span class="stext"><span class="wrap">{sum}</span><span class="dim small wrap">{access?.at ? `Checked at ${clock(new Date(access.at))}, by writing a small file in each and deleting it` : 'It writes a small file in each and deletes it again'}</span></span>
     <button class="btn ghost small" disabled={checking || !!fixing} onclick={check}><Icon name="refresh" size={16} />{checking ? 'Checking…' : 'Check again'}</button>
   </div>
   {#if access && !access.helper}
@@ -104,7 +104,7 @@
       <button class="srow head" aria-expanded={on} onclick={() => (opened = on ? '' : p.path)}>
         <span class="ico"><Icon name={p.kind === 'disk' ? 'folder' : 'wifi'} size={18} /></span>
         <span class="stext"><span class="wrap" translate="no">{p.path}</span><span class="dim small wrap">{about(p)}</span></span>
-        {#key p.title}<span in:appear class="tag" class:bad={wrong(p) && p.uses.length > 0} class:soft={wrong(p) && !p.uses.length}>{p.title}</span>{/key}
+        {#key p.title}<span in:appear class="tag" class:bad={wrong(p) && p.uses.length > 0} class:soft={!wrong(p) || !p.uses.length}>{p.title}</span>{/key}
         <span class="chev" class:on><Icon name="forward" size={16} /></span>
       </button>
       {#if on}
@@ -130,7 +130,7 @@
 </div>
 
 <style>
-  .wrap { overflow-wrap: anywhere; line-height: 1.4; }
+  .group .stext > span.wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
   .head { width: 100%; text-align: left; }
   .ico.bad { color: var(--bad); }
   .tag { flex: none; margin: 0; }
@@ -148,5 +148,5 @@
   .chip:active { transform: scale(0.95); }
   .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-  @media (max-width: 560px) { .more { padding-left: 16px; } .head { flex-wrap: wrap; } .head .stext { flex: 1 1 60%; } }
+  @media (max-width: 560px) { .more { padding-left: 16px; } .head { position: relative; flex-wrap: wrap; row-gap: 6px; padding-right: 40px; } .head .stext { flex: 1 1 70%; } .head .tag { margin-left: 44px; } .head .chev { position: absolute; right: 14px; top: 22px; } }
 </style>

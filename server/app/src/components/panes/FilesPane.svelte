@@ -67,7 +67,7 @@
   }
 
   // ---- deleting
-  let going = $state<FileRow | null>(null);
+  let going = $state.raw<FileRow | null>(null);
   let weight = $state.raw<Weight | null>(null);
   let no = $state('');
   let pw = $state('');
@@ -100,7 +100,7 @@
       void load(at);
     }
   }
-  const count = (w: Weight) => `${w.files.toLocaleString()} ${w.files === 1 ? 'file' : 'files'}${w.folders ? ` in ${w.folders.toLocaleString()} more ${w.folders === 1 ? 'folder' : 'folders'}` : ''}`;
+  const count = (w: Weight) => `${w.files.toLocaleString()} ${w.files === 1 ? 'file' : 'files'}${w.folders ? ` and ${w.folders.toLocaleString()} ${w.folders === 1 ? 'folder' : 'folders'} inside` : ''}`;
 </script>
 
 <div class="sp">
@@ -132,7 +132,7 @@
               <button class="open" onclick={() => app.navigate(filesAt(r.path))}>
                 <span class="ico"><Icon name="folder" size={18} /></span>
                 <span class="stext"><span class="wrap" translate="no">{r.name}</span>{#if about(r)}<span class="dim small">{about(r)}</span>{/if}</span>
-                {#if may(r)}<span class="tag" class:bad={r.read === false}>{may(r)}</span>{/if}
+                {#if may(r) && may(r) !== may(folder!)}<span class="tag" class:bad={r.read === false}>{may(r)}</span>{/if}
               </button>
             {:else}
               <div class="open">
@@ -178,7 +178,7 @@
 
 <style>
   .lead { margin: 0 2px 16px; line-height: 1.45; }
-  .wrap { overflow-wrap: anywhere; line-height: 1.4; }
+  .group .stext > span.wrap, .wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
   .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 56px; padding: 8px 12px 8px 16px; }
   .path { flex: 1 1 200px; font: 13px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
   .note { display: block; width: 100%; margin: 0; padding: 16px; line-height: 1.45; }

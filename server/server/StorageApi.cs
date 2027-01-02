@@ -277,7 +277,7 @@ public static class StorageApi
             var places = await PlacesAsync(s, ct);
             var mounts = StorageCheck.ReadMounts();
             var (origins, addresses, helper) = await OriginsAsync(s, places.Select(p => p.Path), ct);
-            var looked = await Task.WhenAll(places.Select(async p => (Place: p, Found: await LookAsync(s, p.Path, mounts, origins.GetValueOrDefault(p.Path), addresses))));
+            var looked = await Task.WhenAll(places.Select(async p => (Place: p, Found: await LookAsync(s, p.Path, mounts, origins.GetValueOrDefault(p.Path), addresses, inside: p.Uses.Count > 0))));
             _shut = looked.Where(x => x.Found.Trial.Write > 0).Select(x => x.Place.Path).ToList();
             return _last = new
             {
@@ -292,10 +292,10 @@ public static class StorageApi
         }
     }
 
-    private static async Task<Looked> LookAsync(ServerContext s, string path, List<MountPoint> mounts, MountOrigin? origin, IReadOnlyList<string> addresses)
+    private static async Task<Looked> LookAsync(ServerContext s, string path, List<MountPoint> mounts, MountOrigin? origin, IReadOnlyList<string> addresses, bool inside = false)
     {
         // A share that isn't connected leaves an empty folder on the system disk: trying that would say all is well.
-        var trial = origin is { Mounted: false } ? new FolderTrial(true, -1, -1, -1) : await StorageCheck.TryAsync(path, inside: true, Patience);
+        var trial = origin is { Mounted: false } ? new FolderTrial(true, -1, -1, -1) : await StorageCheck.TryAsync(path, inside, Patience);
         var mount = StorageCheck.MountOf(path, mounts);
         var advice = StorageCheck.Explain(path, trial, mount, origin, StorageCheck.Me(s.Server.MediaGid, addresses));
         return new Looked(mount, origin, trial, advice);

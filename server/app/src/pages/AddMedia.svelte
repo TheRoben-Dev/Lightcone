@@ -63,7 +63,7 @@
   const pathFor = (t: LibraryType) => {
     const list = ofType(t);
     const c = chosen[t];
-    return c && list.some((d) => d.path === c && d.writable) ? c : (best[t] ?? list[0]?.path ?? null);
+    return [c, best[t]].find((p) => p && list.some((d) => d.path === p && d.writable)) ?? list.find((d) => d.writable)?.path ?? null;
   };
   const typesFor = (k: UploadKind): LibraryType[] =>
     k === 'movie' ? ['movies'] : k === 'episode' ? ['tvshows'] : ['movies', 'tvshows'];
@@ -120,7 +120,7 @@
   function pick(files: FileList | null) {
     if (!files?.length) return;
     if (!ready) {
-      app.notify(missing.length ? `Add a ${typeLabel[missing[0]]} library first.` : 'Pick where the files go first.', 'error');
+      app.notify(missing.length ? `Add a ${typeLabel[missing[0]]} library first.` : 'Lightcone can’t write to any of these folders yet. Settings, Storage shows why.', 'error');
       return;
     }
     uploads.add(files, target());
@@ -252,7 +252,7 @@
               {/each}
             </div>
             {#if ofType(t).some((d) => !d.writable)}
-              <p in:appear class="small none">Lightcone may only read {ofType(t).filter((d) => !d.writable).map((d) => shortPath(d.path)).join(' and ')}, so nothing can be uploaded there.{#if app.isAdmin} <button class="inline" onclick={() => app.navigate('/settings/storage')}>See why and fix it</button>{:else} An admin can change that.{/if}</p>
+              <p in:appear class="small none">Lightcone may only read {ofType(t).filter((d) => !d.writable).map((d) => shortPath(d.path)).join(' and ')}, so nothing can be uploaded there.{' '}{#if app.isAdmin}<button class="inline" onclick={() => app.navigate('/settings/storage')}>See why and fix it</button>{:else}An admin can change that.{/if}</p>
             {/if}
           {/if}
         </div>

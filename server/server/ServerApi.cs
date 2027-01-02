@@ -1143,11 +1143,11 @@ public static class ServerApi
                 return null;
             }
             await c.Helper.CallAsync("folders.unlock", new { path = dir, parent = whole }, TimeSpan.FromMinutes(10), ct);
-            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to {verb} files in {dir}. Check the folder's permissions.";
+            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to {verb} files in {dir}. Settings › Storage shows why and what to do.";
         }
         catch (HostHelperException e)
         {
-            return $"Lightcone Server isn't allowed to {verb} files in {dir}: {e.Message}";
+            return $"Lightcone Server isn't allowed to {verb} files in {dir}: {e.Message} Settings › Storage shows what to do.";
         }
     }
 
