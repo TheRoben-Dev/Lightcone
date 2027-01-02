@@ -181,4 +181,19 @@ public sealed class PartiesTests
         Assert.Equal("bo", Look(p => p.Host));
         Assert.Null(Look(p => p.Member("ann")));
     }
+
+    [Fact]
+    public void WhoeverOpensItFirstDoesntTakeThePartyFromTheOneWhoMadeIt()
+    {
+        var id = _all.Start("cat", new("x", "X", 0));
+        _all.Invite(id, "cat", ["dan"]);
+        Assert.True(_all.Join(id, "dan", "d"));
+        Assert.Equal("cat", _all.Read(id, "dan", p => p.Host));
+        Assert.True(_all.Join(id, "cat", "c"));
+        _all.Leave(id, "cat");
+        Assert.Equal("dan", _all.Read(id, "dan", p => p.Host));
+        // No known length: the player says when it's near the end.
+        _all.Next(id, "dan", 0, new("y", "Y", 0), true);
+        Assert.Equal("y", _all.Read(id, "dan", p => p.Title.Id));
+    }
 }

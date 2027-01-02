@@ -12,7 +12,7 @@
   import Sheet from './Sheet.svelte';
   import Toggle from './Toggle.svelte';
 
-  let { onleave }: { onleave: () => void } = $props();
+  let { onleave, waits = [], lobby = false }: { onleave: () => void; /** Said here when there's no room over the film. */ waits?: string[]; lobby?: boolean } = $props();
   const p = $derived(room.p);
   let box = $state<HTMLElement>();
   let text = $state('');
@@ -78,6 +78,8 @@
         <span class="m away"><Avatar account={i} size={34} /><span class="n"><b translate="no">{i.name}</b><span class="dim">Invited</span></span></span>
       {/each}
     </div>
+    {#if waits.length}<p transition:fold class="now" role="status">Waiting for <b translate="no">{waits.join(', ')}</b></p>
+    {:else if lobby}<p transition:fold class="now" role="status">Press play when everyone is here</p>{/if}
     <div class="log" bind:this={box} role="log" aria-label="Party chat" onscroll={() => { if (box) end = box.scrollHeight - box.scrollTop - box.clientHeight < 60; }}>
       {#each room.lines as l, i (l.seq)}
         {#if l.event}<p class="ev dim"><span translate="no">{l.who.name}</span> <span>{what[l.event]}</span></p>
@@ -118,6 +120,7 @@
   .n { display: grid; min-width: 0; font-size: 14px; line-height: 1.25; }
   .n b { font-weight: 600; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .n .dim { font-size: 12.5px; }
+  .now { flex: none; margin: 0; padding: 9px 16px; font-size: 14px; border-bottom: 1px solid var(--line); }
   .log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 4px; padding: 10px 16px; }
   .log > :global(:first-child) { margin-top: auto; }
   .log p { margin: 0; }

@@ -212,7 +212,7 @@ public static class PartiesApi
         var sent = new MessagesApi.TitleToSend(new(about.Id, about.Kind == MediaKind.Show ? "show" : "movie", about.Year), about.Title, about.PosterUrl);
         foreach (var to in people)
         {
-            MessagesApi.Send(s, me, to, null, sent, id);
+            MessagesApi.Send(s, me, to, null, sent, party: id);
         }
     }
 

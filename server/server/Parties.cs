@@ -199,7 +199,7 @@ public sealed class Parties : IDisposable
             }
             p.Members.Add(new PartyMember { Id = accountId, Device = device, Joined = _now(), Seen = _now(), Behind = p.Started });
             // The host left for good before: whoever is here now has the party.
-            if (p.Member(p.Host) == null)
+            if (p.Member(p.Host) == null && p.Lines.Any(l => l.Who == p.Host && l.Event == "left"))
             {
                 p.Host = accountId;
             }
@@ -300,7 +300,8 @@ public sealed class Parties : IDisposable
             {
                 return false;
             }
-            var nearEnd = p.Ended || p.Title.Duration > 0 && p.Now(_now()) > p.Title.Duration * 0.8;
+            // (Of a file without a known length, the player has to be trusted.)
+            var nearEnd = p.Ended || p.Title.Duration <= 0 || p.Now(_now()) > p.Title.Duration * 0.8;
             if (p.HostOnly && p.Host != accountId && !(byItself && nearEnd))
             {
                 done = Done.HostOnly;

@@ -201,7 +201,7 @@
     // Ahead by a moment: stand still until the others are here.
     if (by > 0.8 && by < 6) return void (video.paused || pauseHere());
     if (video.paused && !(holding && by > 0.15)) playHere();
-    if (by < -2 || by >= 6) goTo(room.place() + (remade(room.place()) ? lead : 0.25));
+    if (by < -1.2 || by >= 6) goTo(room.place() + (remade(room.place()) ? lead : 0.25));
     else tune(Math.abs(by) < 0.05 ? 1 : 1 - Math.max(-0.08, Math.min(0.08, by * 0.4)));
   }
   /** That place isn't in the stream yet: it would have to start over there. */
@@ -1262,6 +1262,7 @@
       <button in:appear class="tap btn primary" onclick={() => { playHere(); follow(); }}><Icon name="play" size={18} />Tap to watch</button>
     {:else if count}
       {#key count}<div class="count" aria-live="assertive"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" /><circle class="sweep" cx="50" cy="50" r="46" pathLength="1" /></svg><b>{count}</b></div>{/key}
+    {:else if under && room.open}<!-- the panel says it -->
     {:else if waits.length}<div transition:fold class="pnote" role="status">Waiting for <b translate="no">{waits.join(', ')}</b></div>
     {:else if lobby}<div transition:fold class="pnote" role="status">Press play when everyone is here</div>{/if}
     {#if said}{#key said.id}<div class="osd" role="status"><span translate="no">{said.who}</span> <span>{said.what}</span></div>{/key}{/if}
@@ -1414,7 +1415,7 @@
   {/if}
 </div>
 
-{#if together && room.open}<PartyPanel onleave={leaveParty} />{/if}
+{#if together && room.open}<PartyPanel onleave={leaveParty} waits={under ? waits : []} lobby={under && lobby} />{/if}
 </div>
 
 {#if (canCast || airplay) && item}
@@ -1553,7 +1554,7 @@
   .pbtn { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .new { position: absolute; top: -5px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 12px; font-style: normal; font-weight: 700; }
   .pnote { position: absolute; z-index: 6; left: 50%; top: calc(50% + 62px); translate: -50% 0; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; background: rgba(20, 20, 20, 0.78); font-size: 14.5px; text-align: center; pointer-events: none; }
-  .party-under .pnote { top: calc(50% + 34px); font-size: 13px; padding: 6px 12px; }
+  :global(html:has(.party-side)) { scrollbar-gutter: auto; overflow: hidden; }
   .tap { position: absolute; z-index: 9; left: 50%; top: 50%; translate: -50% -50%; }
   /* The countdown: a film leader's sweep. */
   .count { position: absolute; z-index: 7; left: 50%; top: 50%; translate: -50% -50%; width: clamp(110px, 22vmin, 190px); aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.6); pointer-events: none; }
