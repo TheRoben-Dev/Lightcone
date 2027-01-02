@@ -30,6 +30,9 @@
   import { room } from '../lib/party.svelte';
   import PartyPanel from '../components/PartyPanel.svelte';
   import PartyBubbles from '../components/PartyBubbles.svelte';
+  import HouseShow from '../components/HouseShow.svelte';
+  import HouseRow from '../components/HouseRow.svelte';
+  import { KINDS } from '../lib/houseArt';
   let canCast = $state(false);
   let casting = $state(false);
   let castOn = false;
@@ -323,7 +326,15 @@
         return;
       }
       const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea');
+      if (e.key === 'Shift') return;
       if (typing || sheet || casting || recap || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Shift and a number throws something, and the controls stay away.
+      const nr = together && e.shiftKey ? /^Digit([1-7])$/.exec(e.code) : null;
+      if (nr) {
+        e.preventDefault();
+        if (!e.repeat) room.throw(KINDS[Number(nr[1]) - 1]);
+        return;
+      }
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       // Space on a focused button presses that button.
       const onButton = document.activeElement instanceof HTMLButtonElement && document.activeElement.matches(':focus-visible');
@@ -1216,7 +1227,7 @@
     }
   }
 
-  const shortcuts: [string, string][] = [
+  const shortcuts = $derived<[string, string][]>([
     ['Space or K', 'Play or pause'],
     ['← → or J L', 'Skip back or forward'],
     ['Page Up, Page Down', 'Chapter back or forward'],
@@ -1227,8 +1238,9 @@
     ['C', 'Subtitles on or off'],
     ['< >', 'Slower or faster'],
     ['N', 'Next episode'],
+    ...(party ? ([['Shift and 1 to 7', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
     ['Esc', 'Leave full screen, then the player'],
-  ];
+  ]);
   function toggleSubs() {
     if (subIndex != null) pickSub(null);
     else {
@@ -1352,6 +1364,7 @@
     {:else if waits.length}<div transition:fold class="pnote" role="status">Waiting for <b translate="no">{waits.join(', ')}</b></div>
     {:else if lobby}<div transition:fold class="pnote" role="status">Press play when everyone is here</div>{/if}
     {#if said}{#key said.id}<div class="osd" role="status"><span translate="no">{said.who}</span> <span>{said.what}</span></div>{/key}{/if}
+    {#if room.air}<HouseShow />{/if}
     {#if !room.open}<PartyBubbles />{/if}
   {/if}
 
@@ -1391,6 +1404,7 @@
       {#if marker && !(marker.kind === 'intro' && skipIntro && !party)}
         <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
+      {#if together && !room.open}<div transition:fold class="throws"><HouseRow onpick={(k) => room.throw(k)} /></div>{/if}
       <div class="seek">
         <span class="time">{fmtTime(now)}</span>
         <div class="bar" bind:this={bar} onpointerdown={barDown} onpointermove={barMove} onpointerup={barUp} onpointercancel={barUp} onpointerleave={() => { hover = null; }} role="slider" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={now} aria-label="Position" tabindex="0">
@@ -1637,6 +1651,8 @@
   .party-under .center { scale: 0.72; }
   .party-under .bottom { padding-bottom: 4px; gap: 0; }
   .party-under .tools .btn { min-height: 34px; }
+  .throws { align-self: flex-end; margin-bottom: 4px; padding: 3px 6px; border-radius: 999px; background: rgba(20, 20, 20, 0.6); }
+  .throws :global(.row) { width: min(330px, calc(100vw - 50px)); }
   .pbtn { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .new { position: absolute; top: -5px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 12px; font-style: normal; font-weight: 700; }
   .pnote { position: absolute; z-index: 6; left: 50%; top: calc(50% + 62px); translate: -50% 0; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; background: rgba(20, 20, 20, 0.78); font-size: 14.5px; text-align: center; pointer-events: none; }

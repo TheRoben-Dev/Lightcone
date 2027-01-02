@@ -5,7 +5,15 @@ namespace Lightcone.Web;
 public sealed record PartyTitle(string Id, string Name, double Duration);
 
 /// <summary>Something said in a party, or that someone came or went (<paramref name="Event"/>: "joined", "left" or "next").</summary>
-public sealed record PartyLine(int Seq, string Who, string? Text, string? Event, DateTime At);
+public sealed record PartyLine(int Seq, string Who, string? Text, string? Event, DateTime At, Gif? Gif = null);
+
+/// <summary>A reaction somebody put on a line of the chat.</summary>
+public sealed record PartyMark(int Seq, string Kind, string Who);
+
+/// <summary>Something thrown at the film.</summary>
+/// <param name="To">Everyone in the party.</param>
+/// <param name="House">Enough of them did the same: the whole house joins in.</param>
+public sealed record PartyThrow(List<string> To, bool House);
 
 /// <summary>The last thing someone did to the film, for the note over everyone's picture.</summary>
 /// <param name="What">"play", "pause", "seek" or "next".</param>
@@ -27,6 +35,9 @@ public sealed class PartyMember
     /// <summary>They are catching up, so nobody waits for them.</summary>
     public bool Behind { get; set; }
     public string? Notes { get; set; }
+
+    /// <summary>When they threw something lately.</summary>
+    public Queue<DateTime> Threw { get; } = new();
 }
 
 /// <summary>How one player is doing.</summary>
@@ -47,6 +58,11 @@ public sealed class Party
     public HashSet<string> Invited { get; } = [];
     public List<PartyMember> Members { get; } = [];
     public List<PartyLine> Lines { get; } = [];
+    public List<PartyMark> Marks { get; } = [];
+
+    /// <summary>What was thrown in the last seconds, and when the whole house last joined in.</summary>
+    public List<(DateTime At, string Who, string Kind)> Air { get; } = [];
+    public DateTime House { get; set; }
     public DateTime Made { get; init; }
     public DateTime Empty { get; set; }
 
@@ -88,6 +104,10 @@ public sealed class Parties : IDisposable
 {
     public const int Most = 12, MaxText = 500;
     private const int MostLines = 300;
+
+    /// <summary>What the audience can throw or do (lib/houseArt.ts draws them).</summary>
+    public static readonly string[] Kinds = ["popcorn", "tomato", "laugh", "gasp", "tears", "bravo", "hush"];
+    private static readonly TimeSpan Together = TimeSpan.FromSeconds(6), Rest = TimeSpan.FromSeconds(12);
     public static readonly TimeSpan AwayAfter = TimeSpan.FromSeconds(12), GoneAfter = TimeSpan.FromSeconds(90), Patience = TimeSpan.FromSeconds(15);
 
     /// <summary>A party nobody has opened yet, and one everybody left.</summary>
@@ -343,13 +363,65 @@ public sealed class Parties : IDisposable
         return true;
     });
 
-    public bool Say(string id, string accountId, string text) => Change(id, accountId, p =>
+    /// <summary>Throws something at the film. Null when they aren't here, or do nothing else. It changes nothing in the party, so nobody's player has to look.</summary>
+    public PartyThrow? Throw(string id, string accountId, string kind)
+    {
+        lock (_gate)
+        {
+            if (!Kinds.Contains(kind) || Of(id, accountId) is not { } p || p.Member(accountId) is not { } m)
+            {
+                return null;
+            }
+            var now = _now();
+            while (m.Threw.TryPeek(out var old) && now - old > TimeSpan.FromSeconds(3))
+            {
+                m.Threw.Dequeue();
+            }
+            if (m.Threw.Count >= 10)
+            {
+                return null;
+            }
+            m.Threw.Enqueue(now);
+            p.Air.RemoveAll(a => now - a.At > Together);
+            p.Air.Add((now, accountId, kind));
+            // Five from two or more people, or eight from one who won't stop.
+            var same = p.Air.Where(a => a.Kind == kind).ToList();
+            var house = now - p.House > Rest && same.Count >= (same.Any(a => a.Who != accountId) ? 5 : 8);
+            if (house)
+            {
+                p.House = now;
+                p.Air.Clear();
+            }
+            return new(p.Members.Select(x => x.Id).ToList(), house);
+        }
+    }
+
+    /// <summary>Puts a reaction on a line of the chat, or takes it off.</summary>
+    public bool Mark(string id, string accountId, int seq, string kind, bool on) => Change(id, accountId, p =>
+    {
+        var mark = new PartyMark(seq, kind, accountId);
+        if (!Kinds.Contains(kind) || p.Member(accountId) == null || !p.Lines.Any(l => l.Seq == seq && l.Event == null) || p.Marks.Contains(mark) == on)
+        {
+            return false;
+        }
+        if (on)
+        {
+            p.Marks.Add(mark);
+        }
+        else
+        {
+            p.Marks.Remove(mark);
+        }
+        return true;
+    });
+
+    public bool Say(string id, string accountId, string? text, Gif? gif = null) => Change(id, accountId, p =>
     {
         if (p.Member(accountId) == null)
         {
             return false;
         }
-        Add(p, accountId, text, null);
+        Add(p, accountId, text, null, gif);
         return true;
     });
 
@@ -542,11 +614,12 @@ public sealed class Parties : IDisposable
         }
     }
 
-    private void Add(Party p, string who, string? text, string? what)
+    private void Add(Party p, string who, string? text, string? what, Gif? gif = null)
     {
-        p.Lines.Add(new((p.Lines.Count == 0 ? 0 : p.Lines[^1].Seq) + 1, who, text, what, _now()));
+        p.Lines.Add(new((p.Lines.Count == 0 ? 0 : p.Lines[^1].Seq) + 1, who, text, what, _now(), gif));
         if (p.Lines.Count > MostLines)
         {
+            p.Marks.RemoveAll(m => m.Seq == p.Lines[0].Seq);
             p.Lines.RemoveAt(0);
         }
     }

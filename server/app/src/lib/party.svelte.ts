@@ -5,8 +5,10 @@ import { ApiError, del, get, post, type Item } from './api';
 import { app } from './store.svelte';
 import { live } from './live';
 import type { By } from './social.svelte';
+import type { Gif } from './gifs.svelte';
+import type { Throw } from './houseArt';
 
-export interface PartyLine { seq: number; who: By; mine: boolean; text?: string | null; event?: 'joined' | 'left' | 'next' | null; at: string }
+export interface PartyLine { seq: number; who: By; mine: boolean; text?: string | null; gif?: Gif | null; event?: 'joined' | 'left' | 'next' | null; at: string }
 export interface PartyState {
   id: string; host: string; mine: boolean; me: string; hostOnly: boolean; rev: number; jump: number;
   /** Meant to run, and running: in between it waits for someone. */
@@ -18,7 +20,10 @@ export interface PartyState {
   invited: By[];
   last?: { no: number; who: By; what: 'play' | 'pause' | 'seek' | 'next'; position: number } | null;
   lines: PartyLine[];
+  /** The reactions on them: who put which. */
+  marks: { seq: number; kind: Throw; who: string[] }[];
 }
+export interface Thrown { id: string; kind: Throw; who: string; name: string; seed: number; house: boolean }
 export interface PartyCard { id: string; host: By; mine: boolean; member: boolean; here: By[]; item: Item }
 export interface PlayerStatus { ready: boolean; position: number; ended: boolean; apart: boolean }
 
@@ -40,6 +45,10 @@ class Room {
   status: (() => PlayerStatus) | null = null;
   /** Called when the party changed, so the player follows at once. */
   moved: (() => void) | null = null;
+  /** Something flies over the film. */
+  thrown: ((kind: Throw, name: string, seed: number, house: boolean) => void) | null = null;
+  /** What people throw is shown on this device. */
+  air = $state(localStorage.getItem('party-air') !== 'off');
   acted: ((who: string, what: string, position: number) => void) | null = null;
 
   /** What following took on this device, for the server's log when someone says it didn't play well. */
@@ -162,7 +171,7 @@ class Room {
     const news = p.lines.filter((l) => l.seq > last);
     if (news.length) {
       this.lines = [...this.lines, ...news].slice(-300);
-      if (!this.open && had) this.unread += news.filter((l) => l.text && !l.mine).length;
+      if (!this.open && had) this.unread += news.filter((l) => !l.event && !l.mine).length;
     }
     if (had && p.rev < had.rev) return;
     this.p = p;
@@ -193,8 +202,30 @@ class Room {
       this.moved?.();
     }
   }
-  async say(text: string) {
-    this.take(await post<PartyState>(`${at(this.id)}/say`, { text }));
+  async say(text: string, gif?: Gif) {
+    this.take(await post<PartyState>(`${at(this.id)}/say`, { text, gif }));
+  }
+  private last = 0;
+  /** Yours flies at once; the others' pictures get it from the server. */
+  throw(kind: Throw) {
+    const now = performance.now();
+    if (!this.p || now - this.last < 320) return;
+    this.last = now;
+    const seed = Math.floor(Math.random() * 2 ** 32);
+    if (this.air) this.thrown?.(kind, '', seed, false);
+    void post(`${at(this.id)}/throw`, { kind, seed }).catch(() => {});
+  }
+  hear(t: Thrown) {
+    if (t.id !== this.id || !this.air) return;
+    if (t.who !== this.p?.me) this.thrown?.(t.kind, t.name, t.seed, false);
+    if (t.house) this.thrown?.(t.kind, '', t.seed ^ 0x5bd1e995, true);
+  }
+  showAir(on: boolean) {
+    this.air = on;
+    localStorage.setItem('party-air', on ? 'on' : 'off');
+  }
+  async mark(seq: number, kind: Throw, on: boolean) {
+    this.take(await post<PartyState>(`${at(this.id)}/mark`, { seq, kind, on }));
   }
   async invite(people: string[]) {
     this.take(await post<PartyState>(`${at(this.id)}/people`, { people }));
@@ -228,6 +259,7 @@ export const room = new Room();
 // What others do arrives the moment it happens. The player's own reports also bring the newest state,
 // so a party goes on while the line is down.
 live.on<PartyState | { id: string; over: true }>('party', (p) => ('over' in p ? room.ended(p.id) : room.take(p)));
+live.on<Thrown>('throw', (t) => room.hear(t));
 live.onUp(() => void room.report());
 
 /** Parties you were asked to, or left by closing the player: a card leads back to them. */
