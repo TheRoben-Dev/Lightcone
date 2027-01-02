@@ -306,6 +306,14 @@ public static class StorageApi
         return new Looked(mount, origin, trial, advice);
     }
 
+    /// <summary>Tries a folder for real: what is wrong with it, or null.</summary>
+    internal static async Task<string?> TroubleAsync(ServerContext s, string path, CancellationToken ct)
+    {
+        var (origins, addresses, _) = await OriginsAsync(s, [path], ct);
+        var a = (await LookAsync(s, path, StorageCheck.ReadMounts(), origins.GetValueOrDefault(path), addresses)).Advice;
+        return a.State == "ok" ? null : $"{path}: {a.Title}. {a.Text}";
+    }
+
     private static object Show(StoragePlace p, Looked x)
     {
         var a = x.Advice;

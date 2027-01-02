@@ -10,6 +10,7 @@
   import Toggle from '../Toggle.svelte';
   import { filesAt } from '../../lib/storage';
   import StorageAccess from '../StorageAccess.svelte';
+  import UploadPlace from '../UploadPlace.svelte';
   import FolderPicker from '../FolderPicker.svelte';
 
   type Mount = { name: string; kind: 'smb' | 'nfs'; server: string; share: string; path: string; readOnly: boolean; state: string; free?: number | null };
@@ -110,6 +111,9 @@
   {#if helperError}
     <div transition:fold class="group panel padded"><p class="err">{helperError}</p><p class="dim small">NAS shares and the Inbox share need the host helper that install.sh sets up. Check it with <code>lightcone-server status</code>.</p></div>
   {/if}
+
+  <h3>Uploads</h3>
+  <UploadPlace />
 
   <h3>Access</h3>
   <StorageAccess onchange={load} />

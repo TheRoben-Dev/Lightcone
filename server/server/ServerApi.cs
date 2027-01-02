@@ -139,6 +139,7 @@ public static class ServerApi
         ShrinkApi.Map(app, c);
         CheckUpApi.Map(app, c);
         StorageApi.Map(app, c);
+        UploadsApi.Map(app, c);
         Talk.Map(app, c);
         ScenesApi.Map(app, c);
         MarksApi.Map(app, c);
@@ -1272,6 +1273,7 @@ public static class ServerApi
             {
                 destinations = dests.Select(d => new { d.Type, d.Library, d.Path, d.Free, d.Total, d.Network, d.Writable }),
                 best = new[] { "movies", "tvshows" }.ToDictionary(t => t, t => Ingest.Choose(dests, t, null, null)?.Path),
+                home = UploadsApi.Home(c, dests),
             });
         });
 
