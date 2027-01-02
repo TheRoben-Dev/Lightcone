@@ -383,7 +383,6 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         series = item.Kind is MediaKind.Movie ? Cur.Map.Items(Cur.Host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? Cur.Host.Library.MarkersOf(item) : null,
         canCast = Cur.Host.Library.CanCast(item) || item is { Playable: true, Kind: MediaKind.Movie or MediaKind.Episode },
-        canDownload = LibraryApi.CanDownload(item),
         recap = RecapFor(item),
         trivia = await TriviaFor(item, ct),
     });
@@ -1252,7 +1251,7 @@ app.MapGet("/api/log", () =>
     return Results.Text(string.Join('\n', lines.TakeLast(400)), "text/plain");
 });
 
-LibraryApi.Map(app, http);
+LibraryApi.Map(app);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
 discover.Map(app);

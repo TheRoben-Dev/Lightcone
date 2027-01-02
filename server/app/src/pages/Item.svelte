@@ -333,9 +333,6 @@
         {#if (item.kind === 'movie' || item.kind === 'show') && !tv.on}
           <button transition:fold class="btn round" onclick={() => { app.sending = item!; }} aria-label="Send to a friend" title="Send to a friend"><Icon name="plane" size={19} /></button>
         {/if}
-        {#if page?.canDownload && !tv.on}
-          <button transition:fold class="btn round" onclick={() => { app.downloading = item!; }} aria-label="Download" title="Download to this device"><Icon name="download" size={19} /></button>
-        {/if}
         {#if mine}
           <button transition:fold class="btn" onclick={() => { newName = title; naming = true; }}><Icon name="edit" size={18} />Rename</button>
           {#if !tv.on}<button transition:fold class="btn" onclick={() => (sharing = true)}><Icon name="people" size={18} />Share with friends</button>{/if}

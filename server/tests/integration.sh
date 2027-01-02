@@ -78,7 +78,7 @@ done
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
 
-step "Download the movie from the site"
+step "The site lists the movie and offers no download of it"
 mid=""
 for _ in $(seq 1 40); do
   mid="$(api GET /api/library/movie | python3 -c 'import json,sys; i=json.load(sys.stdin)["items"]; print(i[0]["id"] if i else "")')"
@@ -87,11 +87,8 @@ done
 [ -n "$mid" ] || fail "the site never listed the movie"
 mid2="$mid"   # $mid is reused below
 q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$mid")"
-api GET "/api/download?id=$q" -D "$WORK/head" -o "$WORK/film" || fail "download failed"
-grep -i '^content-disposition: attachment' "$WORK/head" || fail "download has no file name"
-cmp "$f" "$WORK/film" || fail "the downloaded file differs from the uploaded one"
-part="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$URL/api/download?id=$q")"
-[ "$part" = 206 ] || fail "a partial download answered $part, not 206"
+code="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' "$URL/api/download?id=$q")"
+[ "$code" = 404 ] || fail "/api/download answered $code, not 404"
 
 step "Google Cast: a pretend Chromecast on the host is found through the helper and plays the movie"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/cast.key" -out "$WORK/cast.pem" -days 2 -subj /CN=cast 2>/dev/null
