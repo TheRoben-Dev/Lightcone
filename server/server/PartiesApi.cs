@@ -242,7 +242,39 @@ public static class PartiesApi
         return (id, play.Id);
     }
 
-    private static IResult Full() => Error($"A watch party holds {Parties.Most} people.", 409);
+    /// <summary>The party someone is watching in right now.</summary>
+    internal static string? In(ServerContext s, string accountId) =>
+        s.Parties.Mine(accountId, p => p.Member(accountId) is { } m && p.IsHere(m, s.Parties.Now) ? p.Id : null).OfType<string>().FirstOrDefault();
+
+    /// <summary>
+    /// Someone asked to join what this person watches (<see cref="WatchingApi"/>): into the party they are in, or a new one
+    /// from where the film is. Null when that one is full.
+    /// </summary>
+    internal static string? LetIn(ServerContext s, Account me, Account guest, MediaItem item, double position)
+    {
+        var id = In(s, me.Id);
+        if (id == null)
+        {
+            id = s.Parties.Start(me.Id, Title(item), position);
+            AppLog.Info($"party {id}: {me.Username} lets {guest.Username} in on {item.Id}");
+        }
+        if (s.Parties.Invite(id, me.Id, [guest.Id]) == null)
+        {
+            return null;
+        }
+        // The page that asked goes there by itself. Whoever put the phone away gets the ordinary invitation.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(8));
+            if (s.Parties.Peek(id, p => p.Member(guest.Id) == null))
+            {
+                SocialApi.Push(s, guest.Id, new PushMessage($"{me.Name} lets you in", "Join the watch party in Lightcone.", "/party/" + id, "party:" + id));
+            }
+        });
+        return id;
+    }
+
+    internal static IResult Full() => Error($"A watch party holds {Parties.Most} people.", 409);
 
     /// <summary>You can ask the people you can write to.</summary>
     private static IResult? Unknown(ServerContext s, Account me, List<string>? people) =>

@@ -8,6 +8,7 @@
   import { requests } from '../lib/requests.svelte';
   import { tv } from '../lib/tv';
 
+  import { watching } from '../lib/watching.svelte';
   import { moveAnime } from '../lib/anime';
 
   const item = $derived(menu.item);
@@ -28,6 +29,7 @@
       app.notify((e as Error).message, 'error');
     }
   }
+  $effect(() => { if (item && !watching.mine) void watching.load(); });
   const resumable = $derived(!!item?.position && !item.watched);
 
   // First what was chosen: closing takes the title with it.
@@ -75,6 +77,10 @@
       {/if}
       {#if item.playable || (item.kind === 'show' && !item.notInLibrary)}
         <button transition:fold class="row" onclick={() => run(() => (app.partying = { item }))}><Icon name="people" /><span>Watch together</span></button>
+      {/if}
+      {#if watching.mine?.on && (item.playable || item.kind === 'show') && !item.notInLibrary}
+        {@const off = watching.hides(item)}
+        <button transition:fold class="row" onclick={() => run(() => void watching.hide(item, !off))}><Icon name="eye" /><span>{off ? 'Let friends see you watching it' : 'Don’t show friends I’m watching it'}</span></button>
       {/if}
       {#if item.kind === 'movie' || item.kind === 'show'}
         <button transition:fold class="row" onclick={() => run(() => toggleWatchlist(item))}>

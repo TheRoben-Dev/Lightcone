@@ -27,6 +27,12 @@ public sealed record SocialProfile
     /// <summary>What stands on top of their page: "review:…" and "clip:…", the newest pin first.</summary>
     public List<string> Shelf { get; init; } = [];
 
+    /// <summary>Friends see what they have on right now (<see cref="WatchingApi"/>). Off until they turn it on.</summary>
+    public bool Watching { get; init; }
+
+    /// <summary>Movies and shows friends never see them watching.</summary>
+    public List<Favorite> Unseen { get; init; } = [];
+
     /// <summary>Put the Savefile card away.</summary>
     public bool NoSavefile { get; init; }
 }
