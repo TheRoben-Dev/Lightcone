@@ -12,7 +12,7 @@
 
 <div class="bundle" class:two={cases.length === 2} aria-hidden="true">
   {#each cases as c (c.i)}
-    <span class="case c{c.i}">{#if !broken[c.src]}<Cover src={c.src} onerror={() => (broken[c.src] = true)} />{/if}{#if label && c.i === 0}<span class="obi"><b lang="ja" translate="no" class:long={label.length > 6}>{label}</b></span>{/if}</span>
+    <span class="case c{c.i}">{#if c.src && !broken[c.src]}<Cover src={c.src} onerror={() => (broken[c.src] = true)} />{/if}{#if label && c.i === 0}<span class="obi"><b lang="ja" translate="no" class:long={label.length > 6}>{label}</b></span>{/if}</span>
   {/each}
 </div>
 
