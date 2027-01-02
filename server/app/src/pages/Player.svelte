@@ -2,6 +2,7 @@
   // The player. Safari plays the server's stream natively (hls.js elsewhere); Lightcone draws its own
   // controls and gestures on top. Styled subtitles render with libass (JASSUB) or the PGS renderer,
   // so nothing is burned in. Picture in Picture and AirPlay come from Safari itself.
+  import { locale } from '../lib/i18n.svelte';
   import { sideways } from '../lib/sideways';
   import { onMount, tick, untrack } from 'svelte';
   import Hls from 'hls.js';
@@ -1684,7 +1685,7 @@
       <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
         <span class="stext">
           <span class="stitle" translate="no">{r.title}</span>
-          <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
+          <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString(locale())} downloads` : ''}</span>
         </span>
         {#if subBusy === r.id}<span in:appear class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
       </button>

@@ -2,7 +2,6 @@ import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { app } from './lib/store.svelte';
-import { setLanguage } from './lib/i18n.svelte';
 import { sound } from './lib/sound';
 import './lib/tv/android';
 import { tv, focus } from './lib/tv';
@@ -14,7 +13,6 @@ import { shellUpdates } from './lib/tv/update.svelte';
 // TV mode (Android TV, Tizen): a shell on window, ?tv=<platform>, or the remembered choice.
 // The Tizen shell can't inject a LightconeShell before boot, so its adapter builds one here.
 installTizen();
-void setLanguage('auto');
 tv.detect();
 if (tv.on) {
   focus.init();
