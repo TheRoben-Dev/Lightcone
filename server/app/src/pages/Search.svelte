@@ -1,6 +1,7 @@
 <script lang="ts">
   // One search for everything: what's in Lightcone first, then every other movie, show and anime
   // (TMDB). Before typing, rows and genres to browse.
+  import { sideways } from '../lib/sideways';
   import { appear, flow, fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
   import { type Discover, type DiscoverSearch, type Item, type Person, type Row as RowData } from '../lib/api';
@@ -156,7 +157,7 @@
     <div transition:fold class="msg"><button class="btn" disabled={looking} onclick={next}>{looking ? 'Loading…' : 'Show more'}</button></div>
   {/if}
 {:else if info?.ready}
-  <div in:appear class="scroll-x genres">
+  <div in:appear class="scroll-x genres" use:sideways>
     <button class="chip" onclick={() => browse('anime')}>Anime</button>
     {#each info.genres as g (g.id)}<button class="chip" onclick={() => browse(g.id)}>{g.name}</button>{/each}
   </div>

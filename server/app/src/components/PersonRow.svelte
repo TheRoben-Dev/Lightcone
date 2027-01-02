@@ -1,5 +1,6 @@
 <script lang="ts">
   // Actors and directors a search found; each opens their films and shows.
+  import { sideways } from '../lib/sideways';
   import Cover from './Cover.svelte';
   import type { Person } from '../lib/api';
   import { app } from '../lib/store.svelte';
@@ -10,7 +11,7 @@
 
 <section>
   <h2 class="label">{title}</h2>
-  <div class="scroll-x people">
+  <div class="scroll-x people" use:sideways>
     {#each people as p, i (i)}
       <button class="person" onclick={() => { app.navigate('/person/' + p.key.split(':')[2]); }}>
         <span class="face" style="--tile: {tileColor(p.name, app.theme)}">

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Someone's page, or your own: who they are, favourites, reviews as tickets, and clips. A private
   // page shows only its top until they let you in.
+  import { sideways } from '../lib/sideways';
   import { onDestroy, untrack } from 'svelte';
   import { avatarColors } from '../lib/api';
   import { fresh, peek } from '../lib/cache';
@@ -156,7 +157,7 @@
         <p in:appear class="dim nothing">{p.me ? 'Nothing shared yet. Reviews and clips you share show up here.' : `${p.name} hasn’t shared anything yet.`}</p>
       {:else}
         {#if app.clips}
-          <div class="chips" style="scroll-margin-top: calc(20px + var(--safe-top))" bind:this={chips} role="radiogroup" aria-label="What to show">
+          <div class="chips" use:sideways style="scroll-margin-top: calc(20px + var(--safe-top))" bind:this={chips} role="radiogroup" aria-label="What to show">
             {#each [['', 'Everything'], ['reviews', 'Reviews'], ['clips', 'Clips'], ...(page.shots ? [['screenshots', 'Screenshots'] as const] : [])] as const as [id, label]}<button class="chip" role="radio" aria-checked={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}
           </div>
         {/if}

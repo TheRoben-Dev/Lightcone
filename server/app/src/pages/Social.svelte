@@ -1,6 +1,7 @@
 <script lang="ts">
   // What you and the people you follow shared: clips, and reviews with their tickets. Nothing from
   // anyone else, and nobody is suggested.
+  import { sideways } from '../lib/sideways';
   import { onDestroy, untrack } from 'svelte';
   import type { Item } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
@@ -86,7 +87,7 @@
 </PageHeader>
 
 <div class="bar">
-  <div class="chips" role="radiogroup" aria-label="What to show">
+  <div class="chips" use:sideways role="radiogroup" aria-label="What to show">
     {#each kinds as k (k.id)}<button class="chip" role="radio" aria-checked={social.kind === k.id} class:on={social.kind === k.id} onclick={() => (social.kind = k.id)}>{k.label}</button>{/each}
   </div>
   <span class="gap"></span>

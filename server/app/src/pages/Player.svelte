@@ -2,6 +2,7 @@
   // The player. Safari plays the server's stream natively (hls.js elsewhere); Lightcone draws its own
   // controls and gestures on top. Styled subtitles render with libass (JASSUB) or the PGS renderer,
   // so nothing is burned in. Picture in Picture and AirPlay come from Safari itself.
+  import { sideways } from '../lib/sideways';
   import { onMount } from 'svelte';
   import Hls from 'hls.js';
   import JASSUB from 'jassub';
@@ -1331,7 +1332,7 @@
 </Sheet>
 
 <Sheet open={sheet === 'subsearch'} onclose={() => (sheet = '')} title="Find subtitles">
-  <div class="langs scroll-x">
+  <div class="langs scroll-x" use:sideways>
     {#each subLangs as [code, name]}
       <button class="chip" class:on={subLang === code} onclick={() => { subLang = code; void searchSubs(); }}>{name}</button>
     {/each}

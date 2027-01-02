@@ -1,6 +1,7 @@
 <script lang="ts">
   // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
   // info; on phones everything stacks.
+  import { sideways } from '../lib/sideways';
   import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import Cover from '../components/Cover.svelte';
@@ -409,7 +410,7 @@
           <h2 transition:fold class="label epshead" bind:this={episodesAt}>Episodes</h2>
         {/if}
         {#if page.seasons.length > 1}
-          <div transition:fold class="scroll-x seasons">
+          <div transition:fold class="scroll-x seasons" use:sideways={{ at: season }}>
             {#each page.seasons as s (s.key)}
               <button class="chip" class:on={s.key === season} onclick={() => pickSeason(s.key)}>{s.title}</button>
             {/each}
@@ -473,7 +474,7 @@
       {#if item.source === 'tmdb' && item.kind === 'show' && about?.seasons.length}
         <section transition:fold class="cast">
           <h2 class="label">Seasons</h2>
-          <div class="scroll-x people">
+          <div class="scroll-x people" use:sideways>
             {#each about.seasons as s, i (i)}
               <div class="season">
                 <div class="sposter" style="--tile: {tileColor(s.title, app.theme)}">
@@ -489,7 +490,7 @@
       {#if cast.length}
         <section transition:fold class="cast">
           <h2 class="label">Cast</h2>
-          <div class="scroll-x people">
+          <div class="scroll-x people" use:sideways>
             {#each cast.slice(0, 20) as p, i (i)}
               <button class="person" onclick={() => openPerson(p)}>
                 <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
@@ -505,7 +506,7 @@
       {#if page?.extras?.length}
         <section transition:fold class="extras">
           <h2 class="label">Extras</h2>
-          <div class="scroll-x xlist">
+          <div class="scroll-x xlist" use:sideways>
             {#each page.extras as x (x.key)}
               <button class="extra" onclick={() => playExtra(x.key)}>
                 <span class="xthumb" style="--tile: {tileColor(x.title, app.theme)}">
