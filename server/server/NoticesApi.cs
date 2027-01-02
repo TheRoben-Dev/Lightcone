@@ -36,7 +36,7 @@ public static class NoticesApi
     {
         var people = n.People.Select(s.Accounts.Get).OfType<Account>().ToList();
         string? kind = n.About.StartsWith("clip:", StringComparison.Ordinal) ? "clip" : n.About.StartsWith("review:", StringComparison.Ordinal) ? "review" : n.About.StartsWith("scene:", StringComparison.Ordinal) ? "scene" : null, award = null, asks = null;
-        object? gifts = null;
+        object? gifts = null, report = null;
         bool? voted = null;
         string? title = n.Title, picture = n.Poster, url = null, text = null;
         switch (n.Kind)
@@ -138,6 +138,19 @@ public static class NoticesApi
                 picture = SocialApi.Poster(s, n.Poster ?? list.Titles.LastOrDefault()?.Poster);
                 url = "/social/list/" + list.Id;
                 break;
+            case "report":
+                if (!me.IsAdmin || s.Reports.Get(n.About) is not { } r0)
+                {
+                    return null;
+                }
+                people = r0.Told.Select(t => s.Accounts.Get(t.By)).OfType<Account>().ToList();
+                (title, picture, url) = (r0.Title, SocialApi.Poster(s, r0.Poster), "/item/" + Uri.EscapeDataString(r0.ItemId));
+                report = ReportsApi.Dto(s, r0);
+                break;
+            case "fixed":
+                picture = SocialApi.Poster(s, n.Poster);
+                url = "/item/" + Uri.EscapeDataString(n.About);
+                break;
             case "ready" or "declined":
                 url = "/item/" + Uri.EscapeDataString(n.About);
                 break;
@@ -150,7 +163,7 @@ public static class NoticesApi
         }
         return new
         {
-            n.Id, n.Kind, n.At, n.Seen, about = kind, award, gifts, asks, voted,
+            n.Id, n.Kind, n.At, n.Seen, about = kind, award, gifts, asks, voted, report,
             title, picture, text, url = url ?? "/u/" + people[0].Username,
             people = people.Take(2).Select(a => SocialApi.By(s, a.Id)), others = Math.Max(0, people.Count - 2),
         };

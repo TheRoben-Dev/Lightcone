@@ -7,12 +7,17 @@
   import { fresh, peek } from '../lib/cache';
   import { clock, locale } from '../lib/i18n.svelte';
   import { live } from '../lib/live';
-  import { messages, messagesApi, type Chat, type Draft, type Message, type News } from '../lib/messages.svelte';
+  import { messages, messagesApi, type Chat, type Draft, type Marked, type Message, type News } from '../lib/messages.svelte';
   import type { By } from '../lib/social.svelte';
   import { appear, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
+  import { gifs, type Gif } from '../lib/gifs.svelte';
+  import { names, type Throw } from '../lib/houseKinds';
   import { joinParty } from '../lib/party.svelte';
   import Cover from './Cover.svelte';
+  import GifPicker from './GifPicker.svelte';
+  import HouseArt from './HouseArt.svelte';
+  import HouseRow from './HouseRow.svelte';
   import Icon from './Icon.svelte';
   import SceneCard from './SceneCard.svelte';
   import TitlePicker from './TitlePicker.svelte';
@@ -73,6 +78,51 @@
     see();
     if (end) void tick().then(toEnd);
   }
+  // ---- reactions: put on a message, and flying over the chat of both
+  const air: { thrown: ((kind: Throw, name: string, seed: number, house: boolean) => void) | null } = { thrown: null };
+  /** What draws them comes with the first chat that is opened, not with the site. */
+  const show = import('./HouseShow.svelte').then((m) => m.default).catch(() => null);
+  let boomed = -Infinity;
+  function fly(kind: Throw, seed: number) {
+    const now = performance.now();
+    // It hides the chat for a moment, so not again and again.
+    if (kind === 'boom' && now - boomed < 20_000) return;
+    if (kind === 'boom') boomed = now;
+    air.thrown?.(kind, '', seed, false);
+  }
+  const marked = (message: string, marks: Message['marks']) => {
+    const end = atEnd();
+    list = list.map((m) => (m.id === message ? { ...m, marks } : m));
+    if (end) stay();
+  };
+  /** Keeps the end in view while something there opens. */
+  function stay() {
+    const until = performance.now() + 320;
+    const go = () => { toEnd(); if (!gone && performance.now() < until) requestAnimationFrame(go); };
+    void tick().then(go);
+  }
+  function hearMark(n: Marked) {
+    if (n.with !== who) return;
+    if (loading) again = true;
+    marked(n.message, n.marks);
+    // Your own flew when you put it there.
+    if (!n.mine && n.seed !== null) fly(n.kind, n.seed);
+  }
+  async function mark(m: Message, kind: Throw) {
+    tapped = '';
+    const had = m.marks ?? [], x = had.find((k) => k.kind === kind), on = !x?.mine, seed = Math.floor(Math.random() * 2 ** 32);
+    marked(m.id, x ? had.map((k) => (k === x ? { ...k, mine: on, count: k.count + (on ? 1 : -1) } : k)).filter((k) => k.count) : [...had, { kind, mine: true, count: 1 }]);
+    if (on) fly(kind, seed);
+    try {
+      const got = await messagesApi.mark(who, m.id, { kind, on, seed });
+      if (loading) again = true;
+      marked(m.id, got.marks);
+    } catch (e) {
+      app.notify(e instanceof ApiError ? e.message : 'The server can’t be reached.', 'error');
+      void load();
+    }
+  }
+
   let seen = '';
   function see() {
     const last = list.filter((m) => !m.mine).at(-1);
@@ -82,8 +132,8 @@
   }
   $effect(() => {
     untrack(() => { if (had) onmet(had.with); toEnd(); });
-    const deaf = live.on('chat', hear), stop = untrack(() => live.keepLooking(() => void load(), 3000));
-    return () => { gone = true; deaf(); stop(); };
+    const deaf = live.on('chat', hear), deafer = live.on('mark', hearMark), stop = untrack(() => live.keepLooking(() => void load(), 3000));
+    return () => { gone = true; deaf(); deafer(); stop(); };
   });
 
   let fetching = $state(false);
@@ -127,16 +177,25 @@
       id: `mine-${opened}-${++count}`, mine: true, at: new Date().toISOString(), text: text.trim(), item, state: 'sending',
       title: item && { name: item.title, kind: item.kind, year: item.year, poster: item.poster, url: '' },
     };
-    pending = [...pending, p];
     text = '';
     item = null;
+    put(p);
+    field?.focus({ preventScroll: true });
+  }
+  function put(p: Sending) {
+    pending = [...pending, p];
     line = line.then(() => deliver(p));
     void tick().then(toEnd);
-    field?.focus({ preventScroll: true });
+  }
+  let giffing = $state(false);
+  void gifs.load();
+  function sendGif(g: Gif) {
+    giffing = false;
+    put({ id: `mine-${opened}-${++count}`, mine: true, at: new Date().toISOString(), gif: g, item: null, state: 'sending' });
   }
   async function deliver(p: Sending) {
     try {
-      const m = await messagesApi.send(who, { text: p.text ?? '', itemId: p.item?.id, key: p.id });
+      const m = await messagesApi.send(who, { text: p.text ?? '', itemId: p.item?.id, gif: p.gif ?? undefined, key: p.id });
       const end = atEnd();
       list = [...list.filter((x) => x.id !== m.id), m];
       pending = pending.filter((x) => x.id !== p.id);
@@ -148,7 +207,7 @@
       pending = pending.map((x) => (x.id === p.id ? { ...x, state: 'failed' } : x));
       // Nobody is looking any more: it waits in the box for next time.
       const d = messages.drafts[who];
-      if (gone && !d?.text && !d?.item) messages.drafts[who] = { text: p.text ?? '', item: p.item };
+      if (gone && !p.gif && !d?.text && !d?.item) messages.drafts[who] = { text: p.text ?? '', item: p.item };
     }
     if (!loading && !pending.some((x) => x.state === 'sending')) catchUp();
   }
@@ -163,8 +222,12 @@
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) send(e);
   }
 
-  /** The message that was tapped: its time shows, and Delete on your own. */
+  /** The message that was tapped: its time shows, the reactions, and Delete on your own. */
   let tapped = $state('');
+  function tap(id: string) {
+    if (atEnd() && id === all.at(-1)?.id) stay();
+    tapped = tapped === id ? '' : id;
+  }
   async function drop(m: Message) {
     if (!confirm('Delete this message for both of you?')) return;
     try {
@@ -190,8 +253,13 @@
   };
 </script>
 
+{#snippet react(m: Message & { state?: string })}
+  {#if may && !m.state}<button class="add" class:on={tapped === m.id} onclick={() => tap(m.id)} aria-label="React" title="React" aria-expanded={tapped === m.id}><Icon name="react" size={17} /></button>{/if}
+{/snippet}
+
 <div class="chat">
-  <div class="log" bind:this={box} role="log" aria-label="Messages">
+  {#if giffing}<GifPicker onpick={sendGif} onclose={() => { giffing = false; void tick().then(toEnd); }} />{/if}
+  <div class="log" class:away={giffing} bind:this={box} role="log" aria-label="Messages">
     {#if more}<button class="btn ghost early" disabled={fetching} onclick={earlier}>Show earlier</button>{/if}
     {#if error}<p in:appear class="dim note">{error}</p>
     {:else if loaded && !all.length}<p in:appear class="dim note">Nothing here yet. Say hi, or send a movie or show.</p>{/if}
@@ -199,17 +267,32 @@
       {#if day(m) !== day(all[i - 1])}<div class="day dim">{dayName(m)}</div>{/if}
       <div class="msg" class:mine={m.mine} class:end={ends(i)} class:wait={m.state === 'sending'}>
         {#if m.title}
+          <div class="body">
           <button class="card" disabled={!m.title.url} onclick={() => { messages.close(); app.navigate(m.title!.url); }}>
             <span class="pic">{#if m.title.poster}<Cover src={m.title.poster} />{:else}<Icon name="film" size={20} />{/if}</span>
             <span class="t"><b translate="no">{m.title.name}</b><span class="dim s"><span>{m.title.kind === 'movie' ? 'Movie' : 'Show'}</span>{#if m.title.year}<span translate="no">{m.title.year}</span>{/if}</span></span>
             <Icon name="forward" size={16} />
           </button>
+          {#if !m.text}{@render react(m)}{/if}
+          </div>
           {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
         {#if m.scene}<SceneCard scene={m.scene} />{/if}
-        {#if m.text}<button class="say" translate="no" aria-expanded={tapped === m.id} onclick={() => (tapped = tapped === m.id ? '' : m.id)}>{m.text}</button>{/if}
+        {#if m.text || m.gif}
+          <div class="body">
+            {#if m.gif}<button class="gif" aria-expanded={tapped === m.id} onclick={() => tap(m.id)} style:width="{Math.round(Math.min(250, (210 * m.gif.w) / m.gif.h))}px" style:aspect-ratio="{m.gif.w} / {m.gif.h}"><img src={m.gif.url} alt={m.gif.title || 'GIF'} referrerpolicy="no-referrer" translate="no" /></button>
+            {:else}<button class="say" translate="no" aria-expanded={tapped === m.id} onclick={() => tap(m.id)}>{m.text}</button>{/if}
+            {@render react(m)}
+          </div>
+        {/if}
+        {#if tapped === m.id && may && !m.state}<div transition:fold class="kinds"><HouseRow small onpick={(k) => mark(m, k)} /></div>{/if}
+        {#if m.marks?.length}
+          <div class="marks" transition:fold>
+            {#each m.marks as k (k.kind)}<button class="mark" class:on={k.mine} disabled={!may} onclick={() => mark(m, k.kind)} aria-label={names[k.kind]} title={names[k.kind]} aria-pressed={k.mine}><HouseArt kind={k.kind} size={20} />{#if k.count > 1}<span translate="no">{k.count}</span>{/if}</button>{/each}
+          </div>
+        {/if}
         {#if m.state === 'failed'}<span transition:fold class="dim under"><span>Not sent</span><button onclick={() => retry(m.id)}>Try again</button><button onclick={() => (pending = pending.filter((x) => x.id !== m.id))}>Delete</button></span>
-        {:else if ends(i) || tapped === m.id}<span transition:fold class="dim under"><span translate="no">{clock(new Date(m.at))}</span>{#if m.mine && !m.state && (tapped === m.id || !m.text)}<button onclick={() => drop(m)}>Delete</button>{/if}</span>{/if}
+        {:else if ends(i) || tapped === m.id}<span transition:fold class="dim under"><span translate="no">{clock(new Date(m.at))}</span>{#if m.mine && !m.state && (tapped === m.id || !(m.text || m.gif))}<button onclick={() => drop(m)}>Delete</button>{/if}</span>{/if}
       </div>
     {/each}
   </div>
@@ -224,6 +307,7 @@
         <button type="button" class="btn round ghost" onclick={() => (partying = true)} aria-label="Watch together" title="Watch together"><Icon name="people" size={20} /></button>
         <div class="box">
           <textarea bind:this={field} rows="1" maxlength="2000" placeholder="Write a message" aria-label="Write a message" bind:value={text} use:fit={text} onkeydown={key}></textarea>
+          {#if gifs.key && !text.trim() && !item}<button type="button" transition:fold class="gifb" class:on={giffing} onclick={() => (giffing = !giffing)} aria-expanded={giffing} aria-label="GIFs" translate="no">GIF</button>{/if}
           {#if text.trim() || item}<button transition:fold class="send" aria-label="Send" title="Send"><Icon name="send" size={17} /></button>{/if}
         </div>
       </div>
@@ -231,6 +315,7 @@
   {:else}
     <p in:appear class="dim note">You can write to each other once you follow each other.</p>
   {/if}
+  {#await show then Show}{#if Show}<div class="air"><Show bus={air} shaken={() => box} /></div>{/if}{/await}
 </div>
 <TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
 <TitlePicker open={partying} title="Watch together" party={[who]} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
@@ -238,7 +323,26 @@
 <style>
   .party { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; font-size: 14px; color: var(--dim); }
   .party .btn { min-height: 36px; padding: 0 16px; margin-left: 4px; }
-  .chat { display: flex; flex-direction: column; height: min(600px, calc(85dvh - 120px)); }
+  .body { position: relative; display: flex; align-items: center; gap: 4px; max-width: 100%; }
+  .mine .body { flex-direction: row-reverse; }
+  .body > :first-child { min-width: 0; }
+  .gif { flex: 0 1 auto; display: block; padding: 0; border-radius: min(16px, calc(var(--radius) * 1.5)); overflow: hidden; background: var(--panel-hi); }
+  .gif img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .add { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--dim); opacity: 0.55; transition: opacity 0.15s, color 0.15s; }
+  @media (hover: hover) { .add { opacity: 0; } .msg:hover .add, .add:focus-visible { opacity: 0.8; } .add:hover { opacity: 1; color: var(--text); } }
+  /* On a phone your own are tapped instead, which leaves the room to the words. */
+  @media (hover: none) { .mine .add { display: none; } }
+  .add.on { opacity: 1; color: var(--accent-text); }
+  .kinds { width: 236px; max-width: 100%; }
+  .marks { display: flex; flex-wrap: wrap; gap: 5px; padding: 1px 0 3px; }
+  .mark { display: flex; align-items: center; gap: 5px; height: 29px; padding: 0 8px; border-radius: 15px; background: var(--panel-hi); border: 1px solid transparent; font-size: 13px; font-weight: 650; }
+  .mark.on { border-color: var(--accent); }
+  .gifb { flex: none; align-self: center; height: 28px; margin-right: 8px; padding: 0 9px; border-radius: 8px; font-size: 12.5px; font-weight: 800; letter-spacing: 0.04em; color: var(--dim); border: 1.5px solid currentColor; }
+  .gifb.on, .gifb:hover { color: var(--accent-text); }
+  /* Out to the edges of the pop-up or sheet around it. */
+  .air { position: absolute; inset: -4px -14px -14px; overflow: hidden; border-radius: 0 0 var(--radius-lg) var(--radius-lg); pointer-events: none; }
+  .log.away { display: none; }
+  .chat { position: relative; display: flex; flex-direction: column; height: min(600px, calc(85dvh - 120px)); }
   .log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 3px; margin: 0 -6px; padding: 0 6px 10px; }
   .log > :global(:first-child) { margin-top: auto; }
   .early { align-self: center; flex: none; }

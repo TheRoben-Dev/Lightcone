@@ -6,7 +6,7 @@ import type { Review } from './social.svelte';
 
 export interface Notice {
   id: string;
-  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll' | 'pollnew' | 'pollsoon' | 'wish';
+  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll' | 'pollnew' | 'pollsoon' | 'wish' | 'report' | 'fixed';
   at: string;
   seen: boolean;
   about?: 'clip' | 'screenshot' | 'review' | 'scene' | 'comment' | null;
@@ -18,12 +18,29 @@ export interface Notice {
   asks?: string | null;
   /** About an open poll: whether you answered it. */
   voted?: boolean | null;
+  /** Someone ran into a problem while watching. */
+  report?: ReportInfo | null;
   title?: string | null;
   picture?: string | null;
   text?: string | null;
   url: string;
   people: Review['by'][];
   others: number;
+}
+/** What can be wrong with a movie or episode. The server knows the same names. */
+export const PROBLEMS = [
+  { id: 'sound', icon: 'audio', label: 'Bad or missing sound', said: 'reported a problem with the sound in' },
+  { id: 'subtitles', icon: 'subtitles', label: 'Missing or wrong subtitles', said: 'reported a problem with the subtitles in' },
+  { id: 'sync', icon: 'clock', label: 'Out of sync', said: 'reported sound or subtitles out of sync in' },
+  { id: 'picture', icon: 'eye', label: 'Bad picture', said: 'reported a problem with the picture in' },
+  { id: 'broken', icon: 'x', label: 'Won’t play or keeps stopping', said: 'couldn’t play' },
+  { id: 'wrong', icon: 'film', label: 'Wrong movie or episode', said: 'got the wrong movie or episode in' },
+  { id: 'other', icon: 'more', label: 'Something else', said: 'reported a problem in' },
+] as const;
+export type Problem = (typeof PROBLEMS)[number]['id'];
+export interface ReportInfo {
+  id: string; problem: Problem; /** What to play to see it; null when it's gone. */ play?: string | null;
+  told: { name?: string | null; at: string; position?: number | null; note?: string | null; mode?: string | null; audio?: string | null; subtitle?: string | null; error?: string | null; device?: string | null }[];
 }
 export interface SpaceTitle {
   id: string; title: string; year?: number | null; kind: 'movie' | 'show'; size: number; episodes: number;

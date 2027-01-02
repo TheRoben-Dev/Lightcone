@@ -5,10 +5,11 @@
   import { fold } from '../lib/motion';
   import AwardArt from './AwardArt.svelte';
   import { app } from '../lib/store.svelte';
-  import { notices, type Notice } from '../lib/notices.svelte';
+  import { notices, PROBLEMS, type Notice } from '../lib/notices.svelte';
   import Avatar from './Avatar.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import ReportCard from './ReportCard.svelte';
 
   let { n, fresh }: { n: Notice; fresh: boolean } = $props();
   const many = $derived(n.people.length + n.others > 1);
@@ -32,11 +33,13 @@
     : n.kind === 'upload' ? 'You can add movies and shows now'
     : n.kind === 'pollnew' ? 'opened a poll on what to remove'
     : n.kind === 'wish' ? 'would like'
+    : n.kind === 'report' ? PROBLEMS.find((p) => p.id === n.report?.problem)?.said ?? 'reported a problem in'
+    : n.kind === 'fixed' ? 'is fixed. Thanks for telling us.'
     : n.kind === 'pollsoon' ? 'The poll on what to remove ends within a day'
     : 'The vote on what to remove is in',
   );
   /** The title ends the sentence. */
-  const after = $derived(['helper', 'listed', 'listfollow', 'wish'].includes(n.kind));
+  const after = $derived(['helper', 'listed', 'listfollow', 'wish', 'report'].includes(n.kind));
   let busy = $state(false);
   async function answer(state: 'shown' | 'quiet') {
     busy = true;
@@ -51,7 +54,7 @@
     }
   }
   const icon = $derived(n.kind === 'upload' ? 'upload' : n.kind.startsWith('poll') ? 'ballot' : 'film');
-  const named = $derived(n.kind === 'ready' || n.kind === 'declined');
+  const named = $derived(n.kind === 'ready' || n.kind === 'declined' || n.kind === 'fixed');
   function open() {
     app.notices = false;
     app.navigate(n.url);
@@ -71,6 +74,7 @@
   <span class="dot" aria-label={fresh ? 'New' : undefined}></span>
 </button>
 {#if n.asks}<div transition:fold class="asks"><button class="btn primary" disabled={busy} onclick={() => answer('shown')}>Show it on my page</button><button class="btn" disabled={busy} onclick={() => answer('quiet')}>Not on my page</button></div>{/if}
+{#if n.report}<ReportCard r={n.report} />{/if}
 
 <style>
   .asks { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 12px 62px; }

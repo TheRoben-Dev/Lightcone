@@ -2,12 +2,15 @@
 import { del, post } from './api';
 import { fresh } from './cache';
 import { live } from './live';
+import type { Gif } from './gifs.svelte';
+import type { Throw } from './houseKinds';
 import { app } from './store.svelte';
 import type { By, SceneCard } from './social.svelte';
 
 export interface ChatTitle { name: string; kind: 'movie' | 'show'; year?: number | null; poster?: string | null; url: string }
-export interface Message { id: string; mine: boolean; text?: string | null; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; scene?: SceneCard | null }
-export interface ChatLine { with: By; unread: number; mine: boolean; text?: string | null; title?: string | null; at: string }
+export interface Mark { kind: Throw; mine: boolean; count: number }
+export interface Message { id: string; mine: boolean; text?: string | null; gif?: Gif | null; marks?: Mark[]; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; scene?: SceneCard | null }
+export interface ChatLine { with: By; unread: number; mine: boolean; text?: string | null; gif?: boolean; title?: string | null; at: string }
 /** The latest messages with someone, oldest first. `may`: you follow each other, so you can write. */
 export interface Chat { with: By; may: boolean; more: boolean; messages: Message[] }
 /** What's written or picked but not sent yet. */
@@ -15,13 +18,16 @@ export interface Draft { text: string; item?: { id: string; title: string; kind:
 
 /** `message`: what was written. Without one, something else about the chat changed: read, or deleted. */
 export interface News { with: string; message: Message | null }
+/** A reaction came or went. `seed`: it was put there just now, and this is what its chances are drawn from. */
+export interface Marked { with: string; message: string; marks: Mark[]; kind: Throw; seed: number | null; mine: boolean }
 
 const at = (id: string) => `/api/messages/${encodeURIComponent(id)}`;
 export const messagesApi = {
   path: at,
   before: (id: string, message: string) => `${at(id)}?before=${encodeURIComponent(message)}`,
-  send: (id: string, b: { text: string; itemId?: string; /** The same one tried again is still one message. */ key: string }) => post<Message>(at(id), b, 15_000),
+  send: (id: string, b: { text: string; itemId?: string; gif?: Gif; /** The same one tried again is still one message. */ key: string }) => post<Message>(at(id), b, 15_000),
   see: (id: string, until: string) => post(`${at(id)}/seen`, { until }),
+  mark: (id: string, message: string, b: { kind: Throw; on: boolean; seed: number }) => post<{ marks: Mark[] }>(`${at(id)}/${encodeURIComponent(message)}/mark`, b, 15_000),
   remove: (id: string, message: string) => del(`${at(id)}/${encodeURIComponent(message)}`),
 };
 
