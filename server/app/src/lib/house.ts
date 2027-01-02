@@ -2,19 +2,8 @@
 // them do the same. It only runs while something is in the air. The same throw looks the same on everyone's
 // screen, as it comes with its own number to draw the chances from. How things look is in houseFx.ts.
 import { boom, chances, gasp, laugh, popcorn, Stage, tomato, type Act, type Film } from './houseFx';
-import popcornPic from '../assets/house/popcorn.webp';
-import tomatoPic from '../assets/house/tomato.webp';
-import laughPic from '../assets/house/laugh.webp';
-import gaspPic from '../assets/house/gasp.webp';
-import boomPic from '../assets/house/boom.webp';
-
-/** In the order of the buttons, and of Shift and a number. */
-export const KINDS = ['popcorn', 'tomato', 'laugh', 'gasp', 'boom'] as const;
-export type Throw = (typeof KINDS)[number];
-export const names: Record<Throw, string> = {
-  popcorn: 'Throw popcorn', tomato: 'Throw a tomato', laugh: 'Laugh out loud', gasp: 'Can’t believe it', boom: 'Blow up the screen',
-};
-export const pictures: Record<Throw, string> = { popcorn: popcornPic, tomato: tomatoPic, laugh: laughPic, gasp: gaspPic, boom: boomPic };
+import type { Throw } from './houseKinds';
+export * from './houseKinds';
 
 /** One drawing, in milliseconds. */
 const DRAWING = 1000 / 24;
@@ -35,7 +24,7 @@ export class House {
   private last = 0;
   private late: { at: number; make: () => Act }[] = [];
   /** Throws if this browser can't draw it. */
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement, /** What jumps when it's hit, where that isn't a film. */ private other?: () => HTMLElement | null | undefined) {
     this.stage = new Stage(canvas);
     this.stage.film = () => this.film();
   }
@@ -86,7 +75,7 @@ export class House {
   };
   /** The film jumps when something hits it. */
   private shake(kick: number, now: number) {
-    const v = this.video;
+    const v = this.other?.() ?? this.video;
     if (!v) return;
     const u = this.stage?.u ?? 1, on = kick > 0.02;
     v.style.translate = on ? `${Math.sin(now * 0.157) * kick * 11 * u}px ${Math.cos(now * 0.201) * kick * 9 * u}px` : '';
