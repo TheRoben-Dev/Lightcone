@@ -1,6 +1,12 @@
+<script module lang="ts">
+  /** Stops the one that plays: there is never more than one. */
+  let quit: (() => void) | null = null;
+</script>
+
 <script lang="ts">
   // Where a scene plays: in the feed without sound as it comes by, in a chat when it is tapped. It has no controls
   // of the browser's own, which would offer a download. A spoiler stays blurred until it is tapped.
+  import { untrack } from 'svelte';
   import { fmtTime } from '../lib/api';
   import { clipView as v } from '../lib/clips.svelte';
   import { social, type SceneCard } from '../lib/social.svelte';
@@ -24,11 +30,20 @@
     const el = video;
     if (!el) return;
     if (!on) return el.pause();
+    const end = () => {
+      asked = false;
+      held = true;
+    };
+    untrack(() => {
+      if (quit !== end) quit?.();
+      quit = end;
+    });
     el.muted = v.quiet;
     el.play().catch((e: DOMException) => {
       if (e.name !== 'NotAllowedError' || el.muted) return;
       v.quiet = true;   // sound needs a tap here first
     });
+    return () => { if (quit === end) quit = null; };
   });
   // Out of sight is over.
   $effect(() => {
