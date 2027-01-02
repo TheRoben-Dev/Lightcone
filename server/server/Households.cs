@@ -99,6 +99,11 @@ public sealed class Households
             host.SaveSettings(host.Settings with { DemoLibrary = false });
             host.ApplyDemo(false);
         }
+        if (host.Settings.MusicTab)
+        {
+            // Lightcone Server is for films and shows: music in the media server never shows here.
+            host.SaveSettings(host.Settings with { MusicTab = false });
+        }
         Opened?.Invoke(host.Library);
         var extras = new Extras();
         var h = new Household

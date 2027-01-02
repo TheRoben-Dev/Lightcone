@@ -277,7 +277,7 @@ public sealed class JellyfinAdmin
         return doc.RootElement.Clone();
     }
 
-    /// <summary>"movies", "tvshows" or "music".</summary>
+    /// <summary>"movies" or "tvshows".</summary>
     public async Task AddLibraryAsync(string name, string type, IEnumerable<string> paths, CancellationToken ct)
     {
         var options = new

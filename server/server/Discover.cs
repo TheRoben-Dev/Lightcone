@@ -8,6 +8,7 @@ namespace Lightcone.Web;
 
 public sealed record KeyBody(string? Key);
 public sealed record RequestBody(string Id, List<int>? Seasons);
+public sealed record RequestVoteBody(string Id, bool On);
 public sealed record RequestStatusBody(string Id, string Status);
 public sealed record PushBody(string? Endpoint, string? P256dh, string? Auth);
 
@@ -16,7 +17,7 @@ public sealed record PushBody(string? Endpoint, string? P256dh, string? Auth);
 /// the ones it doesn't. Only movies, shows and people ever come out of here: other kinds of media in
 /// Lightcone (music, game clips) are never looked at.
 /// </summary>
-public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push, AccountStore accounts, Pairing pairing, Households households)
+public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push, AccountStore accounts, Pairing pairing, Households households, Notices notices)
 {
     private const string Prefix = "tmdb:";
     private static readonly TimeSpan Lists = TimeSpan.FromHours(24);
@@ -37,7 +38,25 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         public string ItemId => Prefix + Key;
     }
 
+    /// <summary>The movie database id of a movie or show with this number.</summary>
+    internal static string IdOf(MediaKind kind, string number) => $"{Prefix}{(kind == MediaKind.Show ? "tv" : "movie")}:{number}";
+
     public static bool IsDatabaseId(string id) => id.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>What a movie database title is called, for showing it somewhere else.</summary>
+    public async Task<(string Kind, string Title, int? Year, string? Poster)?> NameAsync(string id, CancellationToken ct)
+    {
+        if (Parse(id) is not { } t)
+        {
+            return null;
+        }
+        var d = await DetailsAsync(t, ct);
+        return (Tmdb.Str(d, "title") ?? Tmdb.Str(d, "name")) is not { } title ? null
+            : (t.Kind == MediaKind.Show ? "show" : "movie", title, Tmdb.Year(Tmdb.Str(d, "release_date") ?? Tmdb.Str(d, "first_air_date")), Tmdb.Image(Tmdb.Str(d, "poster_path"), "w342"));
+    }
+
+    /// <summary>The number in a movie database id.</summary>
+    public static string? Number(string id) => Parse(id) is { } t ? t.Id.ToString(CultureInfo.InvariantCulture) : null;
 
     private static TitleId? Parse(string id)
     {
@@ -213,7 +232,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             releaseDate = release,
             seasons,
             missing = mine == null ? [] : MissingSeasons(d, mine),
-            request = r == null ? null : new { r.Status, r.Seasons, mine = r.People.Contains(Cur.Account.Id) },
+            request = r == null ? null : new { r.Status, r.Seasons, mine = r.People.Contains(Cur.Account.Id), votes = Votes(r) },
         };
     }
 
@@ -265,6 +284,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
     /// <summary>This person's saved titles the library doesn't have, newest first.</summary>
     public async Task<IReadOnlyList<ItemDto>> WatchlistAsync(CancellationToken ct)
     {
+        Cur.Cinema.TidyWatchlist();
         var lists = Cur.Host.Library.Lists;
         var found = await Task.WhenAll(lists.Watchlist().Where(IsDatabaseId).Select(async id =>
         {
@@ -280,7 +300,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                 if (Owned(t, d, title, year) is { } mine)
                 {
                     Cur.Host.Library.SetWatchlist(mine, true);
-                    lists.SetWatchlist(id, false);
+                    lists.MoveOnWatchlist(id, mine.Id);
                     return null;
                 }
                 return Missing(t, d, title, year);
@@ -292,6 +312,9 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         }));
         return found.OfType<ItemDto>().ToList();
     }
+
+    /// <summary>How many people want a title the library doesn't have. Null when nobody asked, or it was answered.</summary>
+    public int? VotesFor(string itemId) => Parse(itemId) is { } t && requests.Get(t.Key) is { IsOpen: true } r ? Votes(r) : null;
 
     public async Task<IResult> SetWatchlistAsync(string id, bool on, CancellationToken ct)
     {
@@ -307,7 +330,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
     // ---------------- seen somewhere else ----------------
 
     /// <summary>
-    /// A film seen at the cinema or a friend's place: its ticket goes in the Ticket box and Memories.
+    /// A film seen at the cinema or a friend's place: its ticket goes in the Scrapbook.
     /// When the library has it after all, that film is marked watched instead. Null: no such film.
     /// </summary>
     public async Task<(ItemDto Item, Lightcone.Host.Cinema.Ticket? Ticket, bool Review)?> SeenAsync(string id, DateTime when, CancellationToken ct)
@@ -337,7 +360,60 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         return (Missing(t, d, title, year), seen.Ticket, seen.Review);
     }
 
+    // ---------------- finished, or waiting for next week ----------------
+
+    /// <summary>
+    /// Takes back the question about a show whose season is still coming out: having seen this week's
+    /// episode isn't having seen the show. It's asked after the last one instead. A season that did end is
+    /// asked about by itself while the show is about to go on.
+    /// </summary>
+    public async Task<Cinema.ReportResult> SettleAsync(MediaLibrary library, Cinema.ReportResult r)
+    {
+        if (!r.Review || r.Show is not { } show || !tmdb.Ready || _index.TmdbIdOf(show) is not { } id)
+        {
+            return r;
+        }
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var d = await tmdb.GetAsync($"/3/tv/{id}", TimeSpan.FromHours(6), cts.Token);
+            var have = library.Children(show.Id).Where(e => e.Playable && e.Season != 0).Select(e => (Season: e.Season ?? 1, Number: e.Index ?? 0)).ToList();
+            if (!MoreToCome(d, have, DateTime.UtcNow.Date) || r is { Whole: false, Season: { } early } && early.Number < have.Max(e => e.Season))
+            {
+                return r;
+            }
+            var ended = r.Season is { } s && d.TryGetProperty("next_episode_to_air", out var next) && Tmdb.Int(next, "season_number") > s.Number;
+            return ended ? r with { Whole = false } : r with { Review = false, Show = null, Season = null, Whole = false };
+        }
+        catch (Exception e) when (e is TmdbException or OperationCanceledException or HttpRequestException)
+        {
+            return r;
+        }
+    }
+
+    /// <summary>Whether the season someone is in goes on: an announced later season doesn't count until it's about to start.</summary>
+    internal static bool MoreToCome(JsonElement d, IReadOnlyList<(int Season, int Number)> have, DateTime today)
+    {
+        if (have.Count == 0 || !d.TryGetProperty("next_episode_to_air", out var next) || next.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+        var (season, number) = (Tmdb.Int(next, "season_number") ?? 0, Tmdb.Int(next, "episode_number") ?? 0);
+        if (have.Contains((season, number)))
+        {
+            // On the day it airs TMDB still calls it the next one. The finale is the end all the same.
+            var count = Tmdb.List(d, "seasons").Where(s => Tmdb.Int(s, "season_number") == season).Select(s => Tmdb.Int(s, "episode_count")).FirstOrDefault();
+            return Tmdb.Str(next, "episode_type") != "finale" && !(count > 0 && number >= count);
+        }
+        // Libraries that number a show otherwise than TMDB (anime) go by the date.
+        return season <= have.Max(e => e.Season)
+            || DateTime.TryParseExact(Tmdb.Str(next, "air_date"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day <= today.AddDays(14);
+    }
+
     // ---------------- endpoints ----------------
+
+    /// <summary>Titles waiting for an answer. Only admins get them.</summary>
+    internal int Open(Account me) => me.IsAdmin ? requests.All.Count(r => r.IsOpen) : 0;
 
     private static Account Me(HttpContext ctx) => (Account)ctx.Items["account"]!;
     private static PairedDevice Dev(HttpContext ctx) => (PairedDevice)ctx.Items["device"]!;
@@ -349,7 +425,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         {
             ready = tmdb.Ready,
             genres = Genres.Select(g => new { g.Id, g.Name }),
-            openRequests = Me(ctx).IsAdmin ? requests.All.Count(r => r.IsOpen) : 0,
+            openRequests = Open(Me(ctx)),
         }));
 
         app.MapGet("/api/discover/home", async (CancellationToken ct) =>
@@ -472,6 +548,21 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
 
     // ---------------- requests ----------------
 
+    /// <summary>People who left don't count.</summary>
+    private int Votes(MediaRequest r) => r.People.Count(p => accounts.Get(p) != null);
+
+    /// <summary>Open requests are for everyone to see and vote on, but only admins see who wants what. Answered ones are the admins' own record,
+    /// and a kids account sees only what it asked for.</summary>
+    private IEnumerable<MediaRequest> Visible(Account me) =>
+        requests.All.Where(r => me.IsAdmin || (me.Role == Role.Kids ? r.People.Contains(me.Id) : true) && r.IsOpen);
+
+    /// <summary>Most wanted first, and of those the one that has waited longest.</summary>
+    private IEnumerable<MediaRequest> Wanted(Account me) =>
+        Visible(me).OrderByDescending(r => r.IsOpen).ThenByDescending(r => r.IsOpen ? Votes(r) : 0).ThenBy(r => r.IsOpen ? r.Asked.Ticks : -(r.Closed ?? r.Asked).Ticks);
+
+    /// <summary>How many open requests there are to see. Null when titles can't be asked for here.</summary>
+    internal int? Wishes(Account me) => Visible(me).Count(r => r.IsOpen) is var n && (n > 0 || tmdb.Ready) ? n : null;
+
     private object RequestDto(MediaRequest r, Account me)
     {
         MediaItem? mine = Parse(Prefix + r.Id) is { } t ? _index.Find(Cur.Host.Library, t.Kind, t.Id, r.Title, null, r.Year) : null;
@@ -481,6 +572,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             itemId = mine?.Id ?? Prefix + r.Id,
             people = me.IsAdmin ? r.People.Select(p => accounts.Get(p)?.Name ?? "Someone who left") : [],
             mine = r.People.Contains(me.Id),
+            votes = Votes(r),
         };
     }
 
@@ -490,7 +582,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         {
             await CheckArrivedAsync();
             var me = Me(ctx);
-            return Results.Ok(requests.All.Where(r => me.IsAdmin || r.People.Contains(me.Id)).Select(r => RequestDto(r, me)));
+            return Results.Ok(Wanted(me).Select(r => RequestDto(r, me)));
         });
 
         app.MapPost("/api/requests", async (HttpContext ctx, RequestBody b, CancellationToken ct) =>
@@ -514,7 +606,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                     return Error("That’s already in Lightcone.");
                 }
             }
-            if (requests.All.Count(r => r.IsOpen && r.People.Contains(me.Id)) >= 50)
+            if (requests.All.Count(r => r.IsOpen && r.People[0] == me.Id && r.Id != t.Key) >= 50)
             {
                 return Error("You have 50 open requests. Take one back before asking for more.");
             }
@@ -526,6 +618,15 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                 Notify(admins, new PushMessage("New request", $"{me.Name} would like {Describe(made with { Seasons = seasons })}", "/requests", "request:" + made.Id));
             }
             return Results.Ok(RequestDto(made, me));
+        });
+
+        // Wanting what someone already asked for is a vote. It tells nobody.
+        app.MapPost("/api/requests/vote", (HttpContext ctx, RequestVoteBody b) =>
+        {
+            var me = Me(ctx);
+            return Visible(me).Any(r => r.Id == b.Id) && requests.Vote(b.Id, me.Id, b.On)
+                ? Results.Ok(requests.Get(b.Id) is { } r ? RequestDto(r, me) : null)
+                : Error("That request isn’t open any more.", 404);
         });
 
         app.MapDelete("/api/requests", (HttpContext ctx, string id) =>
@@ -546,12 +647,22 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                 return Results.NotFound();
             }
             var me = Me(ctx);
-            Notify(r.People.Where(p => p != me.Id).ToList(), b.Status == "available" ? Ready(r) : new PushMessage("Request declined", $"{Describe(r)} won’t be added.", "/requests", "request:" + r.Id));
+            Answered(r, r.People.Where(p => p != me.Id).ToList());
             return Results.Ok(RequestDto(r, me));
         });
     }
 
-    private static PushMessage Ready(MediaRequest r) => new("Ready to watch", $"{Describe(r)} is in Lightcone now.", "/item/" + Uri.EscapeDataString(Prefix + r.Id), "request:" + r.Id);
+    /// <summary>Tells the people who asked that it has arrived, or won't be added.</summary>
+    private void Answered(MediaRequest r, IReadOnlyCollection<string> people)
+    {
+        var ready = r.Status == "available";
+        foreach (var p in people)
+        {
+            notices.Add(p, ready ? "ready" : "declined", Prefix + r.Id, title: Describe(r), poster: r.Poster);
+        }
+        Notify(people, ready ? new PushMessage("Ready to watch", $"{Describe(r)} is in Lightcone now.", "/item/" + Uri.EscapeDataString(Prefix + r.Id), "request:" + r.Id)
+            : new PushMessage("Request declined", $"{Describe(r)} won’t be added.", "/notifications", "request:" + r.Id));
+    }
 
     internal static string Describe(MediaRequest r) =>
         r.Title + (r.Year is { } y ? $" ({y})" : "") + (r.Seasons.Count switch
@@ -597,8 +708,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                     var library = households.Get(a).Host.Library;
                     if (_index.Find(library, t.Kind, t.Id, r.Title, null, r.Year) is { } item && (r.Seasons.Count == 0 || OwnedSeasons(item, library).IsSupersetOf(r.Seasons)))
                     {
-                        requests.Close(r.Id, "available");
-                        Notify(r.People, Ready(r));
+                        Answered(requests.Close(r.Id, "available") ?? r, r.People);
                         break;
                     }
                 }
@@ -650,7 +760,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             return Results.Ok();
         });
         app.MapPost("/api/push/test", async (HttpContext ctx) =>
-            await push.SendAsync([Me(ctx).Id], new PushMessage("Lightcone", "Notifications work on this device.", "/requests", "test"), SignedIn, Dev(ctx).Id) > 0
+            await push.SendAsync([Me(ctx).Id], new PushMessage("Lightcone", "Notifications work on this device.", "/notifications", "test"), SignedIn, Dev(ctx).Id) > 0
                 ? Results.Ok()
                 : Error("The push service didn’t take the test. Turn notifications off and on again."));
     }

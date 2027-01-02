@@ -41,8 +41,9 @@ public sealed class UserLists
     private Dictionary<string, DateTime> _watchlist;
     private List<UserCollection> _collections;
     private Dictionary<string, TrackChoice> _tracks;
+    private Dictionary<string, DateTime> _putAway;
 
-    private sealed record FileModel(Dictionary<string, DateTime>? Watchlist, List<UserCollection>? Collections, Dictionary<string, TrackChoice>? Tracks = null);
+    private sealed record FileModel(Dictionary<string, DateTime>? Watchlist, List<UserCollection>? Collections, Dictionary<string, TrackChoice>? Tracks = null, Dictionary<string, DateTime>? PutAway = null);
 
     /// <param name="file">Where to keep them; null keeps them in memory only (tests).</param>
     public UserLists(string? file)
@@ -60,6 +61,34 @@ public sealed class UserLists
         _watchlist = model?.Watchlist ?? new();
         _collections = model?.Collections ?? new();
         _tracks = model?.Tracks ?? new();
+        _putAway = model?.PutAway ?? new();
+    }
+
+    // ---- taken out of Continue watching ----
+
+    /// <summary>When a movie or show was taken out of Continue watching, if it was.</summary>
+    public DateTime? PutAway(string id)
+    {
+        lock (_gate)
+        {
+            return _putAway.TryGetValue(id, out var at) ? at : null;
+        }
+    }
+
+    public void SetPutAway(string id, DateTime? at)
+    {
+        lock (_gate)
+        {
+            if (at is { } when)
+            {
+                _putAway[id] = when;
+            }
+            else if (!_putAway.Remove(id))
+            {
+                return;
+            }
+            Save();
+        }
     }
 
     // ---- remembered tracks ----
@@ -165,6 +194,21 @@ public sealed class UserLists
         Changed?.Invoke();
     }
 
+    /// <summary>A saved title is now called something else (it landed in the library): it keeps the day it was saved.</summary>
+    public void MoveOnWatchlist(string from, string to)
+    {
+        lock (_gate)
+        {
+            if (from == to || !_watchlist.Remove(from, out var at))
+            {
+                return;
+            }
+            _watchlist[to] = _watchlist.TryGetValue(to, out var had) && had < at ? had : at;
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
     /// <summary>Watchlist ids, most recently added first.</summary>
     public IReadOnlyList<string> Watchlist()
     {
@@ -249,7 +293,7 @@ public sealed class UserLists
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             var tmp = _file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new FileModel(_watchlist, _collections, _tracks)));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new FileModel(_watchlist, _collections, _tracks, _putAway)));
             File.Move(tmp, _file, overwrite: true);
         }
         catch (IOException e)

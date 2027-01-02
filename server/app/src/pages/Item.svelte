@@ -1,28 +1,35 @@
 <script lang="ts">
   // A movie, show, episode or collection page. On iPad a show's seasons and episodes sit beside the
   // info; on phones everything stacks.
+  import { sideways } from '../lib/sideways';
   import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import Cover from '../components/Cover.svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { fresh, peek } from '../lib/cache';
   import { api, fmtTime, type ItemPage, type Item, type Person, type About } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import Row from '../components/Row.svelte';
   import CaseBundle from '../components/CaseBundle.svelte';
   import Poster from '../components/Poster.svelte';
+  import { requests, votesOf } from '../lib/requests.svelte';
   import { app, itemPath } from '../lib/store.svelte';
-  import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList, seenElsewhere } from '../lib/actions';
+  import { play, playList, shuffleShow, isMyCollection, myCollectionId, toggleWatched, toggleWatchlist, requestTitle, withdrawRequest, seasonList, seenElsewhere, writeReview } from '../lib/actions';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
   import { tv } from '../lib/tv';
   import Sheet from '../components/Sheet.svelte';
   import FixSheet from '../components/FixSheet.svelte';
-  import { music } from '../lib/music.svelte';
   import CastSheet from '../components/CastSheet.svelte';
   import AnimeGuide from '../components/AnimeGuide.svelte';
   import { animeChoice, animeTitlePath, nameOf, type AnimeTitle } from '../lib/anime';
+  import FriendsSay from '../components/FriendsSay.svelte';
+  import ListSheet from '../components/ListSheet.svelte';
+  import SeasonMenu from '../components/SeasonMenu.svelte';
+  import EpisodeTalk from '../components/EpisodeTalk.svelte';
+  import Avatar from '../components/Avatar.svelte';
+  import { listPath, socialPaths, type About as Said } from '../lib/social.svelte';
   let casting = $state(false);
 
   let { id }: { id: string } = $props();
@@ -81,6 +88,30 @@
     if (have) guide = have;
     fresh<AnimeTitle | null>(path).then((r) => { if (r && current === id) guide = r.data; }).catch(() => {});
   });
+  // What the people you follow made of it.
+  let said = $state.raw<Said | null>(null);
+  const saidPath = $derived(item && (item.kind === 'movie' || item.kind === 'show') && !hint ? socialPaths.about(item) : '');
+  $effect(() => {
+    void app.dirty;
+    const path = saidPath;
+    if (!path) return;
+    const have = peek<Said>(path);
+    if (have) said = have;
+    fresh<Said>(path).then((r) => { if (r && path === saidPath) said = r.data; }).catch(() => {});
+  });
+  // How much is said about each episode, and the talk about one of them.
+  let counts = $state.raw<Record<string, number>>({});
+  let talking = $state<Item | null>(null);
+  $effect(() => {
+    void app.dirty;
+    if (item?.kind !== 'show' || item.notInLibrary || hint) return;
+    const now = item.id, path = socialPaths.episodes(now);
+    counts = peek<Record<string, number>>(path) ?? {};
+    fresh<Record<string, number>>(path).then((r) => { if (r && item?.id === now) counts = r.data; }).catch(() => {});
+  });
+  /** Someone with a review for every season is still one person. */
+  const sayers = $derived(said?.reviews.filter((r, i, all) => all.findIndex((x) => x.by.id === r.by.id) === i).map((r) => r.by) ?? []);
+  let saidAt = $state<HTMLElement | null>(null);
   const title = $derived(item ? (guide ? nameOf({ title: item.title, romaji: guide.romaji, japanese: guide.japanese }) : item.title) : '');
   /** The other name, under the title: Japanese, or the library's own when that one is on top. */
   const otherName = $derived(!guide || !item ? '' : title === guide.japanese ? item.title : (guide.japanese ?? ''));
@@ -103,6 +134,35 @@
   }
   const spoilers = $derived(!!app.settings?.hideSpoilers);
   const current = $derived(page?.seasons?.find((s) => s.key === season) ?? null);
+  const nextAt = $derived(current?.episodes.findIndex((e) => e.id === page?.next?.id) ?? -1);
+  const split = $derived(app.size === 'regular' && (!!page?.seasons?.length || (hint && item?.kind === 'show' && !item.notInLibrary)));
+  // Beside the details the episodes scroll in a card of their own. Where the page is one column, a list
+  // that scrolls would catch the finger, so it is short: from the next episode on, and all of them on request.
+  const SHORT = 4;
+  const inner = $derived(split && !tv.on);
+  let allEpisodes = $state(false);
+  const long = $derived(!inner && (current?.episodes.length ?? 0) > SHORT + 2);
+  const from = $derived(long && !allEpisodes ? Math.max(0, Math.min(nextAt, current!.episodes.length - SHORT)) : 0);
+  const listed = $derived(current ? (long && !allEpisodes ? current.episodes.slice(from, from + SHORT) : current.episodes) : []);
+  /** The card opens at the next episode to watch. */
+  function atNext(list: HTMLElement) {
+    const li = list.children[nextAt] as HTMLElement | undefined;
+    if (li && nextAt > 0) list.scrollTop = li.offsetTop - 8;
+    // The last one fades out while there is more below: not every system shows a scrollbar.
+    const look = () => list.classList.toggle('more', list.scrollTop + list.clientHeight < list.scrollHeight - 4);
+    const size = new ResizeObserver(look);
+    size.observe(list);
+    list.addEventListener('scroll', look, { passive: true });
+    look();
+    return { destroy: () => size.disconnect() };
+  }
+  let card = $state<HTMLElement | null>(null);
+  async function toggleAll() {
+    allEpisodes = !allEpisodes;
+    await tick();
+    // A long list that closes would leave the page somewhere below it.
+    if (!allEpisodes && !tv.on && card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' });
+  }
   const target = $derived<Item | null>(item ? (item.playable ? item : page?.next ?? null) : null);
   const resumable = $derived(!!target?.position && !target.watched);
   const left = $derived(target?.position && target.duration ? target.duration - target.position : 0);
@@ -119,18 +179,14 @@
         ].filter(Boolean).join(' · ')
       : '',
   );
-  // Albums: a track list that plays in the music player.
-  const tracks = $derived(page?.children?.filter((c) => c.kind === 'track') ?? []);
-  const discs = $derived(new Set(tracks.map((t) => t.season ?? 1)).size > 1);
   function playMain() {
     if (!item) return;
-    if (item.kind === 'track') void music.playTrack(item);
-    else if (tracks.length) void music.play(tracks, 0, false, item);
-    else if (item.kind === 'collection') playList(item, target!);
+    if (item.kind === 'collection') playList(item, target!);
     else play(target!);
   }
   const mine = $derived(!!item && isMyCollection(item.id));
   let naming = $state(false);
+  let sharing = $state(false);
   let newName = $state('');
   async function rename(e: Event) {
     e.preventDefault();
@@ -186,6 +242,14 @@
     await requestTitle(about.id, title, seasons);
     asking = false;
   }
+  /** It's asked for already: one more who wants it. */
+  async function vote() {
+    if (!about || asking) return;
+    asking = true;
+    if (await requests.vote(about.id.replace(/^tmdb:/, ''), title, true)) app.notify(`You voted for “${title}”`, 'good');
+    app.dirty++;
+    asking = false;
+  }
   async function takeBack() {
     if (!about || asking) return;
     asking = true;
@@ -209,7 +273,7 @@
     <div class="skeleton bk"></div>
   </div>
 {:else}
-  <article in:appear class="page" class:split={app.size === 'regular' && (!!page?.seasons?.length || (hint && item.kind === 'show' && !item.notInLibrary))} style="--tile: {tileColor(title, app.theme)}">
+  <article in:appear class="page" class:split class:inner style="--tile: {tileColor(title, app.theme)}">
     <div class="backdrop" aria-hidden="true">
       {#if item.source === 'tmdb' && about?.backdrop}<div in:appear class="bimg sharp" style="background-image: url({about.backdrop})"></div>
       {:else if item.poster}<div in:appear class="bimg"><Cover src={item.poster} /></div>{/if}
@@ -249,15 +313,15 @@
               {resumable ? (left > 0 ? `Resume · ${fmtTime(left)} left` : 'Resume') : 'Play'}
             {/if}
           </button>
-          {#if tracks.length > 1}
-            <button transition:fold class="btn" onclick={() => item && music.play(tracks, 0, true, item)} aria-label="Shuffle"><Icon name="shuffle" size={18} />{#if app.size !== 'compact'}Shuffle{/if}</button>
-          {/if}
-          {#if resumable && !tracks.length && item.kind !== 'track'}
+          {#if resumable}
             <button transition:fold class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
           {/if}
         {/if}
         {#if item.kind === 'show' && page?.seasons?.length}
           <button transition:fold class="btn round" onclick={() => item && shuffleShow(item)} aria-label="Shuffle episodes" title="Shuffle episodes"><Icon name="shuffle" size={19} /></button>
+        {/if}
+        {#if !item.notInLibrary && !hint && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
+          <button transition:fold class="btn round" onclick={() => { app.partying = { item: item! }; }} aria-label="Watch together" title="Watch together"><Icon name="people" size={20} /></button>
         {/if}
         {#if page?.canCast && target}
           <button transition:fold class="btn round" onclick={() => { casting = true; }} aria-label="Play on another screen"><Icon name="tv" size={19} /></button>
@@ -267,9 +331,9 @@
         {/if}
         {#if item.source === 'tmdb' && about}
           {#if asked?.mine}
-            <button in:appear class="btn big on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={18} />Requested</button>
+            <button in:appear class="btn big on" disabled={asking} onclick={takeBack} title="Take your vote back"><Icon name="check" size={18} />Requested{#if asked.votes > 1}<span class="vn" title={votesOf(asked.votes)}>{asked.votes}</span>{/if}</button>
           {:else}
-            <button in:appear class="btn primary big" disabled={asking} onclick={() => ask()}><Icon name="bell" size={18} />{asked ? 'Request it too' : 'Request'}</button>
+            <button in:appear class="btn primary big" disabled={asking} onclick={() => (asked ? vote() : ask())}><Icon name={asked ? 'send' : 'bell'} size={18} />{asked ? 'Vote for it' : 'Request'}{#if asked}<span class="vn" title={votesOf(asked.votes)}>{asked.votes}</span>{/if}</button>
           {/if}
         {/if}
         {#if canHaveSeen}
@@ -289,13 +353,18 @@
           </button>
         {/if}
         {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
+          {#if !tv.on}<button transition:fold class="btn round" onclick={() => writeReview(item!)} aria-label="Write a review" title="Write a review"><Icon name="star" size={19} /></button>{/if}
           <button transition:fold class="btn round" onclick={() => { app.collecting = item!; }} aria-label="Your collections" title="Your collections"><Icon name="collection" size={19} /></button>
         {/if}
-        {#if page?.canDownload && !tv.on}
-          <button transition:fold class="btn round" onclick={() => { app.downloading = item!; }} aria-label="Download" title="Download to this device"><Icon name="download" size={19} /></button>
+        {#if (item.kind === 'movie' || item.kind === 'show') && !tv.on}
+          <button transition:fold class="btn round" onclick={() => { app.sending = item!; }} aria-label="Send to a friend" title="Send to a friend"><Icon name="plane" size={19} /></button>
+        {/if}
+        {#if (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode') && !item.notInLibrary && !hint}
+          <button transition:fold class="btn round" onclick={() => menu.open(item!)} aria-label="More" title="More" aria-haspopup="dialog"><Icon name="more" size={19} stroke={3} /></button>
         {/if}
         {#if mine}
           <button transition:fold class="btn" onclick={() => { newName = title; naming = true; }}><Icon name="edit" size={18} />Rename</button>
+          {#if !tv.on}<button transition:fold class="btn" onclick={() => (sharing = true)}><Icon name="people" size={18} />Share with friends</button>{/if}
           <button transition:fold class="btn" onclick={removeCollection}><Icon name="x" size={18} />Delete</button>
         {/if}
         {#if app.isAdmin && item.sourceName === 'Lightcone Server' && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
@@ -304,6 +373,14 @@
           </button>
         {/if}
       </div>
+      {#if said?.reviews.length}
+        <button transition:fold class="said" onclick={() => saidAt?.scrollIntoView({ behavior: app.settings?.reduceMotion ? 'auto' : 'smooth', block: 'center' })}>
+          <span class="faces">{#each sayers.slice(0, 3) as a (a.id)}<span><Avatar account={a} size={28} /></span>{/each}</span>
+          {#if said.stars}<b><Icon name="star" size={15} />{said.stars.toLocaleString(locale(), { minimumFractionDigits: 1 })}</b>{/if}
+          <span class="dim">{sayers.length === 1 ? 'from 1 person you follow' : `from ${sayers.length} people you follow`}</span>
+        </button>
+      {/if}
+      {#if asked && !asked.mine && item.source === 'tmdb'}<p transition:fold class="credit">This is already requested. Your vote moves it up the list.</p>{/if}
       {#if about?.request?.status === 'declined' && item.source === 'tmdb'}<p transition:fold class="dim credit">An earlier request for this was declined.</p>{/if}
       {#if missing.length && !guide?.order.some((s) => s.kind === 'season' && !s.owned)}
         <div transition:fold class="missing panel">
@@ -311,11 +388,12 @@
           {#if askedMissing && asked?.mine}
             <button in:appear class="btn on" disabled={asking} onclick={takeBack} title="Take the request back"><Icon name="check" size={16} />Requested</button>
           {:else}
-            <button in:appear class="btn" disabled={asking} onclick={() => ask(missing)}><Icon name="bell" size={16} />Request {missing.length === 1 ? 'it' : 'them'}</button>
+            {#if askedMissing && asked}<button in:appear class="btn" disabled={asking} onclick={vote}><Icon name="send" size={16} />Vote for it<span class="vn" title={votesOf(asked.votes)}>{asked.votes}</span></button>{:else}<button in:appear class="btn" disabled={asking} onclick={() => ask(missing)}><Icon name="bell" size={16} />Request {missing.length === 1 ? 'it' : 'them'}</button>{/if}
           {/if}
         </div>
       {/if}
       {#if mine}
+        <ListSheet open={sharing} collection={myCollectionId(item.id)} name={title} onclose={() => (sharing = false)} ondone={(l) => { sharing = false; app.navigate(listPath(l.id), true); }} />
         <Sheet open={naming} onclose={() => (naming = false)} title="Rename collection">
           <form class="rename" onsubmit={rename}><input class="input" bind:value={newName} maxlength="80" aria-label="Name" /><button class="btn primary">Save</button></form>
         </Sheet>
@@ -357,17 +435,18 @@
           <AnimeGuide id={item.id} {title} {guide} nextId={page.next?.id} onseason={toSeason} />
           <h2 transition:fold class="label epshead" bind:this={episodesAt}>Episodes</h2>
         {/if}
+        <div class="slot"><div class="epcard panel" bind:this={card}>
         {#if page.seasons.length > 1}
-          <div transition:fold class="scroll-x seasons">
+          <div transition:fold class="srow"><div class="scroll-x seasons" use:sideways={{ at: season }}>
             {#each page.seasons as s (s.key)}
               <button class="chip" class:on={s.key === season} onclick={() => pickSeason(s.key)}>{s.title}</button>
             {/each}
-          </div>
+          </div>{#if current}<SeasonMenu show={item} season={current} {title} />{/if}</div>
         {/if}
         {#if current}
           {#key current.key}
-            <ol in:appear class="eps">
-              {#each current.episodes as e, i (e.id)}
+            <ol in:appear class="eps" use:atNext>
+              {#each listed as e, i (e.id)}
                 {@const prog = e.position && e.duration ? e.position / e.duration : 0}
                 <li>
                   <button class="ep" onclick={() => episodeTap(e)} use:longpress={() => menu.open(e)}>
@@ -377,41 +456,27 @@
                       {#if prog > 0.01 && !e.watched}<span transition:fold class="bar"><span style="width: {prog * 100}%"></span></span>{/if}
                     </div>
                     <div class="eptext">
-                      <span class="eptitle" translate="no"><span class="num">{e.index ?? i + 1}</span>{e.title}</span>
+                      <span class="eptitle" translate="no"><span class="num">{e.index ?? from + i + 1}</span>{e.title}</span>
                       <span class="dim epmeta">{e.durationText ?? ''}{#if e.watched} · <span transition:fold class="tick">✓ Watched</span>{/if}</span>
                       {#if e.overview && !(spoilers && !e.watched) && app.size !== 'compact'}<span transition:fold class="epov dim" translate="no">{e.overview}</span>{/if}
                     </div>
                   </button>
+                  {#if !tv.on}<button class="epmore dim" onclick={() => menu.open(e)} aria-label="More" title="More" aria-haspopup="dialog"><Icon name="more" size={19} stroke={3} /></button><button class="talkb dim" class:some={!!counts[e.id]} onclick={() => (talking = e)} aria-label="Talk about this episode" title="Talk about this episode"><Icon name="comment" size={19} />{#if counts[e.id]}<span>{counts[e.id]}</span>{/if}</button>{/if}
                 </li>
               {/each}
             </ol>
           {/key}
+          {#if long}<button transition:fold class="btn ghost every" aria-expanded={allEpisodes} onclick={toggleAll}>{allEpisodes ? 'Show fewer episodes' : `Show all ${current.episodes.length} episodes`}</button>{/if}
         {/if}
+        </div></div>
       </section>
     {/if}
 
     <div class="rows">
+      {#if item.kind === 'episode' && !item.notInLibrary}<section in:appear class="eptalk"><h2 class="label">Episode talk</h2><EpisodeTalk id={item.id} /></section>{/if}
+      {#if said?.reviews.length}<div transition:fold bind:this={saidAt}><FriendsSay about={said} /></div>{/if}
       {#if guide && item.kind === 'movie'}<div transition:fold class="inrows"><AnimeGuide id={item.id} {title} {guide} /></div>{/if}
-      {#if tracks.length}
-        <ol in:appear class="tracks panel">
-          {#each tracks as t, i (t.id)}
-            {@const now = music.current?.id === t.id}
-            {#if discs && (i === 0 || (tracks[i - 1].season ?? 1) !== (t.season ?? 1))}<li transition:fold class="disc label dim">Disc {t.season ?? 1}</li>{/if}
-            <li>
-              <button class="trk" class:now onclick={() => item && music.play(tracks, i, false, item)}>
-                <span class="tn">
-                  {#if now && music.playing}<span in:appear class="eq" aria-label="Playing"><i></i><i></i><i></i></span>{:else}{t.index ?? i + 1}{/if}
-                </span>
-                <span class="tt">
-                  <span class="ttl1" translate="no">{t.title}</span>
-                  {#if t.subtitle && t.subtitle !== item?.subtitle}<span transition:fold class="dim small" translate="no">{t.subtitle}</span>{/if}
-                </span>
-                <span class="td dim">{t.duration ? fmtTime(t.duration) : ''}</span>
-              </button>
-            </li>
-          {/each}
-        </ol>
-      {:else if page?.children?.length}
+      {#if page?.children?.length}
         <div in:appear class="grid">
           {#each page.children as c, i (c.id)}<Poster item={c} />{/each}
         </div>
@@ -419,7 +484,7 @@
       {#if item.source === 'tmdb' && item.kind === 'show' && about?.seasons.length}
         <section transition:fold class="cast">
           <h2 class="label">Seasons</h2>
-          <div class="scroll-x people">
+          <div class="scroll-x people" use:sideways>
             {#each about.seasons as s, i (i)}
               <div class="season">
                 <div class="sposter" style="--tile: {tileColor(s.title, app.theme)}">
@@ -435,7 +500,7 @@
       {#if cast.length}
         <section transition:fold class="cast">
           <h2 class="label">Cast</h2>
-          <div class="scroll-x people">
+          <div class="scroll-x people" use:sideways>
             {#each cast.slice(0, 20) as p, i (i)}
               <button class="person" onclick={() => openPerson(p)}>
                 <div class="face" style="--tile: {tileColor(p.name, app.theme)}">
@@ -451,7 +516,7 @@
       {#if page?.extras?.length}
         <section transition:fold class="extras">
           <h2 class="label">Extras</h2>
-          <div class="scroll-x xlist">
+          <div class="scroll-x xlist" use:sideways>
             {#each page.extras as x (x.key)}
               <button class="extra" onclick={() => playExtra(x.key)}>
                 <span class="xthumb" style="--tile: {tileColor(x.title, app.theme)}">
@@ -472,12 +537,28 @@
   </article>
 {/if}
 
+<Sheet open={!!talking} onclose={() => (talking = null)} title="Episode talk" wide>
+  {#if talking}<p class="dim epname" translate="no">{`S${talking.season ?? 1} E${talking.index ?? '?'} · ${talking.title}`}</p><div class="eproom"><EpisodeTalk id={talking.id} onchange={(t) => (counts = { ...counts, [t.episode]: t.comments })} /></div>{/if}
+</Sheet>
+
 {#if page?.canCast && target}<CastSheet open={casting} item={target} apps={!page.item.id.startsWith('local-')} position={resumable ? (target.position ?? 0) : 0} onclose={() => (casting = false)} />{/if}
 
 <style>
+  .vn { min-width: 22px; padding: 1px 6px; border-radius: 11px; background: color-mix(in srgb, currentColor 18%, transparent); font-size: 12.5px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+  .eptalk { max-width: 760px; margin-bottom: 28px; padding: 0 var(--gutter); }
+  .eptalk h2 { margin: 0 0 12px; font-size: 19px; }
+  .epname { margin: -4px 0 14px; font-size: 14.5px; }
+  .eproom { min-height: 36vh; }
+  .eps li { position: relative; }
+  .eps li:has(> .talkb) .ep { padding-right: 58px; }
+  .epmore { position: absolute; right: 6px; top: calc(50% - 44px); min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: var(--radius); }
+  @media (hover: hover) { .epmore:hover { background: rgba(var(--text-rgb), 0.08); color: var(--text); } }
+  .talkb { position: absolute; right: 6px; top: 50%; display: flex; align-items: center; gap: 5px; min-width: 44px; min-height: 44px; justify-content: center; border-radius: var(--radius); font-size: 13.5px; font-weight: 650; }
+  .talkb.some { color: var(--accent-text); }
+  @media (hover: hover) { .talkb:hover { background: rgba(var(--text-rgb), 0.08); color: var(--text); } }
   .plink:hover { text-decoration: underline; }
   @media (hover: hover) {
-    .ep:hover, .trk:hover { background: rgba(var(--text-rgb), 0.07); }
+    .ep:hover { background: rgba(var(--text-rgb), 0.07); }
     .thumb .playicon, .xthumb .playicon, .face, .thumb :global(img), .xthumb :global(img) { transition: transform 0.35s var(--ease), opacity 0.2s; }
     .ep:hover .playicon, .extra:hover .playicon { opacity: 1; transform: scale(1.12); }
     .ep:hover .thumb :global(img), .extra:hover .xthumb :global(img) { transform: scale(1.04); }
@@ -486,21 +567,6 @@
   .rename { display: flex; gap: 10px; }
   button.person { text-align: center; }
   .pad { padding: 0 var(--gutter); }
-  .tracks { list-style: none; margin: 0 var(--gutter) 28px; padding: 6px; }
-  .disc { padding: 14px 12px 6px; font-size: 12px; }
-  .trk { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 6px 12px; border-radius: calc(var(--radius) - 4px); text-align: left; transition: background 0.2s; }
-  .trk:active { background: var(--panel-hi); }
-  .trk.now .ttl1, .trk.now .tn { color: var(--accent-text); }
-  .tn { width: 22px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim, rgba(255,255,255,.55)); }
-  .tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .ttl1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .td { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
-  .small { font-size: 13px; }
-  .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
-  .eq i { width: 3px; background: var(--accent-text); border-radius: 1px; animation: eq 0.9s ease-in-out infinite; }
-  .eq i:nth-child(2) { animation-delay: -0.3s; }
-  .eq i:nth-child(3) { animation-delay: -0.6s; }
-  @keyframes eq { 0%, 100% { height: 30%; } 50% { height: 100%; } }
   .extras { margin-bottom: 26px; }
   .extras h2 { margin: 0 0 10px; padding: 0 var(--gutter); font-size: 19px; }
   .xlist { display: flex; gap: 14px; padding: 0 var(--gutter) 6px; }
@@ -672,11 +738,18 @@
     padding: 22px var(--gutter) 0;
     animation: fade 0.25s var(--ease);
   }
+  .epcard { scroll-margin-top: calc(70px + var(--safe-top)); padding: 12px 8px 8px; border-radius: var(--radius-lg); }
+  .srow { flex: none; display: flex; align-items: flex-start; }
+  .srow > :global(.btn) { margin: -3px 0 0 2px; }
   .seasons {
     display: flex;
+    flex: 1;
+    min-width: 0;
     gap: 8px;
-    padding-bottom: 12px;
+    margin: 0 4px;
+    padding-bottom: 10px;
   }
+  .every { width: 100%; min-height: 44px; margin-top: 6px; }
   .chip {
     flex: none;
     min-height: 38px;
@@ -744,6 +817,13 @@
     overflow: hidden;
   }
 
+  .said { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; font-size: 15px; text-align: left; }
+  .said b { display: inline-flex; align-items: center; gap: 4px; }
+  .said b :global(svg) { fill: var(--accent); color: var(--accent); }
+  .faces { display: flex; }
+  .faces > span { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+  .faces > span + span { margin-left: -9px; }
+  @media (hover: hover) { .said:hover .dim { text-decoration: underline; text-underline-offset: 3px; } }
   .rows { padding-top: 26px; }
   .grid {
     display: grid;
@@ -785,4 +865,10 @@
   .split .head { flex-direction: column; align-items: flex-start; }
   .split .episodes { grid-area: eps; padding-top: 8px; }
   .split .rows { grid-area: rows; }
+  /* The episode card is as tall as the details beside it, never taller than the window, and scrolls inside. */
+  .inner .episodes { display: flex; flex-direction: column; }
+  .inner .slot { flex: 1 1 0; display: flex; flex-direction: column; min-height: min(460px, 100dvh - 150px); max-height: max(300px, 100dvh - 150px); }
+  .inner .epcard { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .inner .eps:global(.more) { -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent); mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
+  .inner .eps { position: relative; flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 </style>

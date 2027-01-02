@@ -148,6 +148,30 @@ public class DiscoverTests
     }
 
     [Fact]
+    public void A_vote_joins_an_open_request_as_it_stands()
+    {
+        var r = new Requests(Path.Combine(Temp(), "requests.json"));
+        Assert.False(r.Vote("tv:1", "b", true));
+        r.Add("a", "tv:1", "Show", 2020, "show", null, [4], out _);
+        Assert.True(r.Vote("tv:1", "b", true));
+        Assert.True(r.Vote("tv:1", "b", true));
+        Assert.Equal(["a", "b"], r.Get("tv:1")!.People);
+        Assert.Equal([4], r.Get("tv:1")!.Seasons);
+        // Asking for what is already asked for is a vote too: nothing new to tell the admins.
+        r.Add("c", "tv:1", "Show", 2020, "show", null, [4], out var news);
+        Assert.False(news);
+        Assert.Equal(3, r.Get("tv:1")!.People.Count);
+        foreach (var p in new[] { "a", "b", "c" })
+        {
+            Assert.True(r.Vote("tv:1", p, false));
+        }
+        Assert.Null(r.Get("tv:1"));
+        r.Add("a", "tv:1", "Show", 2020, "show", null, [], out _);
+        r.Close("tv:1", "declined");
+        Assert.False(r.Vote("tv:1", "b", true));
+    }
+
+    [Fact]
     public void Requests_read_like_a_sentence()
     {
         var r = new MediaRequest("tv:1", "Severance", 2022, "show", null, [], [1, 2, 3], DateTime.UtcNow);

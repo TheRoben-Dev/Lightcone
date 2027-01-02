@@ -2,7 +2,7 @@
 // URL and token stays on the server.
 import { tv } from './tv/shell.svelte';
 
-export type Kind = 'movie' | 'show' | 'episode' | 'album' | 'track' | 'artist' | 'collection';
+export type Kind = 'movie' | 'show' | 'episode' | 'collection';
 
 export interface Item {
   id: string;
@@ -38,7 +38,15 @@ export interface Item {
   /** A title the library doesn't have that someone asked for: "open", "declined" or "available". */
   request?: string | null;
   anime?: boolean | null;
+  /** A show with episodes seen or begun. */
+  started?: boolean | null;
+  /** In Continue watching. */
+  continuing?: boolean | null;
 }
+
+/** Why a title is on the watchlist. `arrived`: it came to the library after it was saved, not long ago. */
+export interface WatchNote { saved?: string | null; from?: { id: string; name: string; username?: string | null; color: number; picture?: string | null } | null; note?: string | null; votes?: number | null; arrived: boolean }
+export interface Watchlist { items: Item[]; offServer: Item[]; saved: Item[]; about?: Record<string, WatchNote> }
 
 export interface Row { id: string; title: string; wide: boolean; items: Item[] }
 export interface Season { key: number; number?: number | null; title: string; poster?: string | null; episodes: Item[] }
@@ -60,7 +68,6 @@ export interface ItemPage {
   series?: Item[] | null;
   markers?: Marker[] | null;
   canCast?: boolean;
-  canDownload?: boolean;
   /** "Previously": the episode before this one, when the show rested for a while. */
   recap?: { episode: Item; last?: string | null } | null;
   trivia?: Record<string, unknown> | null;
@@ -79,7 +86,7 @@ export interface About {
   releaseDate?: string | null;
   seasons: { number: number; title: string; year?: number | null; episodes: number; poster?: string | null; owned: boolean }[];
   missing: number[];
-  request?: { status: string; seasons: number[]; mine: boolean } | null;
+  request?: { status: string; seasons: number[]; mine: boolean; votes: number } | null;
 }
 export interface Discover { ready: boolean; genres: { id: string; name: string }[]; openRequests: number }
 export interface DiscoverPage { title: string; kind: string; both: boolean; items: Item[]; page: number; pages: number }
@@ -95,8 +102,11 @@ export interface MediaRequest {
   asked: string;
   status: 'open' | 'declined' | 'available';
   closed?: string | null;
+  /** Names, for admins only. */
   people: string[];
+  /** You asked for it or voted for it. */
   mine: boolean;
+  votes: number;
 }
 
 export interface AudioTrack { index: number; codec: string; channels: number; language?: string | null; title?: string | null; default: boolean }
@@ -124,7 +134,7 @@ export interface CastState {
   reason?: string | null;
   stillWatching: boolean;
   error?: string | null;
-  ending?: { item: Item; ticket?: Ticket | null; review: boolean } | null;
+  ending?: { item: Item; ticket?: Ticket | null; review: boolean; season?: SeasonOf | null; whole?: boolean } | null;
 }
 export interface CastTarget { key: string; name: string; product: string; address?: string; manual?: boolean }
 export interface CastPlayBody { id: string; target: string; position: number; audio?: number | null; subtitle?: number | null; subtitlesOff?: boolean; subDelay?: number; audioDelay?: number; quality?: string | null; shuffle?: string | null; list?: string | null }
@@ -163,13 +173,17 @@ export interface Account {
   name: string;
   role: Role;
   color: number;
+  /** Still gets in with an old 4-digit PIN, once. */
   hasPin: boolean;
   hasPassword: boolean;
+  /** Nothing opens before they have picked a password of their own. */
+  needsPassword?: boolean;
+  picture?: string | null;
   maxRating?: number | null;
   mayUpload: boolean;
   created?: string | null;
 }
-export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean; clips?: boolean }
+export interface Hello { name: string; version: string; setup: boolean; paired: boolean; device?: string | null; account?: Account | null; jellyfin: string; secure: boolean; clips?: boolean; /** Someone here still has a PIN and no password. */ pins?: boolean }
 
 /** Avatar colours by Account.color: amber, teal, rose, violet, lime, sky, orange, slate (as on the server and in the app). */
 export const avatarColors = ['#e8a33d', '#2fb7a4', '#e5546b', '#a46cf0', '#9bcf3a', '#4f9cff', '#f07a3c', '#8494a8'];
@@ -183,10 +197,16 @@ export class ApiError extends Error {
 /** The OpenSubtitles account behind subtitle search (Settings › Server). */
 export interface SubAccount { state: 'off' | 'working' | 'ready'; username?: string | null; step?: string | null; error?: string | null }
 
-let onUnpaired: ((why: 'not-paired' | 'no-account') => void) | null = null;
+let onUnpaired: (() => void) | null = null;
 /** Called when the server says this device isn't paired any more, or no one is signed in on it. */
-export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
+export function whenUnpaired(fn: () => void) {
   onUnpaired = fn;
+}
+
+let onPassword: (() => void) | null = null;
+/** Called when the server wants a new password before anything else (an admin reset it). */
+export function whenPassword(fn: () => void) {
+  onPassword = fn;
 }
 
 let answered: ((res: Response) => void) | null = null;
@@ -196,10 +216,10 @@ export function onAnswer(fn: (res: Response) => void) {
 }
 
 /** The answer as text, for the page cache (cache.ts), which compares it with what it already has. */
-export const getText = (path: string) => send('GET', path);
+export const getText = (path: string, within?: number) => send('GET', path, undefined, within);
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const text = await send(method, path, body);
+async function call<T>(method: string, path: string, body?: unknown, within?: number): Promise<T> {
+  const text = await send(method, path, body, within);
   try {
     return (text ? JSON.parse(text) : null) as T;
   } catch {
@@ -207,9 +227,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
 }
 
-async function send(method: string, path: string, body?: unknown): Promise<string> {
+/** `within`: gives up after so many ms. After a phone slept or changed networks an answer may never come, and never fail either. */
+async function send(method: string, path: string, body?: unknown, within?: number): Promise<string> {
   const res = await fetch(path, {
     method,
+    signal: within ? AbortSignal.timeout?.(within) : undefined,
     credentials: 'same-origin',
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -224,15 +246,18 @@ async function send(method: string, path: string, body?: unknown): Promise<strin
     data = null;
   }
   if (res.status === 401) {
-    const why = data?.error === 'no-account' ? 'no-account' : 'not-paired';
-    onUnpaired?.(why);
-    throw new ApiError(401, why === 'no-account' ? 'Pick who’s watching first.' : 'This device isn’t paired.');
+    onUnpaired?.();
+    throw new ApiError(401, 'You’re signed out. Sign in again.');
+  }
+  if (res.status === 403 && data?.error === 'set-password') {
+    onPassword?.();
+    throw new ApiError(403, 'Pick a password first.');
   }
   throw new ApiError(res.status, (data && data.error) || `The server said ${res.status}.`);
 }
 
 export const get = <T>(path: string) => call<T>('GET', path);
-export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
+export const post = <T>(path: string, body: unknown = {}, within?: number) => call<T>('POST', path, body, within);
 export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body);
 export const del = <T>(path: string) => call<T>('DELETE', path);
 export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, body);
@@ -240,17 +265,15 @@ export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, 
 
 export const api = {
   hello: () => get<Hello>('/api/hello'),
-  pair: (code: string, name: string) => post<{ device: string; profiles: Account[] }>('/api/pair', { code, name }),
+  pair: (code: string, name: string) => post<{ device: string; account: Account }>('/api/pair', { code, name }),
+  signup: (b: { username: string; displayName: string; password: string; deviceName: string }) => post<{ account: Account }>('/api/signup', b),
   setup: (b: { code: string; username: string; password: string; displayName: string; deviceName: string }) => post<{ account: Account }>('/api/setup', b),
   login: (username: string, password: string, deviceName: string) => post<{ account: Account }>('/api/login', { username, password, deviceName }),
-  profiles: () => get<Account[]>('/api/profiles'),
-  selectProfile: (id: string, pin?: string, password?: string) => post<{ account: Account }>('/api/profiles/select', { id, pin, password }),
-  logout: (forget = false) => post(`/api/logout${forget ? '?forget=true' : ''}`),
+  logout: () => post('/api/logout'),
   me: () => get<Account>('/api/me'),
   saveMe: (b: { displayName?: string; color?: number }) => put<Account>('/api/me', b),
   setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),
-  setPin: (pin: string) => post('/api/me/pin', { pin }),
-  state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; music: boolean; libraryVersion: number }>('/api/state'),
+  state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; libraryVersion: number }>('/api/state'),
   item: (id: string) => get<ItemPage>(`/api/item?id=${encodeURIComponent(id)}`),
   discover: () => get<Discover>('/api/discover'),
   search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
@@ -265,10 +288,14 @@ export const api = {
   clearSubAccount: () => del<SubAccount>('/api/admin/subtitles'),
   requests: () => get<MediaRequest[]>('/api/requests'),
   request: (id: string, seasons: number[] = []) => post<MediaRequest>('/api/requests', { id, seasons }),
+  voteRequest: (id: string, on: boolean) => post<MediaRequest | null>('/api/requests/vote', { id, on }),
   withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),
   closeRequest: (id: string, status: 'declined' | 'available' | 'removed') => post('/api/admin/requests', { id, status }),
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
-  setWatched: (id: string, on: boolean, when?: string) => post<WatchedResult>('/api/watched', { id, on, when }),
+  /** `season`: only that season of a show (its key). */
+  setWatched: (id: string, on: boolean, when?: string, season?: number) => post<WatchedResult>('/api/watched', { id, on, when, season }),
+  resetProgress: (id: string, season?: number) => post<Item>('/api/progress/reset', { id, season }),
+  setContinue: (id: string, on: boolean) => post<Item>('/api/continue', { id, on }),
   removeMemory: (t: Ticket) => del(`/api/memories?id=${encodeURIComponent(t.itemId)}&number=${t.number}`),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
@@ -286,9 +313,9 @@ export const api = {
   gcastForget: (key: string) => del<void>(`/api/admin/gcast/devices/${encodeURIComponent(key)}`),
   castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
   preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
-  saveMemory: (b: { id: string; number: number; stars?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
+  saveMemory: (b: { id: string; number: number; points?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
   tickets: () => get<Ticket[]>('/api/tickets'),
-  rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
+  rate: (id: string, points: number, season?: number) => post<Ticket | null>('/api/rate', { id, points, season }),
   /** `by`: when the film has to be over (ISO), "any" for no limit, null for the usual. */
   usher: (by: string | null = null, another: '' | 'pick' | 'lineup' = '') =>
     get<UsherPick | null>(`/api/usher?offset=${-new Date().getTimezoneOffset()}${by ? `&by=${encodeURIComponent(by)}` : ''}${another === 'pick' ? '&another=true' : another ? '&anotherLineup=true' : ''}`),
@@ -322,10 +349,10 @@ export const api = {
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
 };
 
-export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean }
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; /** The rating out of ten, half a star each; 0 is none. */ points: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean; /** Shared without its date and seat. */ hidden?: boolean }
 /** A film Lightcone doesn't have, seen somewhere else. */
 export const elsewhere = (t: Ticket) => t.itemId.startsWith('tmdb:');
-/** Every movie watched, for the Memories page. */
+/** Every movie watched, for the Scrapbook. */
 export interface Memories {
   tickets: Ticket[];
   undated: Item[];
@@ -333,8 +360,11 @@ export interface Memories {
   week: { hours: number; streak: number; longestStreak: number };
 }
 /** Marking a movie watched asks for its rating, like finishing it in the player. */
-export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean }
-export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
+/** A season of a show, where it is what a review is about. */
+export interface SeasonOf { number: number; title: string }
+/** `show`: what to review when the last episode of a show or season ended or was marked. `whole`: the show itself, which ended with `season`. */
+export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean; show?: Item | null; season?: SeasonOf | null; whole?: boolean }
+export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; show?: Item | null; season?: SeasonOf | null; whole?: boolean; lights: string }
 export interface UsherPick { item: Item | null; endsAt: string | null; by: string | null; lateShow: boolean; evening: boolean; times: string[]; shortestEndsAt: string | null; lineup: UsherLineup | null }
 export interface UsherLineup { id: string; title: string; why: string; endsAt: string; films: { item: Item; startsAt: string; endsAt: string }[] }
 export interface LightTarget { id: string; name: string; kind: string }
@@ -354,6 +384,8 @@ export interface UpdateInfo {
   install: string;
   checkedAt?: string | null;
   error?: string | null;
+  /** When GitHub answers again, if this network asked it too often. */
+  retryAt?: string | null;
 }
 
 // Settings mirror Lightcone's settings.json (camelCase over the wire).
@@ -372,7 +404,6 @@ export type AppSettings = Record<string, any> & {
   autoSkipIntro: boolean;
   animeTitles?: 'english' | 'romaji' | 'japanese';
   animeAudio?: '' | 'sub' | 'dub';
-  musicTab: boolean;
   demoLibrary: boolean;
   projectorIntro: boolean;
   trivia: boolean;

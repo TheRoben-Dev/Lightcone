@@ -1,11 +1,13 @@
 <script lang="ts">
   // Library care for one title on this server (owner and admins): fix a wrong match, edit the
   // details, pick artwork, refresh, split or delete. Edited fields are locked so a refresh keeps them.
+  import { sideways } from '../lib/sideways';
   import { appear, fold } from '../lib/motion';
   import { get, post, put, del, type Item } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
+  import ShrinkSheet from './ShrinkSheet.svelte';
 
   let { item, open, onclose }: { item: Item; open: boolean; onclose: () => void } = $props();
 
@@ -159,6 +161,7 @@
     await post(`/api/admin/item/${jfId}/split`);
     app.notify('Split. The library updates in a moment.', 'good');
   }
+  let shrinking = $state(false);
   let delPw = $state('');
   let delError = $state('');   // shown in the box itself: a toast covers it on a phone
   let deleting = $state(false);
@@ -187,7 +190,7 @@
     {:else if !dto}
       <p in:appear class="dim">Loading…</p>
     {:else}
-      <div in:appear class="tabs">
+      <div in:appear class="tabs" use:sideways>
         <button class:on={tab === 'match'} onclick={() => (tab = 'match')}><Icon name="wand" size={16} />Fix match</button>
         <button class:on={tab === 'details'} onclick={() => (tab = 'details')}><Icon name="edit" size={16} />Details</button>
         <button class:on={tab === 'art'} onclick={() => (tab = 'art')}><Icon name="image" size={16} />Artwork</button>
@@ -238,7 +241,7 @@
           {#if dto.LockedFields?.length}<p transition:fold class="dim tiny">Kept on refresh: {dto.LockedFields.join(', ')}</p>{/if}
         </div>
       {:else if tab === 'art'}
-        <div in:appear class="tabs small">
+        <div in:appear class="tabs small" use:sideways>
           {#each ['Primary', 'Backdrop', 'Logo'] as t}
             <button transition:fold class:on={artType === t} onclick={() => (artType = t as typeof artType)}>{t === 'Primary' ? 'Poster' : t}</button>
           {/each}
@@ -266,11 +269,14 @@
             <button transition:fold class="row" onclick={split}><Icon name="collection" size={18} /><span><b>Split versions</b><span class="dim small">{fileCount} files are grouped as one title</span></span></button>
           {/if}
         </div>
+        {#if dto.Type === 'Movie' || dto.Type === 'Series'}
+          <button in:appear class="row" onclick={() => (shrinking = true)}><Icon name="shrink" size={18} /><span><b>Shrink</b><span class="dim small">A smaller copy replaces the files and frees up space</span></span></button>
+        {/if}
         {#if dto.Path}<p transition:fold class="dim tiny path">{dto.Path}</p>{/if}
         <div in:appear class="danger">
           <p class="small"><b>Delete from the server</b>: removes the files from disk.</p>
           <div class="line">
-            <input class="input" type="password" bind:value={delPw} placeholder="Your password or PIN" autocomplete="current-password" />
+            <input class="input" type="password" bind:value={delPw} placeholder="Your password" autocomplete="current-password" />
             <button class="btn" disabled={!delPw || deleting} onclick={remove}><Icon name="trash" size={18} />{deleting ? 'Deleting…' : 'Delete'}</button>
           </div>
           {#if delError}<p transition:fold class="small err" role="alert">{delError}</p>{/if}
@@ -279,6 +285,7 @@
     {/if}
   </div>
 </Sheet>
+{#if jfId}<ShrinkSheet ids={[jfId]} open={shrinking} onclose={() => (shrinking = false)} onstart={onclose} />{/if}
 
 <style>
   .fx {

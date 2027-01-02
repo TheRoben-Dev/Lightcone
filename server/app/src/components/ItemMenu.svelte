@@ -3,13 +3,21 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { menu } from '../lib/menu.svelte';
-  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow, seenElsewhere } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, openItem, resetProgress, leaveContinue, requestTitle, shuffleShow, seenElsewhere, writeReview } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
+  import { requests } from '../lib/requests.svelte';
   import { tv } from '../lib/tv';
 
   import { moveAnime } from '../lib/anime';
 
   const item = $derived(menu.item);
+  // Asked for already: a vote, instead of asking once more.
+  const wish = $derived(item?.source === 'tmdb' && item.request === 'open' ? requests.open.find((r) => 'tmdb:' + r.id === item.id) : undefined);
+  $effect(() => { if (item?.source === 'tmdb' && item.request === 'open') void requests.load(); });
+  async function vote(r: NonNullable<typeof wish>) {
+    if (await requests.vote(r.id, r.title, !r.mine) && !r.mine) app.notify(`You voted for “${r.title}”`, 'good');
+    app.dirty++;
+  }
   async function move(id: string, to: boolean) {
     menu.close();
     try {
@@ -22,9 +30,10 @@
   }
   const resumable = $derived(!!item?.position && !item.watched);
 
+  // First what was chosen: closing takes the title with it.
   function run(fn: () => void) {
-    menu.close();
     fn();
+    menu.close();
   }
 </script>
 
@@ -37,18 +46,35 @@
           <button transition:fold class="row" onclick={() => run(() => play(item, true))}><Icon name="replay" /><span>Play from the start</span></button>
         {/if}
       {/if}
-      <button class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>
+      {#if app.route.params.id !== item.id}<button transition:fold class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>{/if}
       {#if item.source === 'tmdb' && item.request !== 'open'}
         <button transition:fold class="row" onclick={() => run(() => requestTitle(item.id, item.title))}><Icon name="bell" /><span>Request</span></button>
+      {:else if wish}
+        <button transition:fold class="row" onclick={() => { const r = wish; run(() => vote(r)); }}><Icon name={wish.mine ? 'check' : 'send'} /><span>{wish.mine ? 'Take your vote back' : 'Vote for it'}</span></button>
       {/if}
       {#if item.source === 'tmdb' && item.kind === 'movie' && (item.watched || (item.year ?? 9999) <= new Date().getFullYear())}
-        <button transition:fold class="row" onclick={() => run(() => seenElsewhere(item))}><Icon name={item.watched ? 'ticket' : 'check'} /><span>{item.watched ? 'Open the memory' : 'I’ve seen it'}</span></button>
+        <button transition:fold class="row" onclick={() => run(() => seenElsewhere(item))}><Icon name={item.watched ? 'ticket' : 'check'} /><span>{item.watched ? 'Open its ticket' : 'I’ve seen it'}</span></button>
       {/if}
       {#if item.kind === 'episode' && item.parentId}
         <button transition:fold class="row" onclick={() => run(() => app.navigate(itemPath(item.parentId!)))}><Icon name="tv" /><span>Go to show</span></button>
       {/if}
       {#if item.kind !== 'collection' && !item.notInLibrary}
         <button transition:fold class="row" onclick={() => run(() => toggleWatched(item))}><Icon name={item.watched ? 'eye' : 'check'} /><span>{item.watched ? 'Mark unwatched' : 'Mark watched'}</span></button>
+      {/if}
+      {#if !item.notInLibrary && (resumable || (item.kind === 'show' && item.started && !item.watched))}
+        <button transition:fold class="row" onclick={() => run(() => resetProgress(item))}><Icon name="replay" /><span>Reset progress</span></button>
+      {/if}
+      {#if item.continuing}
+        <button transition:fold class="row" onclick={() => run(() => leaveContinue(item))}><Icon name="x" /><span>Remove from Continue watching</span></button>
+      {/if}
+      {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary && !tv.on}
+        <button transition:fold class="row" onclick={() => run(() => writeReview(item))}><Icon name="star" /><span>Write a review</span></button>
+      {/if}
+      {#if (item.kind === 'movie' || item.kind === 'show') && !tv.on}
+        <button transition:fold class="row" onclick={() => run(() => (app.sending = item))}><Icon name="plane" /><span>Send to a friend</span></button>
+      {/if}
+      {#if item.playable || (item.kind === 'show' && !item.notInLibrary)}
+        <button transition:fold class="row" onclick={() => run(() => (app.partying = { item }))}><Icon name="people" /><span>Watch together</span></button>
       {/if}
       {#if item.kind === 'movie' || item.kind === 'show'}
         <button transition:fold class="row" onclick={() => run(() => toggleWatchlist(item))}>
@@ -61,9 +87,6 @@
       {/if}
       {#if app.isAdmin && (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary}
         <button transition:fold class="row" onclick={() => move(item.id, !item.anime)}><Icon name="anime" /><span>{item.anime ? 'Not anime' : 'Move to Anime'}</span></button>
-      {/if}
-      {#if item.playable && item.source !== 'demo' && (item.kind === 'movie' || item.kind === 'episode') && !tv.on}
-        <button transition:fold class="row" onclick={() => run(() => (app.downloading = item))}><Icon name="download" /><span>Download…</span></button>
       {/if}
     </div>
   {/if}

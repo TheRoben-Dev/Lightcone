@@ -1,20 +1,21 @@
 <script lang="ts">
-  // The heart under a clip. It answers at once and puts itself right if the server says otherwise.
+  // The heart under a clip or a review. It answers at once and puts itself right if the server says otherwise.
   import { app } from '../lib/store.svelte';
-  import { clipView as v, clipsApi, type Clip } from '../lib/clips.svelte';
+  import type { Clip } from '../lib/clips.svelte';
+  import { talk, type Review } from '../lib/social.svelte';
   import { still } from '../lib/motion';
   import Icon from './Icon.svelte';
 
-  let { clip, onchange }: { clip: Clip; onchange?: (c: Clip) => void } = $props();
+  let { clip, onchange }: { clip: Clip | Review; onchange?: (c: never) => void } = $props();
   let heart = $state<HTMLElement | null>(null);
-  const put = (c: Clip) => { v.put(c); onchange?.(c); };
+  const put = (c: Clip | Review) => { talk.put(c); onchange?.(c as never); };
 
   async function flip() {
     const was = clip, on = !clip.liked;
     put({ ...clip, liked: on, likes: clip.likes + (on ? 1 : -1) });
     if (on && !still()) heart?.animate([{ scale: 1 }, { scale: 1.35, offset: 0.35 }, { scale: 0.92, offset: 0.7 }, { scale: 1 }], { duration: 420, easing: 'ease-out' });
     try {
-      put(await clipsApi.like(was.id, on));
+      put(await talk.like(was, on));
     } catch (e) {
       put(was);
       app.notify((e as Error).message, 'error');

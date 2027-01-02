@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Libraries: Movies, Shows (and Music) and the folders each one reads. Existing media folders and
+  // Libraries: Movies and Shows, and the folders each one reads. Existing media folders and
   // NAS shares can be added directly; nothing is moved or renamed.
   import { appear, fold } from '../../lib/motion';
   import { get, post, del } from '../../lib/api';
@@ -16,7 +16,7 @@
 
   async function load() {
     try {
-      const order = ['movies', 'tvshows', 'music'];
+      const order = ['movies', 'tvshows'];
       libs = (await get<Lib[]>('/api/admin/libraries')).sort((a, b) => (order.indexOf(a.type ?? '') + 9) % 9 - (order.indexOf(b.type ?? '') + 9) % 9 || a.name.localeCompare(b.name));
       error = '';
     } catch (e) {
@@ -25,8 +25,8 @@
   }
   load();
 
-  const typeName: Record<string, string> = { movies: 'Movies', tvshows: 'Shows', music: 'Music' };
-  const icon = (t?: string | null) => (t === 'tvshows' ? 'tv' : t === 'music' ? 'music' : 'film');
+  const typeName: Record<string, string> = { movies: 'Movies', tvshows: 'Shows' };
+  const icon = (t?: string | null) => (t === 'tvshows' ? 'tv' : 'film');
 
   async function picked(path: string) {
     const p = picking;
@@ -78,7 +78,7 @@
       setTimeout(() => (scanning = false), 4000);
     }
   }
-  const missing = $derived(['movies', 'tvshows', 'music'].filter((t) => libs && !libs.some((l) => l.type === t)));
+  const missing = $derived(['movies', 'tvshows'].filter((t) => libs && !libs.some((l) => l.type === t)));
 </script>
 
 <div class="sp">

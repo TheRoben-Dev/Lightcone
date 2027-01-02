@@ -7,6 +7,11 @@ import { sound } from './sound';
 
 export type Route = { name: string; params: Record<string, string>; query: URLSearchParams };
 
+/** Pages that are gone, and where their old addresses lead. */
+const MOVED: Record<string, string> = { '/memories': '/scrapbook', '/tickets': '/scrapbook', '/music': '/' };
+const moved = MOVED[location.pathname.replace(/\/$/, '')];
+if (moved) history.replaceState(history.state, '', moved);
+
 function parse(at = location.pathname + location.search): Route {
   const { pathname: path, searchParams: query } = new URL(at, location.origin);
   const seg = path.split('/').filter(Boolean);
@@ -15,6 +20,11 @@ function parse(at = location.pathname + location.search): Route {
   if (seg[0] === 'play' && seg[1]) return { name: 'play', params: { id: decodeURIComponent(seg.slice(1).join('/')) }, query };
   if (seg[0] === 'cast' && seg[2]) return { name: 'cast', params: { source: decodeURIComponent(seg[1]), key: decodeURIComponent(seg[2]) }, query };
   if (seg[0] === 'clips' && seg[1]) return { name: 'clip', params: { id: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'social' && seg[1] === 'shot' && seg[2]) return { name: 'clip', params: { id: decodeURIComponent(seg[2]), shot: '1' }, query };
+  if (seg[0] === 'social') return { name: 'social', params: { section: seg[1] ?? '', id: decodeURIComponent(seg[2] ?? '') }, query };
+  if (seg[0] === 'u' && seg[1]) return { name: 'u', params: { name: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'party') return { name: 'party', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
+  if (seg[0] === 'messages') return { name: 'messages', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
   if (seg[0] === 'anime') return { name: 'anime', params: { section: seg[1] ?? '', pick: decodeURIComponent(seg.slice(2).join('/')) }, query };
@@ -47,12 +57,10 @@ class AppState {
   settings = $state<AppSettings | null>(null);
   web = $state<WebSettings | null>(null);
   theme = $state<Theme>(findTheme('lightcone'));
-  toast = $state<{ text: string; kind: 'info' | 'error' | 'good'; id: number } | null>(null);
+  toast = $state<{ text: string; kind: 'info' | 'error' | 'good'; id: number; undo?: () => void } | null>(null);
   version = $state('');
   /** Who's signed in on this device. */
   account = $state<Account | null>(null);
-  /** Showing Who's watching? over the app (switching profiles). */
-  switching = $state(false);
   /** Bumped when library state changes (watched, watchlist), so open pages refetch. */
   dirty = $state(0);
   /** Game clips are on for this server: their tab shows. */
@@ -60,21 +68,25 @@ class AppState {
   playing = $state(false);
   /** What's typed in the search field: the one in the side menu, or the Search page's own. */
   search = $state('');
-  /** The requests pop-up is open. */
-  requests = $state(false);
+  /** The notifications pop-up is open. */
+  notices = $state(false);
+  /** The messages pop-up: null while it is closed, '' for the list, or the id of who you're writing with. */
+  chat = $state<string | null>(null);
   controller = $state(false);
   /** The title whose cover was tapped last: its window opens with it. */
   tapped: import('./api').Item | null = null;
   /** Picking collections for this item (the sheet is open while set). */
   collecting = $state<import('./api').Item | null>(null);
-  /** Picking what to download of this item. */
-  downloading = $state<import('./api').Item | null>(null);
+  /** A title on its way to a friend. */
+  sending = $state<import('./api').Item | null>(null);
+  /** A title to watch together: picking who to ask (`to`: picked already). */
+  partying = $state<{ item: import('./api').Item; to?: string[] } | null>(null);
   /** Asking which day this film, which Lightcone doesn't have, was seen. */
   seeing = $state<import('./api').Item | null>(null);
-  /** One remembered film, opened from outside Memories. */
+  /** One remembered film, opened from outside the Scrapbook. */
   memory = $state<import('./api').Ticket | null>(null);
-  /** After a finished movie: its ticket stub and the Review card (shown once the player has closed). */
-  review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean } | null>(null);
+  /** How was it? After a finished movie or show (once the player has closed), or asked for. `again`: changing what was said before. */
+  review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean; again?: boolean; /** One season of the show, or with `whole` the show that ended with it. */ season?: import('./api').SeasonOf | null; whole?: boolean } | null>(null);
 
   /** Compact: phones in portrait. Medium: phones in landscape, small tablets. Regular: iPad and up. */
   get size(): 'compact' | 'medium' | 'regular' {
@@ -235,12 +247,12 @@ class AppState {
     return this.account?.role === 'owner' || this.account?.role === 'admin';
   }
 
-  notify(text: string, kind: 'info' | 'error' | 'good' = 'info') {
+  notify(text: string, kind: 'info' | 'error' | 'good' = 'info', undo?: () => void) {
     const id = Date.now();
-    this.toast = { text, kind, id };
+    this.toast = { text, kind, id, undo };
     setTimeout(() => {
       if (this.toast?.id === id) this.toast = null;
-    }, 3200);
+    }, undo ? 7000 : 3200);
   }
 }
 

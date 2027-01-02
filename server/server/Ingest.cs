@@ -189,8 +189,6 @@ public sealed class Ingest
         { ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".ts", ".m2ts", ".webm", ".wmv", ".mpg", ".mpeg", ".iso" };
     public static readonly HashSet<string> SubExt = new(StringComparer.OrdinalIgnoreCase)
         { ".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup" };
-    public static readonly HashSet<string> AudioExt = new(StringComparer.OrdinalIgnoreCase)
-        { ".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aac", ".alac" };
 
     /// <summary>The hidden folder inside a library folder that uploads are written to (Jellyfin skips it).</summary>
     public const string StagingName = ".lightcone-incoming";
@@ -292,12 +290,12 @@ public sealed class Ingest
     public static bool Allowed(string name)
     {
         var ext = Path.GetExtension(name);
-        return VideoExt.Contains(ext) || SubExt.Contains(ext) || AudioExt.Contains(ext);
+        return VideoExt.Contains(ext) || SubExt.Contains(ext);
     }
 
     /// <summary>
-    /// Starts an upload. kind is "auto", "movie", "episode" or "music"; picks maps a library type
-    /// ("movies", "tvshows", "music") to the library folder the person chose for it. The bytes are
+    /// Starts an upload. kind is "auto", "movie" or "episode"; picks maps a library type
+    /// ("movies", "tvshows") to the library folder the person chose for it. The bytes are
     /// written on that folder's drive, never on the system disk unless a library lives there.
     /// </summary>
     public async Task<UploadInfo> StartUploadAsync(string name, long size, string accountId, string? kind, IReadOnlyDictionary<string, string?> picks, CancellationToken ct)
@@ -306,17 +304,16 @@ public sealed class Ingest
         var file = Path.GetFileName(rel);
         if (file.Length == 0 || !Allowed(file))
         {
-            throw new InvalidOperationException("Only video, subtitle and music files can be added.");
+            throw new InvalidOperationException("Only video and subtitle files can be added.");
         }
         if (size <= 0 || size > 512L * 1024 * 1024 * 1024)
         {
             throw new InvalidOperationException("That file size doesn't look right.");
         }
-        var want = kind is "movie" or "episode" or "music" ? kind : null;
+        var want = kind is "movie" or "episode" ? kind : null;
         var parent = Path.GetDirectoryName(rel) is { Length: > 0 } d ? d : null;
         var guess = NameParser.Parse(file, parent);
-        var type = AudioExt.Contains(Path.GetExtension(file)) || want == "music" ? "music"
-            : (want ?? guess.Kind) == "episode" ? "tvshows" : "movies";
+        var type = (want ?? guess.Kind) == "episode" ? "tvshows" : "movies";
         var dests = await DestinationsAsync(ct);
         picks.TryGetValue(type, out var picked);
         var dest = Choose(dests, type, picked, type == "tvshows" ? guess.Title : null);
@@ -375,7 +372,7 @@ public sealed class Ingest
         foreach (var l in libs.EnumerateArray())
         {
             var type = l.TryGetProperty("CollectionType", out var t) ? t.GetString() : null;
-            if (type is not ("movies" or "tvshows" or "music") || !l.TryGetProperty("Locations", out var locs))
+            if (type is not ("movies" or "tvshows") || !l.TryGetProperty("Locations", out var locs))
             {
                 continue;
             }
@@ -438,7 +435,7 @@ public sealed class Ingest
     private static bool SamePath(string a, string b) =>
         string.Equals(a.TrimEnd('/'), b.TrimEnd('/'), StringComparison.Ordinal);
 
-    private static string TypeName(string type) => type switch { "tvshows" => "TV shows", "music" => "Music", _ => "Movies" };
+    private static string TypeName(string type) => type switch { "tvshows" => "TV shows", _ => "Movies" };
 
     private static string NoLibrary(string type) =>
         $"Add a {TypeName(type)} library first (Settings › Server › Libraries).";
@@ -527,27 +524,6 @@ public sealed class Ingest
             return (have, null);
         }
         var root = u.Dir != null ? Path.GetDirectoryName(u.Dir)! : InboxDir;
-        if (u.Type == "music" && u.Library != null)
-        {
-            // Music has no matching step: it keeps its Artist/Album folders and goes straight in.
-            var target = Unique(Path.Combine(u.Library, u.Name));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            OwnDir(Path.GetDirectoryName(target)!);
-            MoveFile(part, target);
-            Own(target);
-            FinishUpload(u);
-            Put(new InboxEntry { Id = NewId(), Path = target, Target = target, Size = u.Size, AddedBy = u.AccountId, Status = InboxStatus.Filed });
-            AppLog.Info($"server: music upload filed as {target}");
-            try
-            {
-                await _jellyfin.MediaUpdatedAsync([Path.GetDirectoryName(target)!], ct);
-            }
-            catch (HttpRequestException ex)
-            {
-                AppLog.Warn($"server: couldn't tell Jellyfin about {target}: {ex.Message}");
-            }
-            return (have, target);
-        }
         var dest = Unique(Path.Combine(root, u.Dir != null ? u.Name : Path.GetFileName(u.Name)));
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         File.Move(part, dest);
@@ -609,7 +585,7 @@ public sealed class Ingest
             {
                 foreach (var f in SafeEnumerate(root))
                 {
-                    if (!VideoExt.Contains(Path.GetExtension(f)) && !AudioExt.Contains(Path.GetExtension(f)))
+                    if (!VideoExt.Contains(Path.GetExtension(f)))
                     {
                         continue;
                     }
@@ -670,10 +646,6 @@ public sealed class Ingest
     {
         var parent = Path.GetDirectoryName(e.Path);
         var isRoot = Roots().Any(r => Path.GetFullPath(r).TrimEnd('/') == Path.GetFullPath(parent ?? "").TrimEnd('/'));
-        if (AudioExt.Contains(Path.GetExtension(e.Path)))
-        {
-            return e with { Status = InboxStatus.Review, Message = "Music: pick a folder in your Music library to file it in." };
-        }
         var guess = NameParser.Parse(e.Path, isRoot ? null : parent);
         if (e.WantKind is "movie" or "episode" && guess.Kind != e.WantKind)
         {

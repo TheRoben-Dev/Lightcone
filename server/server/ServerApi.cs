@@ -20,27 +20,43 @@ public sealed record ServerContext(
     HttpClient Http,
     MonitorTokens MonitorTokens,
     Clips Clips,
-    ClipKeys ClipKeys)
+    ClipKeys ClipKeys,
+    Social Social,
+    WebPush Push,
+    Notices Notices,
+    Messages Messages,
+    Parties Parties,
+    Live Live,
+    Discover Discover,
+    Polls Polls,
+    Space Space,
+    Awards Awards,
+    Episodes Episodes,
+    SharedLists Lists,
+    Shrinker Shrinker)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
-    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
+    public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
 
-    /// <summary>Allowed for a paired device nobody has picked an account on yet.</summary>
-    public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile";
+    /// <summary>Allowed for a device nobody is signed in on.</summary>
+    public static bool IsSignedOutPath(string path) => path is "/api/profiles" or "/api/logout" or "/api/native/profile" || path.StartsWith("/api/social/img/", StringComparison.Ordinal);
+
+    /// <summary>All an account that still has to set a password can reach.</summary>
+    public static bool IsPasswordPath(string path) => path is "/api/me" or "/api/me/password" || IsSignedOutPath(path);
 
     public static bool IsAdminPath(string path, string method) =>
-        path.StartsWith("/api/admin/", StringComparison.Ordinal) || path == "/api/pair/code" || path == "/api/update" && method == "POST" || Stats.IsStatsPath(path);
+        path.StartsWith("/api/admin/", StringComparison.Ordinal) || path == "/api/update" && method == "POST" || Stats.IsStatsPath(path);
 }
 
 public sealed record SetupBody(string? Code, string? Username, string? Password, string? DisplayName, string? DeviceName);
+public sealed record SignUpBody(string? Username, string? DisplayName, string? Password, string? DeviceName);
 public sealed record LoginBody(string? Username, string? Password, string? DeviceName);
 public sealed record PairCodeBody(string? Code, string? Name);
-public sealed record SelectBody(string? Id, string? Pin, string? Password);
+public sealed record SelectBody(string? Id);
 public sealed record MeBody(string? DisplayName, int? Color);
 public sealed record PasswordBody(string? Current, string? Password);
-public sealed record PinBody(string? Pin);
 public sealed record ResetBody(string? Username);
-public sealed record AccountBody(string? Username, string? DisplayName, string? Password, string? Role, int? MaxRating, string? Pin, int? Color, bool? MayUpload);
+public sealed record AccountBody(string? Username, string? DisplayName, string? Password, string? Role, int? MaxRating, int? Color, bool? MayUpload);
 public sealed record LibraryBody(string? Name, string? Type, List<string>? Paths);
 public sealed record PathBody(string? Path);
 public sealed record ItemSearchBody(string? Name, int? Year, string? Kind);
@@ -48,7 +64,7 @@ public sealed record ImageBody(string? Type, string? Url);
 public sealed record IdsBody(List<string>? Ids);
 public sealed record HwBody(string? Value);
 public sealed record ServerSettingsBody(string? Language, string? Country);
-public sealed record UploadStartBody(string? Name, long Size, string? Kind, string? Movies, string? Shows, string? Music);
+public sealed record UploadStartBody(string? Name, long Size, string? Kind, string? Movies, string? Shows);
 public sealed record ResolveBody(string? Kind, string? Title, int? Year, int? Season, int? Episode, MatchCandidate? Pick, string? Mode, string? Library);
 public sealed record WatchedBody(List<string>? Folders, bool? AutoFile);
 public sealed record MountBody(string? Name, string? Kind, string? Server, string? Share, string? Username, string? Password, bool ReadOnly = false);
@@ -62,6 +78,9 @@ public static class ServerApi
     private static Account Me(HttpContext ctx) => (Account)ctx.Items["account"]!;
     private static IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
 
+    /// <summary>The picture someone chose for their page (set by SocialApi).</summary>
+    internal static Func<string, string?> Picture { get; set; } = _ => null;
+
     private static object Public(Account a, bool admin = false) => new
     {
         a.Id,
@@ -69,8 +88,11 @@ public static class ServerApi
         name = a.Name,
         role = a.Role.ToString().ToLowerInvariant(),
         a.Color,
-        hasPin = a.HasPin,
+        picture = Picture(a.Id),
+        // The native app asks for a PIN when this says so; only accounts from before passwords have one.
+        hasPin = a.PinOnly,
         hasPassword = a.PasswordHash.Length > 0,
+        needsPassword = a.NeedsPassword,
         maxRating = admin ? a.MaxRating : null,
         mayUpload = a.MayUpload || a.IsAdmin,
         created = admin ? a.Created : (DateTime?)null,
@@ -96,6 +118,15 @@ public static class ServerApi
         MapAdmin(app, c);
         MapMedia(app, c);
         ClipsApi.Map(app, c);
+        SocialApi.Map(app, c);
+        NoticesApi.Map(app, c);
+        MessagesApi.Map(app, c);
+        PartiesApi.Map(app, c);
+        LiveApi.Map(app, c);
+        PollsApi.Map(app, c);
+        ShrinkApi.Map(app, c);
+        Talk.Map(app, c);
+        ListsApi.Map(app, c);
     }
 
     // ================================================================== accounts, sign-in, pairing
@@ -116,6 +147,8 @@ public static class ServerApi
                 account = account == null ? null : Public(account),
                 jellyfin = c.Jellyfin.State,
                 clips = account != null && c.Clips.Enabled,
+                // Someone's PIN from before passwords still signs them in, once.
+                pins = c.Accounts.All.Any(a => a.PinOnly),
                 secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
             });
         });
@@ -131,7 +164,7 @@ public static class ServerApi
             {
                 return Error(ue);
             }
-            if (AccountStore.CheckPassword(b.Password) is { } pe)
+            if (AccountStore.CheckPassword(b.Password, b.Username ?? "") is { } pe)
             {
                 return Error(pe);
             }
@@ -144,7 +177,7 @@ public static class ServerApi
             {
                 return Error(r == Pairing.PairResult.Locked ? "Too many wrong codes. Wait a minute." : "That setup code isn't right.", r == Pairing.PairResult.Locked ? 429 : 400);
             }
-            var created = await CreateAccountAsync(c, b.Username!, b.DisplayName, b.Password, Role.Owner, null, null, 0, true, ctx.RequestAborted);
+            var created = await CreateAccountAsync(c, b.Username!, b.DisplayName, b.Password, Role.Owner, null, 0, true, ctx.RequestAborted);
             if (created.Error != null)
             {
                 c.Pairing.Revoke(device!.Id);
@@ -158,27 +191,50 @@ public static class ServerApi
 
         app.MapPost("/api/login", (HttpContext ctx, LoginBody b) =>
         {
-            var a = c.Accounts.Verify(b.Username ?? "", b.Password ?? "", out var locked);
+            var a = c.Accounts.SignIn(b.Username ?? "", b.Password ?? "", out var locked);
             if (locked)
             {
                 return Error("Too many wrong passwords. Wait a minute and try again.", 429);
             }
             if (a == null)
             {
-                return Error("Wrong user name or password.");
+                return Error(NoWayIn(c, b.Username) ?? "Wrong user name or password.");
             }
-            // Signing in on a device that is already paired keeps that device (and its name).
-            var existing = c.Pairing.Check(ctx.Request.Cookies[Pairing.Cookie]);
-            if (existing != null)
-            {
-                c.Pairing.SetAccount(existing.Id, a.Id);
-            }
-            else
-            {
-                var token = c.Pairing.Issue(b.DeviceName ?? "Browser", a.Id, "web", out _);
-                SetCookie(ctx, token);
-            }
+            SignInHere(c, ctx, a, b.DeviceName);
             AppLog.Info($"server: {a.Username} signed in");
+            return Results.Ok(new { account = Public(a) });
+        });
+
+        // Anyone who can open the site can make themselves an account (the site is only on the owner's own network).
+        app.MapPost("/api/signup", async (HttpContext ctx, SignUpBody b) =>
+        {
+            if (!c.Accounts.Any)
+            {
+                return Error("This server isn't set up yet.", 409);
+            }
+            if (!c.Jellyfin.Ready)
+            {
+                return Error("The server is still starting. Try again in a moment.", 503);
+            }
+            if (SignUps.Count(t => t > DateTime.UtcNow.AddMinutes(-10)) >= 10)
+            {
+                return Error("A lot of accounts were made just now. Try again in a few minutes.", 429);
+            }
+            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, Role.Member, null, Random.Shared.Next(Colors.Length), false, ctx.RequestAborted, signedUp: true);
+            if (r.Account is not { } a)
+            {
+                return Error(r.Error!);
+            }
+            SignUps.Enqueue(DateTime.UtcNow);
+            while (SignUps.Count > 50)
+            {
+                SignUps.TryDequeue(out _);
+            }
+            SignInHere(c, ctx, a, b.DeviceName);
+            foreach (var admin in c.Accounts.All.Where(x => x.IsAdmin))
+            {
+                SocialApi.Tell(c, admin.Id, "joined", a.Id, a.Id, new PushMessage("New account", $"{a.Name} made an account.", "/settings/people", "joined:" + a.Id));
+            }
             return Results.Ok(new { account = Public(a) });
         });
 
@@ -195,12 +251,12 @@ public static class ServerApi
             }
             SetCookie(ctx, token);
             AppLog.Info($"server: paired {device!.Name}");
-            return Results.Ok(new { device = device.Name, profiles = c.Accounts.All.Select(a => Public(a)) });
+            return Results.Ok(new { device = device.Name, account = c.Accounts.Get(device.AccountId) is { } who ? Public(who) : null });
         });
 
         app.MapPost("/api/pair/admin", (HttpContext ctx) =>
             ctx.Request.Headers["X-Admin-Key"] == Pairing.AdminKey(Path.Combine(c.Options.DataDir, "admin.key"))
-                ? Results.Ok(new { code = c.Pairing.CurrentCode ?? c.Pairing.NewCode(), minutes = c.Accounts.Any ? 15 : 0, setup = !c.Accounts.Any })
+                ? Results.Ok(new { code = (c.Accounts.Any ? null : c.Pairing.CurrentCode) ?? c.Pairing.NewCode(), minutes = c.Accounts.Any ? 15 : 0, setup = !c.Accounts.Any })
                 : Results.StatusCode(403));
 
         // `lightcone-server reset-password <name>` on the server itself (the admin key never leaves the box).
@@ -214,44 +270,23 @@ public static class ServerApi
             {
                 return Results.NotFound();
             }
-            var password = AccountStore.NewSecret()[..12];
-            c.Accounts.Update(a.Id, x => x with { PasswordHash = AccountStore.HashSecret(password) });
+            var password = Reset(c, a);
             AppLog.Info($"server: password for {a.Username} reset from the command line");
             return Results.Ok(new { password });
         });
 
-        app.MapPost("/api/pair/code", () => Results.Ok(new { code = c.Pairing.NewCode(), minutes = 15 }));
+        // Signs another device in as the person who made the code.
+        app.MapPost("/api/pair/code", (HttpContext ctx) => Results.Ok(new { code = c.Pairing.NewCode(Me(ctx).Id), minutes = 15 }));
 
-        // Who's watching?
-        app.MapGet("/api/profiles", () => Results.Ok(c.Accounts.All.Select(a => Public(a))));
+        // For versions of the Lightcone app that still ask who is watching: only the account on that device.
+        app.MapGet("/api/profiles", (HttpContext ctx) => Results.Ok(new[] { Dev(ctx)?.AccountId ?? Dev(ctx)?.Ready }.Select(c.Accounts.Get).OfType<Account>().Select(a => Public(a))));
 
-        app.MapPost("/api/profiles/select", (HttpContext ctx, SelectBody b) =>
-        {
-            if (Dev(ctx) is not { } d || c.Accounts.Get(b.Id) is not { } a)
-            {
-                return Results.NotFound();
-            }
-            if (!MaySwitch(c, a, b.Pin, b.Password, out var why))
-            {
-                return Error(why!);
-            }
-            c.Pairing.SetAccount(d.Id, a.Id);
-            return Results.Ok(new { account = Public(a) });
-        });
-
-        app.MapPost("/api/logout", (HttpContext ctx, bool? forget) =>
+        app.MapPost("/api/logout", (HttpContext ctx) =>
         {
             if (Dev(ctx) is { } d)
             {
-                if (forget == true)
-                {
-                    c.Pairing.Revoke(d.Id);
-                    ctx.Response.Cookies.Delete(Pairing.Cookie);
-                }
-                else
-                {
-                    c.Pairing.SetAccount(d.Id, null);
-                }
+                c.Pairing.Revoke(d.Id);
+                ctx.Response.Cookies.Delete(Pairing.Cookie);
             }
             return Results.Ok();
         });
@@ -271,26 +306,21 @@ public static class ServerApi
         app.MapPost("/api/me/password", (HttpContext ctx, PasswordBody b) =>
         {
             var me = Me(ctx);
-            if (me.PasswordHash.Length > 0 && !AccountStore.VerifySecret(b.Current ?? "", me.PasswordHash))
+            // Someone who just signed in with a PIN or a password from an admin only picks the new one.
+            if (!me.NeedsPassword && !AccountStore.VerifySecret(b.Current ?? "", me.PasswordHash))
             {
                 return Error("Your current password isn't right.");
             }
-            if (AccountStore.CheckPassword(b.Password) is { } pe)
+            if (AccountStore.CheckPassword(b.Password, me.Username) is { } pe)
             {
                 return Error(pe);
             }
-            c.Accounts.Update(me.Id, x => x with { PasswordHash = AccountStore.HashSecret(b.Password!) });
-            return Results.Ok();
-        });
-
-        app.MapPost("/api/me/pin", (HttpContext ctx, PinBody b) =>
-        {
-            var pin = (b.Pin ?? "").Trim();
-            if (pin.Length > 0 && (pin.Length != 4 || !pin.All(char.IsAsciiDigit)))
+            if (me.MustChange && AccountStore.VerifySecret(b.Password!, me.PasswordHash))
             {
-                return Error("A PIN is 4 digits.");
+                return Error("Pick a new password, not the one you were given.");
             }
-            c.Accounts.Update(Me(ctx).Id, x => x with { PinHash = pin.Length == 0 ? "" : AccountStore.HashSecret(pin) });
+            c.Accounts.Update(me.Id, x => x.WithPassword(b.Password!));
+            AppLog.Info($"server: {me.Username} set a password");
             return Results.Ok();
         });
 
@@ -330,46 +360,52 @@ public static class ServerApi
         return me.IsAdmin || c.Pairing.Devices.Any(d => d.Id == id && d.AccountId == me.Id);
     }
 
-    /// <summary>Switching to an account on a paired device: its PIN when it has one, else its password when it has one.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Fails, DateTime Until)> PinFails = new();
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<DateTime> SignUps = new();
+    private static readonly SemaphoreSlim Creating = new(1, 1);
 
-    private static bool MaySwitch(ServerContext c, Account a, string? pin, string? password, out string? why)
+    /// <summary>Signing in on a device that is already paired keeps that device (and its name).</summary>
+    private static void SignInHere(ServerContext c, HttpContext ctx, Account a, string? deviceName)
     {
-        why = null;
-        if (a.HasPin)
+        if (c.Pairing.Check(ctx.Request.Cookies[Pairing.Cookie]) is { } existing)
         {
-            // Four digits are quick to guess: five tries, then a minute's wait.
-            var now = DateTime.UtcNow;
-            var (fails, until) = PinFails.GetValueOrDefault(a.Id);
-            if (until > now)
-            {
-                why = "Too many wrong PINs. Wait a minute.";
-                return false;
-            }
-            if (!AccountStore.VerifySecret(pin ?? "", a.PinHash))
-            {
-                fails++;
-                PinFails[a.Id] = (fails >= 5 ? 0 : fails, fails >= 5 ? now.AddMinutes(1) : DateTime.MinValue);
-                why = fails >= 5 ? "Too many wrong PINs. Wait a minute." : "Wrong PIN.";
-                return false;
-            }
-            PinFails.TryRemove(a.Id, out _);
-            return true;
+            c.Pairing.SetAccount(existing.Id, a.Id);
         }
-        if (a.PasswordHash.Length > 0 && a.IsAdmin)
+        else
         {
-            // Admins without a PIN confirm with their password, so a shared TV can't become an admin by a tap.
-            if (c.Accounts.Verify(a.Username, password ?? "", out var locked) == null)
-            {
-                why = locked ? "Too many tries. Wait a minute." : "Enter the password for this account.";
-                return false;
-            }
+            SetCookie(ctx, c.Pairing.Issue(deviceName ?? "Browser", a.Id, "web", out _));
         }
-        return true;
+    }
+
+    /// <summary>An account from before passwords that never had one, nor a PIN: nothing typed can open it, so say what does.</summary>
+    private static string? NoWayIn(ServerContext c, string? username) =>
+        c.Accounts.ByName(username ?? "") is { PasswordHash.Length: 0, PinOnly: false } ? "This account has no password yet. Ask an admin to reset it, and sign in with the one they give you." : null;
+
+    /// <summary>A new password for someone, to hand to them: it signs them in once more, and then they choose their own. They are signed out everywhere.</summary>
+    private static string Reset(ServerContext c, Account a)
+    {
+        var password = AccountStore.NewPassword();
+        c.Accounts.Update(a.Id, x => x.WithPassword(password, mustChange: true));
+        c.Pairing.ForgetAccount(a.Id);
+        return password;
     }
 
     internal static async Task<(Account? Account, string? Error)> CreateAccountAsync(ServerContext c, string username, string? displayName, string? password, Role role,
-        int? maxRating, string? pin, int color, bool mayUpload, CancellationToken ct)
+        int? maxRating, int color, bool mayUpload, CancellationToken ct, bool mustChange = false, bool signedUp = false)
+    {
+        // One at a time: two people can't both get the same user name.
+        await Creating.WaitAsync(ct);
+        try
+        {
+            return await CreateOneAsync(c, username, displayName, password, role, maxRating, color, mayUpload, mustChange, signedUp, ct);
+        }
+        finally
+        {
+            Creating.Release();
+        }
+    }
+
+    private static async Task<(Account? Account, string? Error)> CreateOneAsync(ServerContext c, string username, string? displayName, string? password, Role role,
+        int? maxRating, int color, bool mayUpload, bool mustChange, bool signedUp, CancellationToken ct)
     {
         var name = AccountStore.Normalize(username);
         if (AccountStore.CheckUsername(name) is { } ue)
@@ -380,13 +416,9 @@ public static class ServerApi
         {
             return (null, "That user name is taken.");
         }
-        if (password is { Length: > 0 } && AccountStore.CheckPassword(password) is { } pe)
+        if (AccountStore.CheckPassword(password, name) is { } pe)
         {
             return (null, pe);
-        }
-        if (pin is { Length: > 0 } && (pin.Length != 4 || !pin.All(char.IsAsciiDigit)))
-        {
-            return (null, "A PIN is 4 digits.");
         }
         var jfPassword = AccountStore.NewSecret();
         string jfId;
@@ -402,10 +434,11 @@ public static class ServerApi
         {
             Id = AccountStore.NewId(),
             Username = name,
-            DisplayName = (displayName ?? "").Trim(),
+            DisplayName = (displayName ?? "").Trim() is var shown && shown.Length > 40 ? shown[..40] : shown,
             Role = role,
-            PasswordHash = password is { Length: > 0 } ? AccountStore.HashSecret(password) : "",
-            PinHash = pin is { Length: > 0 } ? AccountStore.HashSecret(pin) : "",
+            PasswordHash = AccountStore.HashSecret(password!),
+            MustChange = mustChange,
+            SignedUp = signedUp,
             MaxRating = role == Role.Kids ? maxRating ?? 10 : null,
             Color = Math.Clamp(color, 0, Colors.Length - 1),
             MayUpload = mayUpload && role != Role.Kids,
@@ -422,6 +455,8 @@ public static class ServerApi
 
     // ================================================================== the native app
 
+    private const string SetItFirst = "This account needs a new password. Sign in on the server's site in a browser to set it, then sign in here.";
+
     private static void MapNative(WebApplication app, ServerContext c)
     {
         // Step 1: the app trades a pairing code for a device key (sent as a bearer token from then on).
@@ -432,22 +467,27 @@ public static class ServerApi
             {
                 return Error(r == Pairing.PairResult.Locked ? "Too many wrong codes. Wait a minute and try again." : "That code isn't right, or it has expired.", r == Pairing.PairResult.Locked ? 429 : 400);
             }
-            c.Pairing.SetAccount(device!.Id, null, kind: "app");
+            var maker = c.Accounts.Get(device!.AccountId);
+            c.Pairing.SetAccount(device.Id, null, kind: "app", ready: maker?.Id);
             AppLog.Info($"server: paired the Lightcone app on {device.Name}");
-            return Results.Ok(new { deviceKey = token, server = "Lightcone Server", profiles = c.Accounts.All.Select(a => Public(a)) });
+            return Results.Ok(new { deviceKey = token, server = "Lightcone Server", profiles = maker == null ? [] : new[] { Public(maker) } });
         });
 
         // Or in one go with a user name and password: pairs the app and signs it in as that account.
         app.MapPost("/api/native/login", async (HttpContext ctx, LoginBody b) =>
         {
-            var a = c.Accounts.Verify(b.Username ?? "", b.Password ?? "", out var locked);
+            var a = c.Accounts.SignIn(b.Username ?? "", b.Password ?? "", out var locked);
             if (locked)
             {
                 return Error("Too many wrong passwords. Wait a minute and try again.", 429);
             }
             if (a == null)
             {
-                return Error("Wrong user name or password.");
+                return Error(NoWayIn(c, b.Username) ?? "Wrong user name or password.");
+            }
+            if (a.NeedsPassword)
+            {
+                return Error(SetItFirst, 403);
             }
             if (!c.Jellyfin.Ready)
             {
@@ -471,21 +511,26 @@ public static class ServerApi
                 deviceKey = token,
                 server = "Lightcone Server",
                 account = Public(a),
-                profiles = c.Accounts.All.Select(x => Public(x)),
+                profiles = new[] { Public(a) },
                 jellyfin = new { path = "/jellyfin", serverId = c.Jellyfin.ServerId, userId = login.UserId, userName = a.Username, token = login.Token, deviceId = "lc-app-" + d.Id },
             });
         });
 
-        // Step 2: Who's watching? on the app; it gets a Jellyfin sign-in for that account, used through /jellyfin.
+        // Step 2: the app signs in as the code's maker (or again as the account it has) and gets a Jellyfin
+        // sign-in for that account, used through /jellyfin. Anyone else signs in with /api/native/login.
         app.MapPost("/api/native/profile", async (HttpContext ctx, SelectBody b) =>
         {
             if (Dev(ctx) is not { } d || c.Accounts.Get(b.Id) is not { } a)
             {
                 return Results.NotFound();
             }
-            if (!MaySwitch(c, a, b.Pin, b.Password, out var why))
+            if (d.AccountId != a.Id && d.Ready != a.Id)
             {
-                return Error(why!);
+                return Error("Sign in with your user name and password.", 403);
+            }
+            if (a.NeedsPassword)
+            {
+                return Error(SetItFirst, 403);
             }
             if (!c.Jellyfin.Ready)
             {
@@ -532,7 +577,20 @@ public static class ServerApi
     private static void MapAdmin(WebApplication app, ServerContext c)
     {
         // ---- accounts
-        app.MapGet("/api/admin/accounts", () => Results.Ok(c.Accounts.All.Select(a => Public(a, true))));
+        app.MapGet("/api/admin/accounts", () =>
+        {
+            var devices = c.Pairing.Devices;
+            return Results.Ok(c.Accounts.All.Select(a =>
+            {
+                var own = devices.Where(d => d.AccountId == a.Id).ToList();
+                return new
+                {
+                    a.Id, a.Username, name = a.Name, role = a.Role.ToString().ToLowerInvariant(), a.Color, picture = Picture(a.Id),
+                    hasPin = a.PinOnly, hasPassword = a.PasswordHash.Length > 0, needsPassword = a.NeedsPassword, a.MaxRating, mayUpload = a.MayUpload || a.IsAdmin,
+                    a.Created, a.SignedUp, devices = own.Count, lastSeen = own.Count == 0 ? (DateTime?)null : own.Max(d => d.LastSeen),
+                };
+            }));
+        });
 
         app.MapPost("/api/admin/accounts", async (HttpContext ctx, AccountBody b) =>
         {
@@ -545,7 +603,7 @@ public static class ServerApi
             {
                 return Error("Only the owner can add admins.", 403);
             }
-            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, role, b.MaxRating, b.Pin, b.Color ?? c.Accounts.All.Count % Colors.Length, b.MayUpload ?? true, ctx.RequestAborted);
+            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, role, b.MaxRating, b.Color ?? c.Accounts.All.Count % Colors.Length, b.MayUpload ?? false, ctx.RequestAborted, mustChange: true);
             return r.Error != null ? Error(r.Error) : Results.Ok(Public(r.Account!, true));
         });
 
@@ -564,14 +622,6 @@ public static class ServerApi
             {
                 return Error("Only the owner can change admins.", 403);
             }
-            if (b.Password is { Length: > 0 } && AccountStore.CheckPassword(b.Password) is { } pe)
-            {
-                return Error(pe);
-            }
-            if (b.Pin is { Length: > 0 } pin && (pin.Length != 4 || !pin.All(char.IsAsciiDigit)))
-            {
-                return Error("A PIN is 4 digits.");
-            }
             var updated = c.Accounts.Update(id, x => x with
             {
                 DisplayName = b.DisplayName?.Trim() ?? x.DisplayName,
@@ -579,9 +629,11 @@ public static class ServerApi
                 MaxRating = role == Role.Kids ? b.MaxRating ?? x.MaxRating ?? 10 : null,
                 Color = b.Color is { } col ? Math.Clamp(col, 0, Colors.Length - 1) : x.Color,
                 MayUpload = role != Role.Kids && (b.MayUpload ?? x.MayUpload),
-                PasswordHash = b.Password is { Length: > 0 } ? AccountStore.HashSecret(b.Password) : x.PasswordHash,
-                PinHash = b.Pin == null ? x.PinHash : b.Pin.Length == 0 ? "" : AccountStore.HashSecret(b.Pin),
             })!;
+            if (updated.MayUpload && !a.MayUpload && !a.IsAdmin && id != Me(ctx).Id)
+            {
+                SocialApi.Tell(c, id, "upload", "", null, new PushMessage("You can add media now", "Movies and shows you add go straight to the library.", "/add", "upload"));
+            }
             try
             {
                 await c.Jellyfin.SetPolicyAsync(updated.JellyfinUserId, updated.Role == Role.Kids ? updated.MaxRating : null, ctx.RequestAborted);
@@ -591,6 +643,27 @@ public static class ServerApi
                 AppLog.Warn($"server: policy for {updated.Username}: {e.Message}");
             }
             return Results.Ok(Public(updated, true));
+        });
+
+        // A new password to hand over. The person is signed out everywhere and picks their own after signing in with it.
+        app.MapPost("/api/admin/accounts/{id}/reset", (HttpContext ctx, string id) =>
+        {
+            if (c.Accounts.Get(id) is not { } a)
+            {
+                return Results.NotFound();
+            }
+            if (a.Id == Me(ctx).Id)
+            {
+                return Error("Change your own password under Account.");
+            }
+            if (!MayManage(Me(ctx), a, a.Role))
+            {
+                return Error("Only the owner can change admins.", 403);
+            }
+            var password = Reset(c, a);
+            AppLog.Info($"server: {Me(ctx).Username} reset the password of {a.Username}");
+            ctx.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { password });
         });
 
         app.MapDelete("/api/admin/accounts/{id}", async (HttpContext ctx, string id) =>
@@ -611,7 +684,14 @@ public static class ServerApi
             c.Accounts.Remove(id);
             c.Pairing.ForgetAccount(id);
             c.ClipKeys.ForgetAccount(id);
-            c.Clips.ForgetAccount(id);
+            c.Clips.ForgetAccount(id, everything: c.Social.Of(id).Private);
+            c.Social.ForgetAccount(id);
+            c.Notices.ForgetAccount(id);
+            c.Messages.ForgetAccount(id);
+            c.Parties.ForgetAccount(id);
+            c.Polls.ForgetAccount(id);
+            c.Awards.ForgetAccount(id);
+            c.Lists.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");
             return Results.Ok();
@@ -621,7 +701,8 @@ public static class ServerApi
         app.MapGet("/api/admin/libraries", async (CancellationToken ct) =>
         {
             var libs = await c.Jellyfin.LibrariesAsync(ct);
-            return Results.Ok(libs.EnumerateArray().Select(l => new
+            // A music library stays as it is in Jellyfin; the site just doesn't deal with it.
+            return Results.Ok(libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() == "music")).Select(l => new
             {
                 name = l.GetProperty("Name").GetString(),
                 type = l.TryGetProperty("CollectionType", out var t) ? t.GetString() : null,
@@ -639,7 +720,7 @@ public static class ServerApi
 
         app.MapPost("/api/admin/libraries", async (LibraryBody b, CancellationToken ct) =>
         {
-            var type = b.Type is "movies" or "tvshows" or "music" ? b.Type : null;
+            var type = b.Type is "movies" or "tvshows" ? b.Type : null;
             var name = (b.Name ?? "").Trim();
             if (type == null || name.Length == 0)
             {
@@ -835,9 +916,9 @@ public static class ServerApi
 
         app.MapDelete("/api/admin/item/{id}", async (HttpContext ctx, string id, string? password) =>
         {
-            // Deleting files from disk: confirm with the password (or PIN) of the person doing it.
+            // Deleting files from disk: confirm with the password of the person doing it.
             var me = Me(ctx);
-            var ok = me.PasswordHash.Length > 0 && AccountStore.VerifySecret(password ?? "", me.PasswordHash) || me.HasPin && AccountStore.VerifySecret(password ?? "", me.PinHash);
+            var ok = me.PasswordHash.Length > 0 && AccountStore.VerifySecret(password ?? "", me.PasswordHash);
             if (!ok)
             {
                 return Error("Enter your password to delete files.", 403);
@@ -856,6 +937,8 @@ public static class ServerApi
                 return Error("Jellyfin couldn't delete the files. Its log says why: run lightcone-server logs jellyfin on the server.", 502);
             }
             AppLog.Info($"server: {me.Username} deleted item {id}");
+            c.Polls.Removed(id);
+            c.Space.Stale();
             await Cur.Host.Jellyfin.RefreshAllAsync();   // so the page they go back to no longer has it
             Later(c, 0);
             return Results.Ok();
@@ -1024,6 +1107,12 @@ public static class ServerApi
             .Where(l => l.TryGetProperty("Locations", out _))
             .SelectMany(l => l.GetProperty("Locations").EnumerateArray().Select(x => x.GetString() ?? "")).ToList();
         var (dir, whole) = DeleteScope(path, Directory.Exists(path), roots);
+        return await OpenFolderAsync(c, dir, whole, "delete", ct);
+    }
+
+    /// <summary>Write access to this one folder (and its place in its parent, with whole), through the helper if need be. Null when it's there.</summary>
+    internal static async Task<string?> OpenFolderAsync(ServerContext c, string dir, bool whole, string verb, CancellationToken ct)
+    {
         try
         {
             if (!Directory.Exists(dir) || Deletable(dir, whole))
@@ -1031,11 +1120,11 @@ public static class ServerApi
                 return null;
             }
             await c.Helper.CallAsync("folders.unlock", new { path = dir, parent = whole }, TimeSpan.FromMinutes(10), ct);
-            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to delete files in {dir}. Check the folder's permissions.";
+            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to {verb} files in {dir}. Check the folder's permissions.";
         }
         catch (HostHelperException e)
         {
-            return $"Lightcone Server isn't allowed to delete files in {dir}: {e.Message}";
+            return $"Lightcone Server isn't allowed to {verb} files in {dir}: {e.Message}";
         }
     }
 
@@ -1158,7 +1247,7 @@ public static class ServerApi
             return Results.Ok(new
             {
                 destinations = dests.Select(d => new { d.Type, d.Library, d.Path, d.Free, d.Total, d.Network, d.Writable }),
-                best = new[] { "movies", "tvshows", "music" }.ToDictionary(t => t, t => Ingest.Choose(dests, t, null, null)?.Path),
+                best = new[] { "movies", "tvshows" }.ToDictionary(t => t, t => Ingest.Choose(dests, t, null, null)?.Path),
             });
         });
 
@@ -1170,7 +1259,7 @@ public static class ServerApi
             }
             try
             {
-                var picks = new Dictionary<string, string?> { ["movies"] = b.Movies, ["tvshows"] = b.Shows, ["music"] = b.Music };
+                var picks = new Dictionary<string, string?> { ["movies"] = b.Movies, ["tvshows"] = b.Shows };
                 var u = await c.Ingest.StartUploadAsync(b.Name ?? "", b.Size, Me(ctx).Id, b.Kind, picks, ct);
                 return Results.Ok(new { id = u.Id, name = u.Name, offset = 0L, chunk = 16 * 1024 * 1024, type = u.Type, library = u.Library });
             }

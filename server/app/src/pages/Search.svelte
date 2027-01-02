@@ -1,12 +1,14 @@
 <script lang="ts">
   // One search for everything: what's in Lightcone first, then every other movie, show and anime
   // (TMDB). Before typing, rows and genres to browse.
+  import { sideways } from '../lib/sideways';
   import { appear, flow, fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
   import { type Discover, type DiscoverSearch, type Item, type Person, type Row as RowData } from '../lib/api';
   import Poster from '../components/Poster.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PersonRow from '../components/PersonRow.svelte';
+  import RequestRow from '../components/RequestRow.svelte';
   import Row from '../components/Row.svelte';
   import Icon from '../components/Icon.svelte';
   import { app } from '../lib/store.svelte';
@@ -121,15 +123,7 @@
   }
 </script>
 
-<PageHeader title="Search">
-  {#snippet actions()}
-    {#if info?.ready && !boxed}
-      <button transition:fold class="btn ghost" class:round={app.size === 'compact' && !info.openRequests} aria-haspopup="dialog" onclick={() => (app.requests = true)} aria-label="Requests">
-        <Icon name="bell" size={20} />{#if app.size !== 'compact'}<span transition:fold>Requests</span>{/if}{#if info.openRequests}<span transition:fold class="count">{info.openRequests}</span>{/if}
-      </button>
-    {/if}
-  {/snippet}
-</PageHeader>
+<PageHeader title="Search" />
 {#if !boxed}
 <div transition:fold class="box">
   <span class="icon"><Icon name="search" size={20} /></span>
@@ -163,12 +157,12 @@
     <div transition:fold class="msg"><button class="btn" disabled={looking} onclick={next}>{looking ? 'Loading…' : 'Show more'}</button></div>
   {/if}
 {:else if info?.ready}
-  <div in:appear class="scroll-x genres">
+  <div in:appear class="scroll-x genres" use:sideways>
     <button class="chip" onclick={() => browse('anime')}>Anime</button>
     {#each info.genres as g (g.id)}<button class="chip" onclick={() => browse(g.id)}>{g.name}</button>{/each}
   </div>
   {#if trouble}<p transition:fold class="dim msg">{trouble}</p>{/if}
-  {#each rows ?? [] as r (r.id)}<Row title={r.title} items={r.items} onmore={() => browse(r.id)} />{/each}
+  {#each rows ?? [] as r, i (r.id)}<Row title={r.title} items={r.items} onmore={() => browse(r.id)} />{#if i === 0}<RequestRow />{/if}{/each}
   {#if !rows}
     <div transition:fold class="wait">{#each { length: 8 } as _}<div class="skeleton"></div>{/each}</div>
   {/if}
@@ -181,16 +175,6 @@
 {/if}
 
 <style>
-  .count {
-    min-width: 20px;
-    padding: 1px 6px;
-    border-radius: 10px;
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: 12px;
-    font-weight: 700;
-    text-align: center;
-  }
   .box {
     position: relative;
     margin: 0 var(--gutter) 18px;

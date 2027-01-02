@@ -28,12 +28,16 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 ## Using it
 
 - **Lightcone app:** Sources › Lightcone Server › sign in, or use a pairing code (web app ›
-  Settings › Devices). Then pick who's watching. Switch profiles from the same source.
-- **Browser:** open the address; pair once, then Who's watching.
+  Settings › Devices). A code signs the device in as the person who made it.
+- **Browser:** open the address and sign in, or make an account: anyone who can open the site can. One
+  account is signed in at a time; to change, sign out and in again. Admins see everyone and reset passwords under Settings › People.
 - **Add media:** the Add media button (pick Movie / TV show and which library folder or drive it goes to;
   the upload is written straight onto that drive and resumes after a dropped connection), the Inbox
   network share (Settings › Storage), or a watched folder. Files are sorted into
   `Movies/Name (Year)/` and `Shows/Name/Season NN/`; unsure matches wait for a confirm.
+- **Free up space:** Settings › Free up space makes movies and shows smaller instead of deleting them: H.265 at the
+  same resolution, 1080p or 720p, on the graphics chip when it can. Each copy is checked before it replaces the
+  original, which is then gone. Needs room for one copy next to the original, and write access to the folder.
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.
@@ -44,8 +48,9 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Online subtitles:** Jellyfin has no subtitle source of its own. Connect a free
   [OpenSubtitles](https://www.opensubtitles.com) account in Settings › Server › Online subtitles; Lightcone installs Jellyfin's
   official OpenSubtitles plugin and restarts Jellyfin once. OpenSubtitles limits how many subtitles an account downloads per day.
-- **Requests and notifications:** titles that aren't in the library get a Request button. The owner and
-  admins see requests under Search › Requests. Notifications are turned on per device there or in Settings ›
+- **Requests and notifications:** titles that aren't in the library get a Request button. Everyone
+  sees the open requests under Notifications › Requests and on the Search page, and can vote for them. The owner and
+  admins also see who asked, and answer them there. Notifications are turned on per device there or in Settings ›
   Account; they need the https address (see [below](#an-https-address-with-tailscale)), and on iPhone and iPad
   the Home Screen app, added from that address. They go through the browser maker's push service, encrypted end to end.
 - **On the TV:** the screen button on a movie, episode or in the player lists Chromecasts and Google TVs on the
@@ -88,7 +93,9 @@ lightcone-server status | setup-code | pair | reset-password <user> | logs [help
 lightcone-server restart | update | backup [file] | restore <file> | uninstall [--purge]
 ```
 
-Updates also run from Settings › Updates; a version that doesn't start is rolled back.
+Updates also run from Settings › Updates; a version that doesn't start is rolled back. Updates are
+found through `versions.json` on the `server-install` release, which each release refreshes; GitHub's API, with its
+60 requests an hour per network, is only used when that file can't be read.
 
 ## How it fits together
 

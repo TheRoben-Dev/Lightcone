@@ -3,10 +3,12 @@ using System.Text;
 
 namespace Lightcone.Web;
 
-/// <param name="AccountId">The account signed in on the device (null: paired, nobody picked yet).</param>
+/// <param name="AccountId">The account signed in on the device (null: nobody; whoever uses it next signs in).</param>
 /// <param name="Kind">"web" (browser or Home Screen app) or "app" (the native Lightcone app).</param>
 /// <param name="JellyfinTokenHash">For the native app: hash of the Jellyfin token it was given (the /jellyfin proxy accepts only those).</param>
-public sealed record PairedDevice(string Id, string Name, string TokenHash, DateTime Paired, DateTime LastSeen, string? AccountId = null, string Kind = "web", string? JellyfinTokenHash = null);
+/// <param name="Ready">For the native app, paired with someone's code: that account opens without its password, once.</param>
+public sealed record PairedDevice(string Id, string Name, string TokenHash, DateTime Paired, DateTime LastSeen, string? AccountId = null, string Kind = "web", string? JellyfinTokenHash = null,
+    string? Ready = null);
 
 /// <summary>
 /// Which devices may use this server. A device pairs once with a short code (shown in the server's
@@ -21,7 +23,7 @@ public sealed class Pairing
     private readonly string _file;
     private readonly object _gate = new();
     private List<PairedDevice> _devices;
-    private (string Code, DateTime Expires)? _code;
+    private List<(string Code, DateTime Expires, string? AccountId)> _codes = [];
     private int _failures;
     private DateTime _lockedUntil;
 
@@ -46,25 +48,27 @@ public sealed class Pairing
 
     /// <summary>
     /// A fresh 6-digit code. With no paired device yet the code doesn't expire, so the first device
-    /// can be set up whenever the person gets to it.
+    /// can be set up whenever the person gets to it. A code someone made signs the new device in as them.
     /// </summary>
-    public string NewCode()
+    public string NewCode(string? accountId = null)
     {
         lock (_gate)
         {
             var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("000000");
-            _code = (code, _devices.Count == 0 ? DateTime.MaxValue : DateTime.UtcNow + CodeLife);
+            _codes = _codes.Where(c => c.AccountId != accountId && c.Expires > DateTime.UtcNow && c.Code != code).ToList();
+            _codes.Add((code, _devices.Count == 0 ? DateTime.MaxValue : DateTime.UtcNow + CodeLife, accountId));
             return code;
         }
     }
 
+    /// <summary>The setup code, while it is good.</summary>
     public string? CurrentCode
     {
         get
         {
             lock (_gate)
             {
-                return _code is { } c && c.Expires > DateTime.UtcNow ? c.Code : null;
+                return _codes.FirstOrDefault(c => c.AccountId == null && c.Expires > DateTime.UtcNow).Code;
             }
         }
     }
@@ -82,8 +86,8 @@ public sealed class Pairing
             {
                 return PairResult.Locked;
             }
-            if (_code is not { } c || c.Expires < DateTime.UtcNow ||
-                !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(c.Code), Encoding.ASCII.GetBytes(code.Trim())))
+            var given = Encoding.ASCII.GetBytes(code.Trim());
+            if (_codes.FirstOrDefault(x => x.Expires > DateTime.UtcNow && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(x.Code), given)) is not { Code: not null } c)
             {
                 // Five wrong codes lock pairing for a minute: a 6-digit code can't be guessed.
                 if (++_failures >= 5)
@@ -94,10 +98,10 @@ public sealed class Pairing
                 return PairResult.Wrong;
             }
             _failures = 0;
-            _code = null;
+            _codes.Remove(c);
             token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
             var name = string.IsNullOrWhiteSpace(deviceName) ? "Device" : deviceName.Trim()[..Math.Min(deviceName.Trim().Length, 60)];
-            device = new PairedDevice(Guid.NewGuid().ToString("N")[..12], name, Hash(token), DateTime.UtcNow, DateTime.UtcNow);
+            device = new PairedDevice(Guid.NewGuid().ToString("N")[..12], name, Hash(token), DateTime.UtcNow, DateTime.UtcNow, c.AccountId);
             _devices.Add(device);
             Save();
             return PairResult.Ok;
@@ -144,8 +148,8 @@ public sealed class Pairing
         return token;
     }
 
-    /// <summary>Who uses a device now (Who's watching?), and for the native app the Jellyfin token it holds.</summary>
-    public PairedDevice? SetAccount(string id, string? accountId, string? jellyfinToken = null, string? kind = null)
+    /// <summary>The account signed in on a device, and for the native app the Jellyfin token it holds.</summary>
+    public PairedDevice? SetAccount(string id, string? accountId, string? jellyfinToken = null, string? kind = null, string? ready = null)
     {
         lock (_gate)
         {
@@ -157,6 +161,7 @@ public sealed class Pairing
             _devices[i] = _devices[i] with
             {
                 AccountId = accountId,
+                Ready = ready,
                 Kind = kind ?? _devices[i].Kind,
                 JellyfinTokenHash = jellyfinToken == null ? _devices[i].JellyfinTokenHash : Hash(jellyfinToken),
             };
@@ -180,18 +185,19 @@ public sealed class Pairing
         }
     }
 
-    /// <summary>Signs an account out everywhere (account deleted): its devices go back to Who's watching?.</summary>
+    /// <summary>Signs an account out everywhere (deleted, or its password was reset).</summary>
     public void ForgetAccount(string accountId)
     {
         lock (_gate)
         {
             for (var i = 0; i < _devices.Count; i++)
             {
-                if (_devices[i].AccountId == accountId)
+                if (_devices[i].AccountId == accountId || _devices[i].Ready == accountId)
                 {
-                    _devices[i] = _devices[i] with { AccountId = null, JellyfinTokenHash = null };
+                    _devices[i] = _devices[i] with { AccountId = null, JellyfinTokenHash = null, Ready = null };
                 }
             }
+            _codes.RemoveAll(c => c.AccountId == accountId);
             Save();
         }
     }

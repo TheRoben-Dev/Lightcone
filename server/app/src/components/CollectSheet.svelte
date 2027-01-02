@@ -2,6 +2,9 @@
   // Collections of your own: tick the ones a title belongs in, or start a new one with it.
   import { fold } from '../lib/motion';
   import { api, type MyCollection } from '../lib/api';
+  import { get } from '../lib/api';
+  import { listsApi, socialPaths, type SharedList } from '../lib/social.svelte';
+  import { tv } from '../lib/tv';
   import { app } from '../lib/store.svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
@@ -10,8 +13,27 @@
   let mine = $state<MyCollection[] | null>(null);
   let name = $state('');
   let busy = $state(false);
+  // Lists shared with friends that you may add to.
+  let shared = $state.raw<SharedList[]>([]);
+  let inList = $state.raw<Record<string, boolean>>({});
+  async function add(l: SharedList) {
+    if (!item || busy) return;
+    busy = true;
+    try {
+      await listsApi.put(l.id, item.id, true);
+      inList = { ...inList, [l.id]: true };
+      app.notify(`Added to ${l.name}`, 'good');
+      app.dirty++;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      busy = false;
+    }
+  }
   $effect(() => {
     if (!item) return;
+    inList = {};
+    if (!tv.on) get<SharedList[]>(socialPaths.lists()).then((l) => (shared = l.filter((x) => x.mayAdd))).catch(() => {});
     mine = null;
     name = '';
     api.myCollections(item.id).then((c) => (mine = c)).catch((e) => { mine = []; app.notify(e.message, 'error'); });
@@ -57,6 +79,12 @@
     {/each}
     {#if mine && !mine.length}<p transition:fold class="dim">No collections yet. Give your first one a name.</p>{/if}
   </div>
+  {#if shared.length}
+    <h3 class="dim">Shared lists</h3>
+    <div class="list">
+      {#each shared as l (l.id)}<button class="opt" disabled={inList[l.id]} onclick={() => add(l)}><span class="box" class:on={inList[l.id]}><Icon name={inList[l.id] ? 'check' : 'plus'} size={16} /></span><span class="n" translate="no">{l.name}</span><span class="dim small" translate="no">{l.mine ? '' : l.by.name}</span></button>{/each}
+    </div>
+  {/if}
   <form onsubmit={create}>
     <input class="input" placeholder="New collection" bind:value={name} maxlength="80" />
     <button class="btn primary" disabled={busy || !name.trim()}>Create</button>

@@ -78,7 +78,7 @@ done
 code="$(curl -s -o /dev/null -w '%{http_code}' "$URL/jellyfin/Plugins" -H "X-Emby-Authorization: $auth")"
 [ "$code" = 403 ] || fail "admin API through the proxy answered $code, not 403"
 
-step "Download the movie from the site"
+step "The site lists the movie and offers no download of it"
 mid=""
 for _ in $(seq 1 40); do
   mid="$(api GET /api/library/movie | python3 -c 'import json,sys; i=json.load(sys.stdin)["items"]; print(i[0]["id"] if i else "")')"
@@ -87,11 +87,8 @@ done
 [ -n "$mid" ] || fail "the site never listed the movie"
 mid2="$mid"   # $mid is reused below
 q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$mid")"
-api GET "/api/download?id=$q" -D "$WORK/head" -o "$WORK/film" || fail "download failed"
-grep -i '^content-disposition: attachment' "$WORK/head" || fail "download has no file name"
-cmp "$f" "$WORK/film" || fail "the downloaded file differs from the uploaded one"
-part="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-99' "$URL/api/download?id=$q")"
-[ "$part" = 206 ] || fail "a partial download answered $part, not 206"
+code="$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' "$URL/api/download?id=$q")"
+[ "$code" = 404 ] || fail "/api/download answered $code, not 404"
 
 step "Google Cast: a pretend Chromecast on the host is found through the helper and plays the movie"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/cast.key" -out "$WORK/cast.pem" -days 2 -subj /CN=cast 2>/dev/null
@@ -132,12 +129,104 @@ head -c "$half" "$f" | clip PATCH "/api/clips/uploads/$cid?offset=0" -H 'content
 clip GET "/api/clips/uploads/$cid" | grep -q "\"offset\":$half" || fail "clip resume offset"
 tail -c +$((half + 1)) "$f" | clip PATCH "/api/clips/uploads/$cid?offset=$half" -H 'content-type: application/octet-stream' --data-binary @- | grep -q '"url":"/clips/' || fail "clip didn't finish"
 for _ in $(seq 1 30); do api GET /api/clips | grep -q '"state":"ready"' && break; sleep 1; done
-api GET /api/clips | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin)["clips"]; assert len(c)==1 and c[0]["state"]=="ready" and c[0]["copy"] and c[0]["thumb"] and c[0]["game"]=="Warframe", c' || fail "clip wasn't prepared"
+api GET /api/clips | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin)["clips"]; assert len(c)==1 and c[0]["state"]=="ready" and not c[0]["copy"] and c[0]["original"]=="all" and c[0]["fileName"].endswith(".mp4") and c[0]["thumb"] and c[0]["game"]=="Warframe", c' || fail "clip wasn't prepared"
+# An AV1 clip, which the server makes into something every device plays.
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=3:size=2560x1440:rate=30 -f lavfi -i sine=duration=3 -c:v libsvtav1 -preset 12 -pix_fmt yuv420p -c:a aac /out/av1.mp4
+avup="$(clip POST /api/clips/uploads -H 'content-type: application/json' -d "{\"clientId\":\"ci-av1\",\"fileName\":\"av1.mp4\",\"size\":$(stat -c %s "$WORK/av1.mp4")}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+avid="$(clip PATCH "/api/clips/uploads/$avup?offset=0" -H 'content-type: application/octet-stream' --data-binary @"$WORK/av1.mp4" | python3 -c 'import json,sys; print(json.load(sys.stdin)["clip"]["id"])')"
+for _ in $(seq 1 60); do api GET "/api/clips/$avid" | grep -q '"state":"processing"' || break; sleep 1; done
+api GET "/api/clips/$avid" | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin); assert (c["state"],c["codec"],c["original"],c["height"])==("ready","h264","all",1080), c' || fail "the AV1 clip didn't become H.264"
+api GET "/api/clips/$avid/video" -o "$WORK/av1.back"; docker run --rm --entrypoint ffprobe -v "$WORK:/in:ro" "$IMAGE:$TAG" -v error -show_entries stream=codec_name -of csv=p=0 /in/av1.back | tr '\n' ' ' | grep -q 'h264 aac' || fail "the AV1 clip's file isn't H.264 with AAC"
+clip DELETE "/api/clips/$avid" >/dev/null
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/clips" -H "authorization: Bearer $ckey")" = 403 ] || fail "clip key could browse"
 curl -fsS "$URL/jellyfin/Users/$uid/Items?Recursive=true&searchTerm=CI%20clip" -H "X-Emby-Authorization: $auth" | grep -q '"TotalRecordCount":0' || fail "a clip reached Jellyfin"
 clipid="$(api GET /api/clips | python3 -c 'import json,sys; print(json.load(sys.stdin)["clips"][0]["id"])')"
 clip PATCH "/api/clips/$clipid" -H 'content-type: application/json' -d '{"private":true}' | grep -q '"private":true' || fail "clip key couldn't make its clip private"
 api GET /api/clips | grep -q "$clipid" || fail "the owner lost sight of a private clip"
+
+step "A screenshot with a caption, sent the same way"
+clip GET /api/clips/connection | grep -q '"screenshots":true' || fail "the server doesn't say it takes screenshots"
+python3 - "$WORK/shot.png" <<'PY'
+import struct, sys, zlib
+w, h = 1600, 900
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 120)) for y in range(h))
+part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+PY
+shotup="$(clip POST /api/clips/uploads -H 'content-type: application/json' -d "{\"clientId\":\"ci-shot\",\"fileName\":\"shot.png\",\"size\":$(stat -c %s "$WORK/shot.png"),\"description\":\"Two moons, nobody home\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+shotid="$(clip PATCH "/api/clips/uploads/$shotup?offset=0" -H 'content-type: application/octet-stream' --data-binary @"$WORK/shot.png" | python3 -c 'import json,sys; c=json.load(sys.stdin)["clip"]; assert c["kind"]=="screenshot" and c["url"]=="/social/shot/"+c["id"] and c["description"]=="Two moons, nobody home", c; print(c["id"])')" || fail "the screenshot didn't arrive"
+for _ in $(seq 1 30); do api GET "/api/clips/$shotid" | grep -q '"state":"ready"' && break; sleep 1; done
+api GET "/api/clips/$shotid" | tee /dev/stderr | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["state"]=="ready" and c["thumb"] and c["width"]==1600, c' || fail "the screenshot wasn't prepared"
+api GET "/api/clips/$shotid/picture?full=true" -o "$WORK/shot.back"; cmp "$WORK/shot.png" "$WORK/shot.back" || fail "the full-size screenshot isn't the original"
+api GET "/api/social/feed?kind=screenshots" | grep -q "$shotid" || fail "the screenshot isn't in the feed"
+api GET /api/clips | grep -q "$shotid" && fail "a screenshot is on the Clips page"
+clip DELETE "/api/clips/$shotid" >/dev/null || fail "the key couldn't delete its screenshot"
+
+step "A friend signs up, follows, and only sees what they may"
+F="$WORK/friend.jar"
+friend() { local m="$1" p="$2"; shift 2; curl -fsS -b "$F" -c "$F" -X "$m" "$URL$p" -H 'content-type: application/json' "$@"; }
+fcode() { curl -s -o /dev/null -w '%{http_code}' -b "$F" -c "$F" "$@"; }
+[ "$(fcode -X POST "$URL/api/signup" -H 'content-type: application/json' -d '{"username":"friend","password":"1234","deviceName":"CI"}')" = 400 ] || fail "a four-digit password was accepted"
+friend POST /api/signup -d '{"username":"friend","displayName":"Friend","password":"violet-tractor","deviceName":"CI"}' | grep -q '"username":"friend"' || fail "sign-up didn't work"
+[ "$(fcode "$URL/api/admin/accounts")" = 403 ] || fail "a new account reached the user list"
+friend GET /api/clips | grep -q "$clipid" && fail "a private clip showed up for someone else"
+api PATCH "/api/clips/$clipid" -d '{"private":false}' >/dev/null
+friend GET /api/clips | grep -q "$clipid" || fail "a public clip is missing for a friend"
+api PUT /api/social/me -d '{"private":true}' >/dev/null || fail "couldn't make the page private"
+friend GET /api/clips | grep -q "$clipid" && fail "a private page's clip showed up in Clips"
+fid="$(api GET /api/admin/accounts | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d if isinstance(d,list) else d["accounts"]; print(next(a["id"] for a in d if a["username"]=="friend"))')"
+temp="$(api POST "/api/admin/accounts/$fid/reset" -d '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["password"])')"
+[ "$(fcode "$URL/api/clips")" = 401 ] || fail "a reset didn't sign the person out"
+friend POST /api/login -d "{\"username\":\"friend\",\"password\":\"$temp\",\"deviceName\":\"CI\"}" >/dev/null || fail "the reset password doesn't work"
+[ "$(fcode "$URL/api/clips")" = 403 ] || fail "got in without picking a password"
+friend POST /api/me/password -d '{"password":"orange-lighthouse"}' >/dev/null || fail "couldn't pick a password"
+friend GET /api/clips >/dev/null || fail "still locked out after picking a password"
+api PUT /api/social/me -d '{"private":false}' >/dev/null
+
+step "Who may add what, notifications, and a vote on what to remove"
+[ "$(fcode -X POST "$URL/api/media/uploads" -H 'content-type: application/json' -d '{"name":"x.mkv","size":10,"kind":"movie"}')" = 403 ] || fail "a new account could add a movie"
+friend POST /api/clips/code -d '{}' | grep -q '"code"' || fail "a new account can't share game clips"
+api GET /api/notices | grep -q '"kind":"joined"' || fail "the owner wasn't told about the new account"
+friend POST "/api/clips/$clipid/comments" -d '{"text":"Nice one"}' >/dev/null
+api GET /api/notices | grep -q '"text":"Nice one"' || fail "no notification for a comment"
+space="$(api GET /api/admin/space)"; echo "$space"
+tid="$(python3 -c 'import json,sys; t=[x for x in json.load(sys.stdin)["titles"] if x["kind"]=="movie"]; assert t and t[0]["size"]>1000 and t[0]["itemId"], t; print(t[0]["id"])' <<<"$space")" || fail "sizes are missing"
+pid="$(api POST /api/admin/polls -d "{\"ids\":[\"$tid\"],\"days\":1}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+friend GET /api/notices | grep -q '"polls":1' || fail "the poll didn't reach a member"
+friend POST "/api/polls/$pid/vote" -d "{\"ids\":[\"$tid\"]}" | grep -q '"voted":1' || fail "voting didn't work"
+api DELETE "/api/admin/polls/$pid" >/dev/null
+
+step "Friends on a title's page, a covered spoiler, and a title sent to a friend"
+oid="$(api GET /api/me | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+friend POST "/api/social/people/$oid/follow" -d '{"on":true}' >/dev/null
+about_q="$(friend GET /api/library/movie | python3 -c 'import json,sys,urllib.parse as u; i=json.load(sys.stdin)["items"][0]; print(i["id"]); print(u.urlencode({"id":i["id"],"kind":"movie","title":i["title"],"year":i["year"]}))')"
+sent_id="$(head -1 <<<"$about_q")"; about_q="$(tail -1 <<<"$about_q")"
+api POST /api/social/reviews -d "{\"itemId\":\"$sent_id\",\"stars\":4,\"text\":\"The gardener did it\",\"share\":true,\"spoiler\":true}" >/dev/null || fail "couldn't share a review"
+friend GET "/api/social/about?$about_q" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["stars"]==4 and d["reviews"][0]["cover"], d' || fail "the friend's page doesn't show the covered review"
+friend POST /api/social/send -d "{\"to\":[\"$oid\"],\"itemId\":\"$sent_id\",\"note\":\"Watch this\"}" | grep -q '"sent":1' || fail "couldn't send a title"
+api GET /api/messages | grep -q '"text":"Watch this"' || fail "the title didn't arrive"
+[ "$(fcode -X POST "$URL/api/messages/$oid" -H 'content-type: application/json' -d '{"text":"Hi"}')" = 403 ] || fail "wrote to someone who doesn't follow back"
+api POST "/api/social/people/$fid/follow" -d '{"on":true}' >/dev/null
+api POST "/api/messages/$fid" -d "{\"text\":\"On it\",\"itemId\":\"$sent_id\"}" | grep -q '"mine":true' || fail "couldn't write back"
+friend GET "/api/messages/$oid" | python3 -c 'import json,sys; d=json.load(sys.stdin); m=d["messages"]; assert d["may"] and [x["text"] for x in m]==["Watch this","On it"] and m[0]["mine"] and m[1]["title"]["url"], d' || fail "the chat isn't the same for both"
+friend GET /api/messages | grep -q '"unread":1' || fail "the answer isn't counted as unread"
+
+step "A shared list, a tag in a clip, an answer, an award and the top shelf"
+said_id="$(api GET "/api/clips/$clipid/comments" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d if isinstance(d,list) else d["comments"])[0]["id"])')"
+api POST "/api/clips/$clipid/comments" -d "{\"text\":\"Thanks @friend\",\"to\":\"$said_id\"}" >/dev/null || fail "couldn't answer a comment"
+friend GET /api/notices | grep -q '"kind":"reply"' || fail "the answer wasn't announced"
+friend POST /api/awards -d "{\"about\":\"clip:$clipid\",\"kind\":\"drop\"}" | grep -q '"left":4' || fail "couldn't give an award"
+api GET /api/notices | grep -qF '"gifts":[{"kind":"drop"' || fail "the award isn't in the notifications"
+[ "$(fcode -X POST "$URL/api/awards" -H 'content-type: application/json' -d "{\"about\":\"clip:$clipid\",\"kind\":\"drop\"}")" = 409 ] || fail "the same award went through twice"
+api PUT "/api/clips/$clipid/with" -d "{\"people\":[\"$fid\"]}" | grep -q '"username":"friend"' || fail "couldn't tag a friend"
+friend GET "/api/social/people/friend" | grep -q "$clipid" && fail "a tagged clip showed without a yes"
+friend POST "/api/clips/$clipid/with/me" -d '{"state":"shown"}' | grep -q '"tagged":"shown"' || fail "couldn't say yes to a tag"
+friend POST /api/social/shelf -d "{\"about\":\"clip:$clipid\",\"on\":true}" | grep -q '"pinned":true' || fail "couldn't pin a clip"
+friend GET "/api/social/people/friend" | grep -q "$clipid" || fail "the pinned clip isn't on the page"
+list_id="$(api POST /api/social/lists -d "{\"name\":\"CI list\",\"helpers\":[\"$fid\"]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+friend POST "/api/social/lists/$list_id/titles" -d "{\"itemId\":\"$sent_id\",\"on\":true}" | grep -q '"count":1' || fail "a friend couldn't add to a shared list"
+friend GET /api/social/lists | grep -q "$list_id" || fail "the shared list is missing"
+api DELETE "/api/social/lists/$list_id" >/dev/null || fail "couldn't delete a list"
 
 step "A local folder outside /srv, /mnt and /media, unreadable at first"
 LOCAL=/data/lc-local/Movies
@@ -218,6 +307,40 @@ jf /Plugins/4b9ed42f-5185-48b5-9803-6ff2989014c4/Configuration | python3 -c 'imp
 # The person's own Jellyfin user must be allowed to search (Jellyfin refuses it by default).
 jitem="${mid2##*:}"
 curl -fsS "$URL/jellyfin/Items/$jitem/RemoteSearch/Subtitles/eng" -H "X-Emby-Authorization: $auth" | grep -q '^\[' || fail "Jellyfin refused the subtitle search"
+
+step "Shrinking a film in a folder that was shared read-only"
+install -d -m 755 "$LOCAL/Heavy Testreel (2015)"
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=12:size=1920x1080:rate=24 \
+  -f lavfi -i sine=frequency=300:duration=12 -f lavfi -i sine=frequency=900:duration=12 -map 0 -map 1 -map 2 -c:v libx264 -preset ultrafast -b:v 30M -minrate 30M -maxrate 30M -bufsize 30M -x264-params nal-hrd=cbr \
+  -c:a:0 flac -c:a:1 ac3 -metadata:s:a:0 language=eng -metadata:s:a:1 language=swe /out/big.mkv
+big="$LOCAL/Heavy Testreel (2015)/Heavy Testreel (2015).mkv"; cp "$WORK/big.mkv" "$big"; chmod 644 "$big"; was="$(stat -c %s "$big")"
+api POST /api/admin/scan >/dev/null 2>&1 || docker exec lightcone-jellyfin curl -fsS -X POST -H "X-Emby-Token: $jkey" http://127.0.0.1:8096/Library/Refresh
+film=""
+for _ in $(seq 1 60); do
+  api POST /api/refresh >/dev/null || true
+  film="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Testreel" in i["title"]), ""))')"
+  [ -n "$film" ] && break; sleep 3
+done
+[ -n "$film" ] || fail "the site never listed the big film"
+api POST /api/watched -d "{\"id\":\"$film\",\"on\":true}" >/dev/null
+pick="{\"titles\":[{\"id\":\"${film##*:}\"}],\"target\":\"720\",\"password\":\"PW\"}"
+[ "$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X POST "$URL/api/admin/shrink" -H 'content-type: application/json' -d "${pick/PW/wrong}")" = 403 ] || fail "shrunk without the password"
+[ "$(fcode -X POST "$URL/api/admin/shrink" -H 'content-type: application/json' -d "${pick/PW/orange-lighthouse}")" = 403 ] || fail "a member could shrink files"
+api POST /api/admin/shrink/plan -d "$pick"; echo
+api POST /api/admin/shrink -d "${pick/PW/ci-password-1}" >/dev/null || fail "shrinking didn't start"
+for _ in $(seq 1 120); do state="$(api GET /api/admin/shrink | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][0]; print(j["state"], j["error"] or "")')"; case "$state" in done*|failed*|skipped*) break ;; esac; sleep 2; done
+[ "${state%% *}" = done ] || fail "shrinking ended as: $state"
+now="$(stat -c %s "$big")"; echo "$was bytes before, $now after"
+[ "$now" -lt $((was / 2)) ] || fail "the film isn't smaller"
+[ -z "$(find "$LOCAL" -name '.lightcone-*')" ] || fail "a half-made copy stayed behind"
+codecs="$(docker run --rm --entrypoint ffprobe -v "$LOCAL:/in:ro" "$IMAGE:$TAG" -v error -show_entries stream=codec_name,height -of csv=p=0 "/in/Heavy Testreel (2015)/Heavy Testreel (2015).mkv" | tr '\n' ' ')"
+[ "$codecs" = "hevc,720 eac3 ac3 " ] || fail "the smaller copy has: $codecs"
+for _ in $(seq 1 30); do
+  api POST /api/refresh >/dev/null || true
+  after="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"]+" "+str(i["watched"]) for i in json.load(sys.stdin)["items"] if "Testreel" in i["title"]), ""))')"
+  [ "$after" = "$film True" ] && break; sleep 2
+done
+[ "$after" = "$film True" ] || fail "the film lost its place or its history: $after"
 
 step "Deleting a film from a local folder that was shared read-only"
 [ "$(stat -c %U "$LOCAL/Sintel (2010)")" = root ] || fail "the test folder should belong to someone else"

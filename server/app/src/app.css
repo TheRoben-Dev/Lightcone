@@ -23,6 +23,8 @@
   font-display: swap;
   unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
 }
+@font-face { font-family: 'League Gothic'; src: url('/fonts/LeagueGothic.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'League Gothic'; src: url('/fonts/LeagueGothic-ext.woff2') format('woff2'); font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF; }
 /* Only the characters of the labels in lib/anime.ts (seasons and genres on the paper strips). */
 @font-face { font-family: 'Zen Labels'; src: url('/fonts/ZenKakuGothicNew-labels.woff2') format('woff2'); font-weight: 900; font-display: swap; }
 @font-face { font-family: 'Inter'; src: url('/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
@@ -236,6 +238,17 @@ html[data-theme='polygon'] {
 html[data-theme='dossier'] {
   --hand: 'Instrument Serif', serif;
 }
+/* The Watchlist's shelves: walnut in Lightcone's own theme, the panels' colour in the others. Spines are
+   lettered in a narrow face in every theme, as print on a case: a wide one cuts ordinary titles short. */
+:root {
+  --plank: linear-gradient(color-mix(in srgb, var(--panel-hi) 80%, var(--text)), var(--panel-hi) 9%, var(--panel));
+  --plank-lip: color-mix(in srgb, var(--panel-hi) 60%, var(--text));
+  --spine: 'League Gothic', 'Arial Narrow', var(--font);
+}
+html[data-theme='lightcone'] {
+  --plank: linear-gradient(#7a5a50, #4a332f 10%, #33221f 85%, #1a100f);
+  --plank-lip: #94705f;
+}
 .dim {
   color: var(--dim);
 }
@@ -248,6 +261,40 @@ html[data-theme='dossier'] {
 }
 .scroll-x::-webkit-scrollbar {
   display: none;
+}
+/* Sideways rows with a mouse (lib/sideways.ts): arrows where there is more, and dragging. */
+.side-go { display: none; }
+[data-sideways] { user-select: none; -webkit-user-select: none; }
+.side-drag { scroll-snap-type: none !important; cursor: grabbing; }
+.side-drag * { cursor: grabbing !important; }
+@media (hover: hover) {
+  html:not(.tv) .side-go.more {
+    position: absolute;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 999px;
+    background: var(--panel-hi);
+    color: var(--text);
+    border: 1px solid var(--line);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    transition: opacity 0.15s, background-color 0.15s;
+  }
+  html:not(.tv) .side-go.low { width: 34px; height: 34px; opacity: 1; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
+  html:not(.tv) .side-go.near,
+  html:not(.tv) .side-go:hover { opacity: 1; }
+  html:not(.tv) .side-go:hover { background: var(--line); }
+  /* Buttons fade out under the arrow rather than being cut off. */
+  html:not(.tv) .side-low { --l: 0px; --r: 0px; }
+  html:not(.tv) .side-low.side-before { --l: 64px; }
+  html:not(.tv) .side-low.side-after { --r: 64px; }
+  html:not(.tv) .side-low:is(.side-before, .side-after) {
+    -webkit-mask-image: linear-gradient(to right, transparent calc(var(--l) * 0.4), #000 var(--l), #000 calc(100% - var(--r)), transparent calc(100% - var(--r) * 0.4));
+    mask-image: linear-gradient(to right, transparent calc(var(--l) * 0.4), #000 var(--l), #000 calc(100% - var(--r)), transparent calc(100% - var(--r) * 0.4));
+  }
 }
 
 /* The light on the cover under the cursor (lib/tilt.ts). */
@@ -370,6 +417,15 @@ html.tv.reduce-motion .pad-focus,
 html.tv.reduce-motion .tile.pad-focus {
   animation: none;
   transform: none;
+}
+html.tv .book.pad-focus {
+  outline: none !important;
+  box-shadow: none;
+}
+html.tv .book.pad-focus .face,
+html.tv .book.pad-focus .spine {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 /* TVs crop the picture's edges (overscan): keep everything inside the title-safe area. */
 html.tv {

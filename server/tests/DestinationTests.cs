@@ -6,6 +6,13 @@ public class DestinationTests
     private static Destination D(string type, string path, long? free, bool writable = true) =>
         new(type, type, path, free, 1L << 40, false, writable);
 
+    [Theory]
+    [InlineData("Heat (1995).mkv", true)]
+    [InlineData("Heat (1995).en.srt", true)]
+    [InlineData("Artist/Album/01 Song.flac", false)]
+    [InlineData("song.mp3", false)]
+    public void Films_and_subtitles_can_be_added_but_not_music(string name, bool allowed) => Assert.Equal(allowed, Ingest.Allowed(name));
+
     [Fact]
     public void PicksTheFolderWithTheMostRoom()
     {

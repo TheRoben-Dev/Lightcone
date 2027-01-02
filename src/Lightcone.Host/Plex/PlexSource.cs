@@ -182,19 +182,19 @@ public sealed class PlexSource : IMediaSource
         }
     }
 
-    /// <summary>Plex keeps user ratings out of 10: one star is 2.</summary>
-    public async Task RateAsync(MediaItem item, int stars, CancellationToken ct = default)
+    /// <summary>Plex keeps user ratings out of 10 too.</summary>
+    public async Task RateAsync(MediaItem item, int points, CancellationToken ct = default)
     {
         if (Base is not { } b)
         {
             return;
         }
         var url = string.Create(CultureInfo.InvariantCulture,
-            $"{b}/:/rate?key={RatingKey(item.Id)}&identifier=com.plexapp.plugins.library&rating={(stars <= 0 ? -1 : stars * 2)}");
+            $"{b}/:/rate?key={RatingKey(item.Id)}&identifier=com.plexapp.plugins.library&rating={(points <= 0 ? -1 : points)}");
         try
         {
             await _client.SendAsync(HttpMethod.Put, url, _entry.AccessToken, ct);
-            AppLog.Info($"plex {Name}: rated {item.Id} {stars}/5");
+            AppLog.Info($"plex {Name}: rated {item.Id} {points}/10");
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or PlexAuthException)
         {

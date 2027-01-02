@@ -5,27 +5,34 @@
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import { app } from '../lib/store.svelte';
+  import { notices } from '../lib/notices.svelte';
+  import { messages } from '../lib/messages.svelte';
+  import { openPerson } from '../lib/social.svelte';
 
-  let { title, actions }: { title: string; actions?: Snippet } = $props();
+  let { title, actions, back }: { title: string; actions?: Snippet; /** A page a level down: where its Back leads when there's nothing to go back to. */ back?: string } = $props();
 </script>
 
 <header class="ph">
-  <h1 class="label">{title}</h1>
+  <div class="name">
+    {#if back}<button class="btn round ghost" onclick={() => app.back(back)} aria-label="Back"><Icon name="back" /></button>{/if}
+    <h1 class="label">{title}</h1>
+  </div>
   <div class="act">
     {#if actions}{@render actions()}{/if}
     {#if app.size === 'compact'}
-      {#if app.account?.mayUpload}
-        <button transition:fold class="btn round ghost" onclick={() => app.navigate('/add')} aria-label="Add media"><Icon name="upload" /></button>
-      {/if}
-      <button transition:fold class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>
+      <button transition:fold class="btn round ghost bell" onclick={() => messages.open()} aria-label="Messages" aria-haspopup="dialog"><Icon name="mail" />{#if messages.unread}<span transition:fold class="count">{messages.unread > 99 ? '99+' : messages.unread}</span>{/if}</button>
+      <button transition:fold class="btn round ghost bell" onclick={() => (app.notices = true)} aria-label="Notifications" aria-haspopup="dialog"><Icon name="bell" />{#if notices.count}<span transition:fold class="count">{notices.count > 99 ? '99+' : notices.count}</span>{/if}</button>
+      {#if !back}<button transition:fold class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>{/if}
       {#if app.account}
-        <button transition:fold class="btn round ghost" onclick={() => (app.switching = true)} aria-label="Switch profile"><Avatar account={app.account} size={30} /></button>
+        <button transition:fold class="btn round ghost" onclick={() => openPerson(app.account!)} aria-label="My page"><Avatar account={app.account} size={30} /></button>
       {/if}
     {/if}
   </div>
 </header>
 
 <style>
+  .bell { position: relative; }
+  .count { position: absolute; top: 1px; left: calc(50% + 2px); min-width: 18px; padding: 0 5px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
   .ph {
     display: flex;
     align-items: center;
@@ -47,9 +54,11 @@
     .ph { padding-top: calc(26px + var(--safe-top)); padding-bottom: 18px; }
     h1 { font-size: 34px; }
   }
+  .name { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .act {
     display: flex;
     gap: 6px;
     align-items: center;
   }
+  @media (max-width: 599px) { .act { gap: 0; } }
 </style>

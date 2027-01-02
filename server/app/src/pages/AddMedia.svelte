@@ -44,8 +44,8 @@
       return { kind: 'auto' };
     }
   })();
-  let kind = $state<UploadKind>(saved.kind);
-  let chosen = $state<Partial<Record<LibraryType, string | null>>>({ movies: saved.movies, tvshows: saved.tvshows, music: saved.music });
+  let kind = $state<UploadKind>(['movie', 'episode'].includes(saved.kind) ? saved.kind : 'auto');
+  let chosen = $state<Partial<Record<LibraryType, string | null>>>({ movies: saved.movies, tvshows: saved.tvshows });
 
   async function loadDests() {
     try {
@@ -66,19 +66,18 @@
     return c && list.some((d) => d.path === c && d.writable) ? c : (best[t] ?? list[0]?.path ?? null);
   };
   const typesFor = (k: UploadKind): LibraryType[] =>
-    k === 'movie' ? ['movies'] : k === 'episode' ? ['tvshows'] : k === 'music' ? ['music'] : ['movies', 'tvshows'];
+    k === 'movie' ? ['movies'] : k === 'episode' ? ['tvshows'] : ['movies', 'tvshows'];
   const kinds = $derived<{ k: UploadKind; label: string }[]>([
     { k: 'auto', label: 'Auto-detect' },
     { k: 'movie', label: 'Movie' },
     { k: 'episode', label: 'TV show' },
-    ...(ofType('music').length ? [{ k: 'music' as UploadKind, label: 'Music' }] : []),
   ]);
-  const typeLabel: Record<LibraryType, string> = { movies: 'Movies', tvshows: 'TV shows', music: 'Music' };
+  const typeLabel: Record<LibraryType, string> = { movies: 'Movies', tvshows: 'TV shows' };
   const missing = $derived(dests ? typesFor(kind).filter((t) => !ofType(t).length) : []);
   const ready = $derived(!!dests && typesFor(kind).some((t) => pathFor(t)));
 
   function target(): UploadTarget {
-    return { kind, movies: pathFor('movies'), tvshows: pathFor('tvshows'), music: pathFor('music') };
+    return { kind, movies: pathFor('movies'), tvshows: pathFor('tvshows') };
   }
   function save() {
     try {
@@ -268,8 +267,8 @@
   >
     <div class="cone" aria-hidden="true"></div>
     <Icon name="upload" size={34} />
-    <h2>{kind === 'movie' ? 'Drop movies here' : kind === 'episode' ? 'Drop episodes or a season folder here' : kind === 'music' ? 'Drop music here' : 'Drop movies and episodes here'}</h2>
-    <p class="dim">{kind === 'music' ? 'Artist and album folders are kept as they are.' : 'Lightcone recognises each file, names it properly and files it in the folder picked above.'} Files go straight to that drive, and an upload picks up where it stopped.</p>
+    <h2>{kind === 'movie' ? 'Drop movies here' : kind === 'episode' ? 'Drop episodes or a season folder here' : 'Drop movies and episodes here'}</h2>
+    <p class="dim">Lightcone recognises each file, names it properly and files it in the folder picked above. Files go straight to that drive, and an upload picks up where it stopped.</p>
     <div class="btns">
       <button class="btn primary" onclick={() => fileInput.click()}><Icon name="plus" size={18} />Choose files</button>
       <button class="btn" onclick={() => folderInput.click()}><Icon name="folder" size={18} />Choose a folder</button>

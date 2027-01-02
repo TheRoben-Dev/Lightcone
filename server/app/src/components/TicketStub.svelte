@@ -7,11 +7,13 @@
   import Cover from './Cover.svelte';
   import { clock, locale } from '../lib/i18n.svelte';
   import type { Ticket } from '../lib/api';
+  import { fillOf, starsOf } from '../lib/stars';
+  import Star from './Star.svelte';
   import { app } from '../lib/store.svelte';
 
   // brief: the day without the clock time, for tickets in a list. An empty `when` or a 0 number
   // (watched, but nobody knows when) leaves that part off.
-  let { ticket, stars = ticket.stars, small = false, brief = false }: { ticket: Ticket; stars?: number; small?: boolean; brief?: boolean } = $props();
+  let { ticket, points = ticket.points, small = false, brief = false }: { ticket: Ticket; points?: number; small?: boolean; brief?: boolean } = $props();
 
   let root: HTMLDivElement;
   let left: HTMLDivElement;
@@ -42,10 +44,10 @@
 
   const when = $derived(new Date(ticket.when));
   const dateText = $derived(
-    (ticket.when
+    (ticket.hidden ? '' : ticket.when
       ? when.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) +
         (brief || ticket.marked ? '' : '  ·  ' + clock(when))
-      : 'Some other time') + (ticket.runtime ? `  ·  ${fmtRuntime(ticket.runtime)}` : ''),
+      : 'Some other time') + (ticket.runtime ? `${ticket.hidden ? '' : '  ·  '}${fmtRuntime(ticket.runtime)}` : ''),
   );
   const light = $derived(app.theme.light);
 
@@ -117,9 +119,9 @@
         <div class="title" translate="no">{ticket.title}{ticket.year ? ` (${ticket.year})` : ''}</div>
         <div class="line">{dateText}</div>
         {#if ticket.seat}<div class="seat">{ticket.seat.toUpperCase()}</div>{/if}
-        <div class="stars" aria-label="{stars} of 5 stars">
+        <div class="stars" role="img" aria-label="{starsOf(points)} of 5 stars">
           {#each [1, 2, 3, 4, 5] as n}
-            <svg viewBox="0 0 24 24" class:on={n <= stars}><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.2 1.3-6.6-4.9-4.6 6.6-.8z" /></svg>
+            <Star fill={fillOf(points, n)} />
           {/each}
         </div>
         {#if ticket.number}<div class="no">No. {String(ticket.number).padStart(6, '0')}</div>{/if}
@@ -272,17 +274,10 @@
     margin-top: 1.6cqw;
     display: flex;
     gap: 0.9cqw;
+    --s: max(13px, 3cqw);
+    --star-off: rgba(42, 31, 26, 0.16);
   }
-  .stars svg {
-    width: max(13px, 3cqw);
-    height: max(13px, 3cqw);
-    fill: rgba(42, 31, 26, 0.16);
-    transition: fill 0.25s, transform 0.3s var(--ease);
-  }
-  .stars svg.on {
-    fill: var(--accent);
-    transform: scale(1.06);
-  }
+  .stars :global(svg.on) { transform: scale(1.06); }
   .no {
     position: absolute;
     right: 0;

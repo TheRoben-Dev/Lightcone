@@ -24,10 +24,12 @@ RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim
 # ffmpeg is for the browser apps (Jellyfin does the transcoding for the native app). The Intel/AMD
-# VA-API drivers are there so hardware conversion works once /dev/dri is passed in.
-RUN apt-get update \
+# VA-API drivers are there so hardware conversion works once /dev/dri is passed in. Intel's comes from
+# non-free: the free build can't write H.265 on 6th to 10th generation chips, which the space saver needs.
+RUN sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl mesa-va-drivers \
- && if [ "$(dpkg --print-architecture)" = amd64 ]; then apt-get install -y --no-install-recommends intel-media-va-driver; fi \
+ && if [ "$(dpkg --print-architecture)" = amd64 ]; then apt-get install -y --no-install-recommends intel-media-va-driver-non-free; fi \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=server /out /app
 COPY --from=app /src/server/app/dist /app/wwwroot

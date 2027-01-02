@@ -4,15 +4,16 @@
   // rounded black plastic with the sleeve inside it. No 3D layers, blur or movement, so a shelf of them stays cheap on a phone.
   import Cover from './Cover.svelte';
   // `label`: a Japanese paper strip (an obi) round the front case, as anime releases have.
-  let { covers, label }: { covers: string[]; label?: string } = $props();
+  // `single`: one case by itself, filling the width.
+  let { covers, label, single = false }: { covers: string[]; label?: string; single?: boolean } = $props();
   // Back to front, so the front case paints last.
   const cases = $derived(covers.slice(0, 3).map((src, i) => ({ src, i })).reverse());
   let broken = $state<Record<string, boolean>>({});
 </script>
 
-<div class="bundle" class:two={cases.length === 2} aria-hidden="true">
+<div class="bundle" class:single class:two={cases.length === 2} aria-hidden="true">
   {#each cases as c (c.i)}
-    <span class="case c{c.i}">{#if !broken[c.src]}<Cover src={c.src} onerror={() => (broken[c.src] = true)} />{/if}{#if label && c.i === 0}<span class="obi"><b lang="ja" translate="no" class:long={label.length > 6}>{label}</b></span>{/if}</span>
+    <span class="case c{c.i}">{#if c.src && !broken[c.src]}<Cover src={c.src} onerror={() => (broken[c.src] = true)} />{/if}{#if label && c.i === 0}<span class="obi"><b lang="ja" translate="no" class:long={label.length > 6}>{label}</b></span>{/if}</span>
   {/each}
 </div>
 
@@ -37,6 +38,8 @@
   .c2 { left: 34%; top: 5%; transform: rotate(8deg); }
   .two .c0 { left: 9%; transform: rotate(-3deg); }
   .two .c1 { left: 32%; transform: rotate(7deg); }
+  .single { aspect-ratio: 135 / 190; }
+  .single .c0 { left: 0; top: 0; width: 100%; }
   /* The sleeve, with the black frame of the case showing all round. */
   .case :global(.cover > img) {
     position: absolute;

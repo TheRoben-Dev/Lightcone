@@ -2,8 +2,9 @@
   // One remembered film: its ticket, your stars, the day you saw it, and a note to yourself.
   import { fold } from '../lib/motion';
   import { onDestroy } from 'svelte';
-  import { api, elsewhere, type Ticket } from '../lib/api';
+  import { api, elsewhere, type Item, type Ticket } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
+  import { writeReview } from '../lib/actions';
   import { tv } from '../lib/tv';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
@@ -23,7 +24,7 @@
   const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const day = $derived(iso(new Date(ticket.when)));
 
-  async function save(b: { stars?: number; note?: string; when?: string }) {
+  async function save(b: { points?: number; note?: string; when?: string }) {
     try {
       onsaved(await api.saveMemory({ id: ticket.itemId, number: ticket.number, ...b }));
       return true;
@@ -52,8 +53,18 @@
   }
   onDestroy(saveNote);
 
+  async function review() {
+    await saveNote();
+    const t = ticket; // gone once this closes
+    onclose();
+    writeReview({ id: t.itemId, title: t.title, kind: 'movie' } as Item, t);
+  }
+  function go(path: string) {
+    onclose();
+    app.navigate(path);
+  }
   function rate(n: number) {
-    void save({ stars: n });
+    void save({ points: n });
   }
   // Only films Lightcone doesn't have: their ticket is all there is to undo. Asked twice, for the note's sake.
   let sure = $state(false);
@@ -87,7 +98,7 @@
   <div class="mem">
     <TicketStub {ticket} brief={app.size === 'compact'} />
     <div class="rate">
-      <Stars value={ticket.stars} size={30} onrate={rate} />
+      <Stars value={ticket.points} size={30} onrate={rate} />
       {#if !tv.on}
         <label transition:fold class="day dim">Watched on <input type="date" class="date" value={day} max={iso(new Date())} onchange={redate} /></label>
       {/if}
@@ -99,14 +110,15 @@
     </div>
     <div class="actions">
       {#if ticket.inLibrary}
-        <button transition:fold class="btn" onclick={() => { onclose(); app.navigate(`/play/${encodeURIComponent(ticket.itemId)}?start=0`); }}><Icon name="replay" size={18} />Watch again</button>
+        <button transition:fold class="btn" onclick={() => go(`/play/${encodeURIComponent(ticket.itemId)}?start=0`)}><Icon name="replay" size={18} />Watch again</button>
       {/if}
       {#if ticket.inLibrary || elsewhere(ticket)}
-        <button transition:fold class="btn" onclick={() => { onclose(); app.navigate(itemPath(ticket.itemId)); }}>Movie page</button>
+        <button transition:fold class="btn" onclick={() => go(itemPath(ticket.itemId))}>Movie page</button>
       {/if}
       {#if elsewhere(ticket)}
         <button transition:fold class="btn ghost" onclick={remove}>{sure ? 'Remove for good?' : 'Remove'}</button>
       {/if}
+      {#if !tv.on}<button class="btn" onclick={review}><Icon name="send" size={18} />Review</button>{/if}
       <button class="btn primary done" onclick={onclose}>Done</button>
     </div>
   </div>

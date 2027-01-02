@@ -20,6 +20,58 @@ clean_leftovers() {
 }
 running() { docker inspect -f '{{.Config.Image}}' lightcone-server 2>/dev/null | sed -n 's/.*:\([^:/]*\)$/\1/p'; }
 
+# newest_version <stable|test> <installed version>: prints the version to run, never an older one than installed.
+# Asks versions.json on the rolling server-install release, which isn't under GitHub's API limit (60 requests an
+# hour for a whole network); the API is only the way out when that file can't be read. GitHub lists releases in no
+# dependable order (test.9 came before test.20), so the numbers decide. The same function is in server/install.sh and
+# server/deploy/lightcone-server; server/tests/versions.sh checks that they match.
+newest_version() {
+  python3 -I - "$REPO" "$1" "${2:-}" <<'PY'
+import json, re, sys, time, urllib.error, urllib.request
+repo, channel, installed = sys.argv[1:4]
+
+def key(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-test\.(\d+))?", v or "")
+    return tuple(int(x) for x in m.groups()[:3]) + (int(m[4]) if m[4] else float("inf"),) if m else ()
+
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "lightcone-server"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+def from_file():
+    try:
+        v = get(f"https://github.com/{repo}/releases/download/server-install/versions.json")[channel]["version"]
+        return v if key(v) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+def from_api():
+    for page in (1, 2, 3):
+        releases = get(f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}")
+        found = [r["tag_name"][8:] for r in releases if r["tag_name"].startswith("server-v") and not r["draft"]]
+        found = [v for v in found if key(v) and (channel == "test" or "-test" not in v)]
+        if found or len(releases) < 100:
+            return max(found, key=key, default=None)
+
+try:
+    newest = from_file() or from_api()
+except urllib.error.HTTPError as e:
+    if e.code in (403, 429) and e.headers.get("x-ratelimit-remaining") == "0":
+        at = time.strftime("%H:%M", time.localtime(int(e.headers.get("x-ratelimit-reset") or time.time() + 3600)))
+        sys.exit(f"GitHub only answers a number of questions an hour from one network, and yours has used them up. Try again after {at}.")
+    sys.exit(f"GitHub answered with error {e.code}. Try again in a while.")
+except (OSError, ValueError) as e:
+    sys.exit(f"Couldn't reach GitHub: {e}")
+if not newest:
+    sys.exit(f"No Lightcone Server release found on the {channel} channel.")
+if key(installed) > key(newest):
+    print(f"The newest {channel} version is {newest}, older than {installed} which you have. Keeping {installed}.", file=sys.stderr)
+    newest = installed
+print(newest)
+PY
+}
+
 usage() {
   cat <<EOF
 Usage: lightcone-server <command>
@@ -82,10 +134,9 @@ case "$cmd" in
     need_root "$cmd"
     channel="$(envval LIGHTCONE_CHANNEL)"
     [ "${1:-}" = "--channel" ] && channel="${2:-stable}"
+    case "${channel:-stable}" in stable|test) ;; *) die "--channel is stable or test." ;; esac
     say "Checking for the newest ${channel:-stable} version"
-    tags="$(for page in 1 2 3; do curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" || exit 1; done | grep -o '"tag_name": *"server-v[^"]*"' | sed 's/.*"server-v\([^"]*\)"/\1/')" || die "Couldn't reach GitHub."
-    if [ "$channel" = test ]; then latest="$(echo "$tags" | head -1)"; else latest="$(echo "$tags" | grep -v -- -test | head -1)"; fi
-    [ -n "$latest" ] || die "No release found."
+    latest="$(newest_version "${channel:-stable}" "$(envval LIGHTCONE_TAG)")" || exit 1   # it has said why
     if [ "$latest" = "$(envval LIGHTCONE_TAG)" ]; then
       run="$(running)"
       if [ -z "$run" ] || [ "$run" = "$latest" ]; then say "Already on $latest."; exit 0; fi

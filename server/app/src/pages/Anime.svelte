@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { sideways } from '../lib/sideways';
   import { appear, flow, fold } from '../lib/motion';
   /** How far down each list was drawn when it was left. */
   const drawn = new Map<string, number>();
@@ -201,7 +202,7 @@
 {:else if section === 'series'}
   <div in:appear class="bar">
     <h2 class="label">{on === 'All' ? 'All series' : on}<span class="n">{list.length.toLocaleString(locale())}</span></h2>
-    <div class="scroll-x filters" role="group" aria-label="Show">
+    <div class="scroll-x filters" use:sideways role="group" aria-label="Show">
       {#each shown as f (f)}<button class="chip" class:on={on === f} aria-pressed={on === f} onclick={() => { filter = f; limit = PART; }}>{f}</button>{/each}
     </div>
     <button class="chip sort" onclick={() => (sheet = true)} aria-label="Sort by"><Icon name="sort" size={17} /><span>{sorts[sort] ?? sort}</span><span class="dim">{desc ? '↓' : '↑'}</span></button>
@@ -249,7 +250,7 @@
   {#if airs}
     <section transition:fold class="shelf">
       <h2 class="label">Airing this week</h2>
-      <div class="week scroll-x">
+      <div class="week scroll-x" use:sideways>
         {#each week as d (d.day)}
           <div class="day" class:none={!d.shows.length} class:now={d.day === today}>
             <b><span class="wd" translate="no">{d.name}</span>{#if d.day === today}<span transition:fold class="tag">Today</span>{/if}</b>
@@ -269,7 +270,7 @@
     {#if of.length}
       <section transition:fold class="shelf">
         <h2 class="label">{title}</h2>
-        <div class="track scroll-x">
+        <div class="track scroll-x" use:sideways>
           {#each of as g (g.id)}
             <div class="cell"><CaseTile covers={g.covers} strip={g.jp} label={g.label} count={g.items.length} onpress={() => open(g.kind, g.id)} /></div>
           {/each}

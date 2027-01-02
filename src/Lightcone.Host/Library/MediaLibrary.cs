@@ -97,7 +97,7 @@ public sealed partial class MediaLibrary
     /// <summary>Episodes to pass over when picking what plays next (filler someone chose to skip).</summary>
     public Func<MediaItem, bool>? PassOver { get; set; }
 
-    private bool Wanted(MediaItem episode) => PassOver?.Invoke(episode) != true;
+    public bool Wanted(MediaItem episode) => PassOver?.Invoke(episode) != true;
 
     private bool Visible(MediaItem i) => _music || !i.IsMusic;
 
@@ -346,16 +346,34 @@ public sealed partial class MediaLibrary
     /// A show's episodes by season, in order: numbered seasons, then episodes without a season,
     /// then specials (season 0) last, as most apps list them.
     /// </summary>
-    public IReadOnlyList<ShowSeason> Seasons(MediaItem show) =>
-        Children(show.Id).GroupBy(e => e.Season)
+    public IReadOnlyList<ShowSeason> Seasons(MediaItem show)
+    {
+        var groups = Children(show.Id).GroupBy(e => e.Season)
             .OrderBy(g => g.Key switch { null => 1, 0 => 2, _ => 0 }).ThenBy(g => g.Key)
-            .Select(g =>
+            .Select(g => (Number: g.Key, Title: NameOf(g), Episodes: g.OrderBy(e => e.Index ?? int.MaxValue).ThenBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase).ToList()))
+            .ToList();
+        return groups.Select(g => new ShowSeason(g.Number, Title(g.Number, g.Title), g.Episodes, g.Episodes.Select(e => e.SeasonPosterUrl).FirstOrDefault(u => u != null))).ToList();
+
+        // The name most of its episodes carry.
+        static string? NameOf(IEnumerable<MediaItem> episodes) =>
+            episodes.Select(e => e.SeasonTitle).OfType<string>().GroupBy(t => t).MaxBy(t => t.Count())?.Key;
+
+        // A server names an episode's season after the folder it is in: a special (S00E01) kept in the
+        // "Season 1" folder says "Season 1". The number decides, so that name goes to the real one only.
+        string Title(int? number, string? name)
+        {
+            var plain = number switch { 0 => "Specials", { } n => $"Season {n}", null => "Episodes" };
+            if (name == null || name == plain)
             {
-                var eps = g.OrderBy(e => e.Index ?? int.MaxValue).ThenBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
-                var title = eps.Select(e => e.SeasonTitle).FirstOrDefault(t => t != null)
-                    ?? g.Key switch { 0 => "Specials", { } n => $"Season {n}", null => "Episodes" };
-                return new ShowSeason(g.Key, title, eps, eps.Select(e => e.SeasonPosterUrl).FirstOrDefault(u => u != null));
-            }).ToList();
+                return plain;
+            }
+            var borrowed = number is null or 0
+                ? groups.Any(o => o.Number is > 0 && (o.Title == name || name == $"Season {o.Number}"))
+                : groups.Any(o => o.Number is > 0 && o.Number != number && name == $"Season {o.Number}");
+            var numbered = number == 0 && name.StartsWith("Season ", StringComparison.OrdinalIgnoreCase) && int.TryParse(name.AsSpan(7), out var said) && said > 0;
+            return borrowed || numbered ? plain : name;
+        }
+    }
 
     /// <summary>
     /// What "play" on a show or album starts: the one in progress, else the first not watched
@@ -446,6 +464,78 @@ public sealed partial class MediaLibrary
     public bool IsWatched(MediaItem item) => Progress.IsWatched(item.Id) || SourceOf(item)?.ServerWatched(item.Id) == true;
 
     public bool IsWatched(string id) => Find(id) is { } item ? IsWatched(item) : Progress.IsWatched(id);
+
+    /// <summary>
+    /// Whether there is nothing left to see: a show by its episodes, whatever its own mark says (an episode
+    /// unmarked or added since counts). Specials and filler someone passes over don't hold it open.
+    /// </summary>
+    public bool Seen(MediaItem item)
+    {
+        if (item.Kind != MediaKind.Show || Children(item.Id) is not { Count: > 0 } all)
+        {
+            return IsWatched(item);
+        }
+        var any = false;
+        foreach (var e in all)
+        {
+            if (!e.Playable || e.Season == 0)
+            {
+                continue;
+            }
+            if (!IsWatched(e))
+            {
+                if (Wanted(e))
+                {
+                    return false;
+                }
+                continue;
+            }
+            any = true;
+        }
+        return any || all.All(e => !e.Playable || e.Season == 0) && all.Any(e => e.Playable) && all.All(e => !e.Playable || IsWatched(e));
+    }
+
+    /// <summary>Whether any of it was watched or begun.</summary>
+    public bool Started(MediaItem item) =>
+        item.Kind == MediaKind.Show ? Children(item.Id).Any(e => e.Playable && (IsWatched(e) || PositionOf(e) != null)) : IsWatched(item) || PositionOf(item) != null;
+
+    /// <summary>
+    /// Takes the mark off a show kept on this device. Its server works its own out from the episodes, and
+    /// telling it would unmark every one of them.
+    /// </summary>
+    public void ForgetMark(MediaItem show)
+    {
+        if (Progress.IsWatched(show.Id))
+        {
+            Progress.SetWatched(show.Id, false);
+            Touch();
+        }
+    }
+
+    private static string ContinueKey(MediaItem item) => item.Kind == MediaKind.Episode && item.ParentId is { } show ? show : item.Id;
+
+    /// <summary>
+    /// Takes a title (an episode's whole show) out of Continue watching, or puts it back. Nothing about what was
+    /// watched changes, and it returns by itself once more of it is watched, on any device.
+    /// </summary>
+    public void SetContinue(MediaItem item, bool on)
+    {
+        Lists.SetPutAway(ContinueKey(item), on ? null : DateTime.UtcNow);
+        Touch();
+    }
+
+    /// <summary>False for what was taken out of Continue watching and not watched since.</summary>
+    public bool OnContinue(MediaItem item)
+    {
+        var key = ContinueKey(item);
+        if (Lists.PutAway(key) is not { } at)
+        {
+            return true;
+        }
+        var parts = item.Kind is MediaKind.Episode or MediaKind.Show ? Children(key) : [item];
+        return parts.Any(i => Progress.Get(i.Id)?.At > at || Progress.WatchedAt(i.Id) > at
+            || SourceOf(i) is { } s && (s.ServerProgress(i.Id)?.At > at || s.ServerWatched(i.Id) == true && s.ServerLastViewed(i.Id) > at));
+    }
 
     /// <summary>Something a Home row shows changed outside the library (a new ticket stub): remembered rows are worked out again.</summary>
     public void Touch() => Interlocked.Increment(ref _version);
@@ -542,8 +632,8 @@ public sealed partial class MediaLibrary
     }
 
     /// <summary>Seek bar thumbnails for an item, when its server has them (after <see cref="PrepareAsync"/>).</summary>
-    /// <summary>Saves a 1–5 star rating on the item's server (Plex user rating, Jellyfin like / dislike).</summary>
-    public Task RateAsync(MediaItem item, int stars, CancellationToken ct = default) => SourceOf(item)?.RateAsync(item, stars, ct) ?? Task.CompletedTask;
+    /// <summary>Saves a rating of 1 to 10 points on the item's server (Plex user rating, Jellyfin like / dislike).</summary>
+    public Task RateAsync(MediaItem item, int points, CancellationToken ct = default) => SourceOf(item)?.RateAsync(item, points, ct) ?? Task.CompletedTask;
 
     public SeekPreview? PreviewOf(MediaItem item) => SourceOf(item)?.PreviewOf(item.Id);
 
@@ -586,7 +676,7 @@ public sealed partial class MediaLibrary
     {
         var rows = new List<HomeRow>();
         // In progress first, then the next episode of shows being watched.
-        var resume = InProgress().Concat(UpNext()).DistinctBy(i => i.Id).Take(perRow).ToList();
+        var resume = InProgress().Concat(UpNext()).DistinctBy(i => i.Id).Where(OnContinue).Take(perRow).ToList();
         if (resume.Count > 0)
         {
             rows.Add(new HomeRow("continue", "Continue watching", resume, Wide: true));
@@ -882,6 +972,10 @@ public sealed partial class MediaLibrary
             }
             var sources = fromTags.Select(t => t.SourceName).Concat(info.Select(m => m.Source.Name)).Distinct().ToList();
             var list = members.ToList();
+            if (list.DistinctBy(m => (m.Kind, Fold(m.Title), m.Year)).Count() < 2)
+            {
+                continue;  // one title (also when two libraries have it) is no collection; it's back once there's another
+            }
             serverSets.Add(list.Select(m => m.Id).ToHashSet());
             Add(ServerPrefix + Slug(name), name, list, string.Join(", ", sources), first?.Summary, keepOrder: keepOrder,
                 posterUrl: info.Select(m => m.Meta.PosterUrl).FirstOrDefault(p => p != null));
@@ -1020,19 +1114,16 @@ public sealed partial class MediaLibrary
     }
 
     /// <summary>
-    /// The collections holding <paramref name="of"/> titles as rows, one per kind: yours, the
-    /// servers', franchises, directors, genres, decades (empty ones left out).
+    /// The collections holding <paramref name="of"/> titles as rows: yours, series (the servers'
+    /// and the franchises Lightcone finds), directors, genres, decades (empty ones left out).
     /// </summary>
     public IReadOnlyList<HomeRow> CollectionShelves(MediaKind of)
     {
         var all = Collections(of).Where(c => !AllAnime(c.Id)).ToList();
-        var server = all.Where(c => ShelfOf(c.Id) == "server").ToList();
-        var servers = server.SelectMany(c => c.SourceName.Split(", ")).Distinct().ToList();
         var shelves = new (string Id, string Title)[]
         {
             ("yours", "Your collections"),
-            ("server", servers.Count == 1 ? $"From {servers[0]}" : "From your servers"),
-            ("franchise", "Franchises"),
+            ("series", "Collections"),
             ("director", "Directors"),
             ("genre", "Genres"),
             ("decade", "Decades"),
@@ -1040,7 +1131,9 @@ public sealed partial class MediaLibrary
         var rows = new List<HomeRow>();
         foreach (var (id, title) in shelves)
         {
-            var items = all.Where(c => ShelfOf(c.Id) == id).ToList();
+            var items = id == "series"
+                ? OnePerSeries(all.Where(c => ShelfOf(c.Id) is "server" or "franchise")).OrderBy(c => SortTitle(c.Title), StringComparer.CurrentCultureIgnoreCase).ToList()
+                : all.Where(c => ShelfOf(c.Id) == id).ToList();
             if (items.Count > 0)
             {
                 rows.Add(new HomeRow("collections:" + id, title, items));
@@ -1049,10 +1142,22 @@ public sealed partial class MediaLibrary
         return rows;
     }
 
+    /// <summary>
+    /// A server's "Dune Collection" and the franchise "Dune" are the same series: the one with the
+    /// most titles stays, the server's when they have as many.
+    /// </summary>
+    private IEnumerable<MediaItem> OnePerSeries(IEnumerable<MediaItem> collections) =>
+        collections.GroupBy(c => ShelfOf(c.Id) is "server" or "franchise" ? SeriesTail.Replace(Fold(c.Title), "") : c.Id)
+            .Select(g => g.OrderByDescending(c => CollectionItems(c.Id).Count).ThenBy(c => ShelfOf(c.Id) == "server" ? 0 : 1).First());
+
+    /// <summary>What the movie databases end a series' name with (English and Swedish).</summary>
+    private static readonly System.Text.RegularExpressions.Regex SeriesTail = new(
+        @"[\s:–—-]+(collection|samling|samlingen)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     private bool AllAnime(string collectionId) => Anime != null && CollectionItems(collectionId) is { Count: > 0 } items && items.All(IsAnime);
 
     /// <summary>Collections with nothing but anime in them (they're left out of the Movies and Shows shelves).</summary>
-    public IReadOnlyList<MediaItem> AnimeCollections() => Collections().Where(c => !IsFestival(c.Id) && AllAnime(c.Id)).ToList();
+    public IReadOnlyList<MediaItem> AnimeCollections() => OnePerSeries(Collections().Where(c => !IsFestival(c.Id) && AllAnime(c.Id))).ToList();
 
     /// <summary>Server collections and franchises a title is in (what its page shows as "In …").</summary>
     public IReadOnlyList<MediaItem> SeriesWith(MediaItem item)

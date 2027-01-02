@@ -2,14 +2,19 @@ import { clock, locale, t } from './i18n.svelte';
 // Shared game clips: their own list and their own endpoints, apart from the media library, and the
 // queue for clips added in the browser (Savefile sends its clips straight to the server).
 import { del, get, patch, post, put, deviceCaps } from './api';
+import type { Given } from './awards.svelte';
+import type { By, Named } from './social.svelte';
 
 export interface Clip {
   id: string;
+  /** A screenshot has a picture instead of a video. It lives in Social and on its owner's page, not under Clips. */
+  kind: 'clip' | 'screenshot';
   url: string;
   title: string;
   /** False when the title is made up from the game's name. */
   named: boolean;
   game?: string | null;
+  /** What was written with it. */
   description?: string | null;
   tags: string[];
   /** Only you see it. */
@@ -18,7 +23,7 @@ export interface Clip {
   mine: boolean;
   captured: string;
   added: string;
-  by: { id: string; name: string; color: number };
+  by: { id: string; name: string; username?: string | null; color: number; picture?: string | null };
   via?: string | null;
   size: number;
   duration: number;
@@ -41,14 +46,21 @@ export interface Clip {
   comments: number;
   /** The latest two comments, oldest first. */
   lately: ClipComment[];
+  awards: Given[];
+  /** Who was playing along. */
+  with: By[];
+  /** You were tagged: "asked" until you say whether it shows on your page too. */
+  tagged?: 'asked' | 'shown' | 'quiet' | null;
+  /** On your top shelf. */
+  pinned: boolean;
   deleted?: string | null;
   goneAt?: string | null;
 }
-export interface ClipComment { id: string; text: string; at: string; by: { id: string; name: string; color: number }; mine: boolean; canDelete: boolean }
+export interface ClipComment { id: string; /** What an award for it is given to. */ about: string; /** The comment it answers. */ to?: string | null; mentions: Named[]; awards: Given[]; text: string; at: string; by: { id: string; name: string; username?: string | null; color: number; picture?: string | null }; mine: boolean; canDelete: boolean }
 export interface ClipList { enabled: boolean; mayShare: boolean; maxBytes: number; extensions: string[]; clips: Clip[] }
-export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number }
+export interface ClipKey { id: string; app: string; device: string; account?: string | null; created: string; lastUsed?: string | null; sent: number; shots: number }
 export interface ClipAdmin {
-  enabled: boolean; folder?: string | null; maxBytes: number; online: boolean; free?: number | null; used: number; count: number; deleted: number; systemDisk: boolean;
+  enabled: boolean; folder?: string | null; maxBytes: number; online: boolean; free?: number | null; used: number; older: number; count: number; shots: number; deleted: number; systemDisk: boolean;
   suggestions: { path: string; free?: number | null; network: boolean }[];
 }
 
@@ -60,7 +72,9 @@ export const clipsApi = {
   restore: (id: string) => post<Clip>(`/api/clips/${id}/restore`),
   like: (id: string, on: boolean) => post<Clip>(`/api/clips/${id}/like`, { on }),
   comments: (id: string) => get<ClipComment[]>(`/api/clips/${id}/comments`),
-  comment: (id: string, text: string) => post<Clip>(`/api/clips/${id}/comments`, { text }),
+  comment: (id: string, text: string, to?: string) => post<Clip>(`/api/clips/${id}/comments`, { text, to }),
+  tag: (id: string, people: string[]) => put<Clip>(`/api/clips/${id}/with`, { people }),
+  answerTag: (id: string, state: 'shown' | 'quiet' | 'off') => post<Clip>(`/api/clips/${id}/with/me`, { state }),
   uncomment: (id: string, comment: string) => del<Clip>(`/api/clips/${id}/comments/${comment}`),
   batch: (ids: string[], action: 'delete' | 'restore' | 'private' | 'public' | 'game', game?: string) => post<{ done: string[]; skipped: number; problem?: string | null }>('/api/clips/batch', { ids, action, game }),
   deleted: () => get<Clip[]>('/api/clips/deleted'),
@@ -75,7 +89,7 @@ export const clipsApi = {
 export function sourceOf(c: Clip): string | null {
   const caps = deviceCaps();
   const own = c.original === 'all' || (c.original === 'some' && ((c.codec === 'hevc' && caps.hevc) || (c.codec === 'av1' && caps.av1)));
-  if (own) return `/api/clips/${c.id}/video`;
+  if (own) return `/api/clips/${c.id}/video?v=${c.size}`;
   return c.copy ? `/api/clips/${c.id}/video?copy=true` : null;
 }
 
@@ -244,8 +258,13 @@ export function nameOf(c: Clip): string {
   if (c.named) return c.title;
   const d = new Date(c.captured), now = new Date();
   const day = d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
-  return `${c.game ?? t('Clip')} · ${day}, ${clock(d)}`;
+  return `${c.game ?? t(isShot(c) ? 'Screenshot' : 'Clip')} · ${day}, ${clock(d)}`;
 }
+export const isShot = (c: Clip) => c.kind === 'screenshot';
+/** What it says under it: its title, else the caption, else the game and the time. */
+export const lineOf = (c: Clip) => (c.named ? c.title : c.description || nameOf(c));
+/** "3 clips · 1 screenshot" */
+export const countOf = (clips: number, shots: number) => [clips || !shots ? t(clips === 1 ? '1 clip' : `${clips} clips`) : '', shots ? t(shots === 1 ? '1 screenshot' : `${shots} screenshots`) : ''].filter(Boolean).join(' · ');
 
 export function ago(iso: string): string {
   const d = new Date(iso);

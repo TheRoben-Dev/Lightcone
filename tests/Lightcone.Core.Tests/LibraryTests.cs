@@ -54,6 +54,31 @@ public class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void SpecialsInASeasonFolderAreNotNamedAfterIt()
+    {
+        static MediaItem Ep(int? season, int index, string? name) => new()
+        {
+            Id = $"x:{season}:{index}:{name}", Title = $"E{index}", Kind = MediaKind.Episode, SourceId = "x", SourceName = "x", ParentId = "x:show", Season = season, Index = index, SeasonTitle = name, PlayUrl = "x",
+        };
+        static string[] Titles(params MediaItem[] eps)
+        {
+            var show = new MediaItem { Id = "x:show", Title = "Show", Kind = MediaKind.Show, SourceId = "x", SourceName = "x" };
+            var lib = new MediaLibrary(new ProgressStore(Path.Combine(Path.GetTempPath(), $"lc-{Guid.NewGuid():N}.json")));
+            lib.Add(new CollectionsWatchlistTests.ListSource([show, .. eps]));
+            return lib.Seasons(show).Select(s => s.Title).ToArray();
+        }
+
+        // Jellyfin names S00E01 in the "Season 1" folder "Season 1".
+        Assert.Equal(["Season 1", "Season 2", "Specials"], Titles(Ep(0, 1, "Season 1"), Ep(1, 1, "Season 1"), Ep(2, 1, "Season 2")));
+        Assert.Equal(["Season 2", "Specials"], Titles(Ep(0, 1, "Season 1"), Ep(2, 1, "Season 2")));
+        Assert.Equal(["Season 1", "Episodes"], Titles(Ep(null, 1, "Season 1"), Ep(1, 1, "Season 1")));
+        Assert.Equal(["Season 1", "Season 2"], Titles(Ep(1, 1, "Season 1"), Ep(2, 1, "Season 1"), Ep(2, 2, "Season 1")));
+        // Names of their own stay, and one stray file doesn't rename a season.
+        Assert.Equal(["Book One: Water", "Book Two: Earth", "Shorts"], Titles(Ep(1, 1, "Book One: Water"), Ep(2, 1, "Season 9"), Ep(2, 2, "Book Two: Earth"), Ep(2, 3, "Book Two: Earth"), Ep(0, 1, "Shorts")));
+        Assert.Equal(["Season 1"], Titles(Ep(null, 1, "Season 1")));
+    }
+
+    [Fact]
     public void ShowsGroupEpisodesBySeasonWithSpecialsLast()
     {
         var lib = Demo();

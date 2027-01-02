@@ -46,6 +46,58 @@ note() { printf '    %s\n' "$*"; }
 die() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 envval() { grep -E "^$1=" "$INSTALL/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 
+# newest_version <stable|test> <installed version>: prints the version to run, never an older one than installed.
+# Asks versions.json on the rolling server-install release, which isn't under GitHub's API limit (60 requests an
+# hour for a whole network); the API is only the way out when that file can't be read. GitHub lists releases in no
+# dependable order (test.9 came before test.20), so the numbers decide. The same function is in server/install.sh and
+# server/deploy/lightcone-server; server/tests/versions.sh checks that they match.
+newest_version() {
+  python3 -I - "$REPO" "$1" "${2:-}" <<'PY'
+import json, re, sys, time, urllib.error, urllib.request
+repo, channel, installed = sys.argv[1:4]
+
+def key(v):
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-test\.(\d+))?", v or "")
+    return tuple(int(x) for x in m.groups()[:3]) + (int(m[4]) if m[4] else float("inf"),) if m else ()
+
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "lightcone-server"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+def from_file():
+    try:
+        v = get(f"https://github.com/{repo}/releases/download/server-install/versions.json")[channel]["version"]
+        return v if key(v) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+def from_api():
+    for page in (1, 2, 3):
+        releases = get(f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}")
+        found = [r["tag_name"][8:] for r in releases if r["tag_name"].startswith("server-v") and not r["draft"]]
+        found = [v for v in found if key(v) and (channel == "test" or "-test" not in v)]
+        if found or len(releases) < 100:
+            return max(found, key=key, default=None)
+
+try:
+    newest = from_file() or from_api()
+except urllib.error.HTTPError as e:
+    if e.code in (403, 429) and e.headers.get("x-ratelimit-remaining") == "0":
+        at = time.strftime("%H:%M", time.localtime(int(e.headers.get("x-ratelimit-reset") or time.time() + 3600)))
+        sys.exit(f"GitHub only answers a number of questions an hour from one network, and yours has used them up. Try again after {at}.")
+    sys.exit(f"GitHub answered with error {e.code}. Try again in a while.")
+except (OSError, ValueError) as e:
+    sys.exit(f"Couldn't reach GitHub: {e}")
+if not newest:
+    sys.exit(f"No Lightcone Server release found on the {channel} channel.")
+if key(installed) > key(newest):
+    print(f"The newest {channel} version is {newest}, older than {installed} which you have. Keeping {installed}.", file=sys.stderr)
+    newest = installed
+print(newest)
+PY
+}
+
 [ "$(id -u)" -eq 0 ] || die "Run this with sudo."
 command -v systemctl >/dev/null || die "Lightcone Server needs a systemd-based Linux (Ubuntu Server or Debian)."
 command -v apt-get >/dev/null || die "This installer is for Ubuntu and Debian. Other distros: see server/README.md."
@@ -105,11 +157,12 @@ if [ -n "$LOCAL" ]; then
     cp "$LOCAL/$f" "$INSTALL/$f"
   done
 else
-  say "Finding the newest $CHANNEL version"
-  tags="$(for page in 1 2 3; do curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" || exit 1; done | grep -o '"tag_name": *"server-v[^"]*"' | sed 's/.*"server-v\([^"]*\)"/\1/')" || die "Couldn't reach GitHub."
-  if [ "$CHANNEL" = test ]; then VERSION="$(echo "$tags" | head -1)"; else VERSION="$(echo "$tags" | grep -v -- -test | head -1)"; fi
-  [ -n "$VERSION" ] || die "No Lightcone Server release found${CHANNEL:+ on the $CHANNEL channel}."
-  VERSION="${TAG:-$VERSION}"
+  if [ -n "$TAG" ]; then
+    VERSION="$TAG"
+  else
+    say "Finding the newest $CHANNEL version"
+    VERSION="$(newest_version "$CHANNEL" "$(envval LIGHTCONE_TAG)")" || exit 1   # it has said why
+  fi
   note "Lightcone Server $VERSION"
   base="https://github.com/$REPO/releases/download/server-v$VERSION"
   for f in compose.yml compose.gpu.yml compose.nvidia.yml lightcone-host.py lightcone-server; do

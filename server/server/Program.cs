@@ -54,7 +54,16 @@ var monitorTokens = new MonitorTokens(Path.Combine(opts.DataDir, "monitor-tokens
 var tmdb = new Tmdb(http, opts.DataDir, opts.CacheDir, server.MetadataLanguage, server.MetadataCountry,
     Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_API"), Environment.GetEnvironmentVariable("LIGHTCONE_TMDB_IMAGES"));
 var push = new WebPush(http, opts.DataDir);
-var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households);
+var notices = new Notices(Path.Combine(opts.DataDir, "notices.json"));
+var messages = new Messages(Path.Combine(opts.DataDir, "messages"));
+notices.MoveSent((to, n) =>
+{
+    if (n.People is [var from, ..] && accounts.Get(from) != null && accounts.Get(to) != null)
+    {
+        messages.Import(to, from, n);
+    }
+});
+var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households, notices);
 var animeLists = new AnimeLists(http, opts.DataDir, opts.CacheDir, Environment.GetEnvironmentVariable("LIGHTCONE_ANIME_LISTS"));
 var anime = new Anime(animeLists, tmdb, discover, opts.CacheDir);
 households.Opened = anime.Attach;
@@ -67,9 +76,14 @@ animeLists.Changed += () =>
 };
 var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
 var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
+var social = new Social(opts.DataDir);
 clips.Start();
-var googleCast = new GoogleCast(opts, hostHelper, http);
-var ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys);
+var googleCast = new GoogleCast(opts, hostHelper, http) { Settle = discover.SettleAsync };
+ServerContext? ctxs = null;
+ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Live(), discover,
+    new Polls(Path.Combine(opts.DataDir, "polls.json")), new Space(jellyfin, accounts),
+    new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")),
+    new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)));
 
 if (!accounts.Any)
 {
@@ -247,13 +261,19 @@ app.Use(async (ctx, next) =>
     var account = accounts.Get(device.AccountId);
     if (account == null)
     {
-        if (!ServerContext.IsProfilePath(path))
+        if (!ServerContext.IsSignedOutPath(path))
         {
             ctx.Response.StatusCode = 401;
             await ctx.Response.WriteAsJsonAsync(new { error = "no-account" });
             return;
         }
         await next();
+        return;
+    }
+    if (account.NeedsPassword && !ServerContext.IsPasswordPath(path))
+    {
+        ctx.Response.StatusCode = 403;
+        await ctx.Response.WriteAsJsonAsync(new { error = "set-password" });
         return;
     }
     if (ServerContext.IsAdminPath(path, ctx.Request.Method) && !account.IsAdmin)
@@ -293,11 +313,10 @@ app.MapGet("/api/state", () => Results.Ok(new
     sources = Cur.Host.Library.Sources.Where(s => s.Id is not (MediaLibrary.WatchlistSourceId or MediaLibrary.CollectionSourceId))
         .Select(s => new { s.Id, s.Name, s.Type, s.Status, s.Online, items = s.Items.Count }),
     plex = new { signedIn = Cur.Host.Plex.Account.SignedIn, name = Cur.Host.Plex.Account.Name },
-    music = Cur.Host.Settings.MusicTab,
     libraryVersion = Cur.Host.Library.StateVersion,
 }));
 
-// No Ticket box row here: the site keeps the tickets on its Memories page (the native app still shows it).
+// No Ticket box row here: the site keeps the tickets on its Scrapbook page (the native app still shows it).
 app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows(Cur.Host.Settings.HomeOrder, Cur.Host.Settings.HomeHidden)
     .Where(r => r.Id != "tickets").Select(Cur.Map.Row)));
 
@@ -326,6 +345,10 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         return await discover.PageAsync(id, ct);
     }
     var item = Cur.Host.Library.Find(id);
+    if (item is { IsMusic: true })
+    {
+        return Results.NotFound();
+    }
     if (item == null)
     {
         // A trailer or other extra: just the item, to play.
@@ -360,18 +383,15 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         item = Cur.Map.Item(item),
         show = show == null ? null : Cur.Map.Item(show),
         seasons = item.Kind == MediaKind.Show ? Cur.Host.Library.Seasons(item).Select(Cur.Map.Season) : null,
-        children = item.Kind is MediaKind.Collection or MediaKind.Album or MediaKind.Artist
-            ? Cur.Map.Items(item.Kind == MediaKind.Collection ? Cur.Host.Library.CollectionItems(item.Id) : Cur.Host.Library.Children(item.Id))
-            : null,
+        children = item.Kind is MediaKind.Collection ? Cur.Map.Items(Cur.Host.Library.CollectionItems(item.Id)) : null,
         nextEpisode = item.Kind is MediaKind.Episode && Cur.Host.Library.NextAfter(item) is { } ne ? Cur.Map.Item(ne) : null,
-        next = item.Kind is MediaKind.Show or MediaKind.Collection or MediaKind.Album && Cur.Host.Library.NextToPlay(item) is { } n ? Cur.Map.Item(n) : null,
+        next = item.Kind is MediaKind.Show or MediaKind.Collection && Cur.Host.Library.NextToPlay(item) is { } n ? Cur.Map.Item(n) : null,
         people = details?.People.Take(30).Select(Cur.Map.Person),
         extras = details?.Extras.Take(12).Select(e => Cur.Map.Extra(e, _ => Cur.H.Extras.Register(item, e).Id)),
         similar = Cur.Map.Items(similar),
         series = item.Kind is MediaKind.Movie ? Cur.Map.Items(Cur.Host.Library.SeriesWith(item)) : null,
         markers = item.Playable ? Cur.Host.Library.MarkersOf(item) : null,
         canCast = Cur.Host.Library.CanCast(item) || item is { Playable: true, Kind: MediaKind.Movie or MediaKind.Episode },
-        canDownload = LibraryApi.CanDownload(item),
         recap = RecapFor(item),
         trivia = await TriviaFor(item, ct),
     });
@@ -382,7 +402,16 @@ app.MapGet("/api/watchlist", async (CancellationToken ct) =>
 {
     // First: a saved title that has landed in the library moves over to its library entry.
     var saved = await discover.WatchlistAsync(ct);
-    return Results.Ok(new { items = Cur.Map.Items(Cur.Host.Library.Watchlist()), offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()), saved });
+    var items = Cur.Map.Items(Cur.Host.Library.Watchlist());
+    return Results.Ok(new
+    {
+        items,
+        offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()),
+        saved,
+        // Why a title is there, by its id: the day it was saved, who sent it, how many people asked for it.
+        about = WatchlistNotes.For(items.Concat(saved).ToList(), id => Cur.Host.Library.Lists.AddedToWatchlist(id), discover.VotesFor,
+            MessagesApi.SentTo(ctxs!, Cur.Account), who => SocialApi.By(ctxs!, who)),
+    });
 });
 app.MapGet("/api/collections", (string? kind) =>
     Results.Ok(Cur.Map.Items(Cur.Host.Library.Collections(Enum.TryParse<MediaKind>(kind, true, out var k) ? k : null))));
@@ -407,15 +436,38 @@ app.MapPost("/api/watched", async (WatchedBody b, CancellationToken ct) =>
     {
         return Results.NotFound();
     }
-    if (item.Kind is MediaKind.Show && b.On)
+    if (b.Season is { } key && (item.Kind != MediaKind.Show || Cur.Host.Library.Seasons(item).All(x => x.Key != key)))
     {
-        foreach (var e in Cur.Host.Library.Seasons(item).SelectMany(s => s.Episodes))
-        {
-            Cur.Host.Library.SetWatched(e, true);
-        }
+        return Results.NotFound();
     }
-    var r = Cur.Cinema.Mark(item, b.On);
-    return Results.Ok(new { item = Cur.Map.Item(item), ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review });
+    var r = Cur.Cinema.Mark(item, b.On, b.Season);
+    if (item.Kind == MediaKind.Episode || b.Season != null)
+    {
+        r = await discover.SettleAsync(Cur.Host.Library, r);
+    }
+    return Results.Ok(new { item = Cur.Map.Item(item), ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, show = r.Show == null ? null : Cur.Map.Item(r.Show), season = r.Season, whole = r.Whole });
+});
+
+// Back to not started. Tickets, stars and notes stay.
+app.MapPost("/api/progress/reset", (ResetBody b) =>
+{
+    if (Cur.Host.Library.Find(b.Id) is not { } item || b.Season is { } key && (item.Kind != MediaKind.Show || Cur.Host.Library.Seasons(item).All(x => x.Key != key)))
+    {
+        return Results.NotFound();
+    }
+    Cur.Cinema.Reset(item, b.Season);
+    return Results.Ok(Cur.Map.Item(item));
+});
+
+// Out of Continue watching, or back in. What was watched, and how far, stays as it is.
+app.MapPost("/api/continue", (IdFlagBody b) =>
+{
+    if (Cur.Host.Library.Find(b.Id) is not { } item)
+    {
+        return Results.NotFound();
+    }
+    Cur.Host.Library.SetContinue(item, b.On);
+    return Results.Ok(Cur.Map.Item(item));
 });
 
 app.MapPost("/api/watchlist", async (IdFlagBody b, CancellationToken ct) =>
@@ -432,7 +484,7 @@ app.MapPost("/api/watchlist", async (IdFlagBody b, CancellationToken ct) =>
     return Results.Ok(Cur.Map.Item(item));
 });
 
-app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
+app.MapPost("/api/progress", async (ProgressBody b, HttpContext ctx) =>
 {
     if (Cur.H.Extras.Find(b.Id) is { } extra)
     {
@@ -445,11 +497,9 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
     {
         return Results.NotFound();
     }
-    var state = b.State switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing };
-    Cur.Host.Library.Report(item, b.Position, b.Duration, state);
     Cur.Streams.Report(Dev(ctx).Id, item.Id, b.Position, b.State);
-    var r = Cur.Cinema.Report(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing");
-    return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, lights = Cur.Cinema.Lights });
+    var r = await discover.SettleAsync(Cur.Host.Library, Cur.Cinema.Watch(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing"));
+    return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, show = r.Show == null ? null : Cur.Map.Item(r.Show), season = r.Season, whole = r.Whole, lights = Cur.Cinema.Lights });
 });
 
 // ---------------- cinema ----------------
@@ -544,7 +594,7 @@ object CastDto(CastPlay p)
         reason = p.Stream?.Reason,
         stillWatching = p.StillWatching,
         error = p.Error,
-        ending = ending == null || p.EndingItem == null ? null : new { item = Cur.Map.Item(p.EndingItem), ticket = ending.Ticket == null ? null : TicketDto(ending.Ticket), review = ending.Review },
+        ending = ending == null || p.EndingItem == null ? null : new { item = Cur.Map.Item(ending.Show ?? p.EndingItem), ticket = ending.Ticket == null ? null : TicketDto(ending.Ticket), review = ending.Review, season = ending.Season, whole = ending.Whole },
     };
 }
 
@@ -585,7 +635,7 @@ app.MapGet("/api/tickets", () =>
     return Results.Ok(Cur.Host.Tickets.All.Select(TicketDto));
 });
 
-// The Memories page: every movie watched (a ticket each), and the year in numbers.
+// The Scrapbook page (Memories before): every movie watched (a ticket each), and the year in numbers.
 app.MapGet("/api/memories", () =>
 {
     var lib = Cur.Host.Library;
@@ -613,15 +663,16 @@ app.MapPut("/api/memories", async (MemoryBody b) =>
         return Results.BadRequest(new { error = "Pick a day that has already been." });
     }
     var latest = Cur.Host.Tickets.Of(b.Id)?.Number == b.Number;
-    if (Cur.Host.Tickets.Edit(b.Id, b.Number, b.Stars, b.Note, when) is not { } t)
+    if (Cur.Host.Tickets.Edit(b.Id, b.Number, note: b.Note, when: when, points: b.Points ?? b.Stars * 2) is not { } t)
     {
         return Results.NotFound();
     }
     // The servers keep one rating per film: the latest time it was seen.
-    if (b.Stars is { } stars && latest)
+    if ((b.Points ?? b.Stars * 2) is { } points && latest)
     {
-        await RateOnServer(b.Id, Math.Clamp(stars, 0, 5));
+        await RateOnServer(b.Id, Lightcone.Host.Cinema.Rating.Clamp(points));
     }
+    social.Follow(Cur.Account.Id, t);
     return Results.Ok(TicketDto(t));
 });
 
@@ -631,9 +682,31 @@ app.MapDelete("/api/memories", (string id, int number) =>
 
 app.MapPost("/api/rate", async (RateBody b) =>
 {
-    var stars = Math.Clamp(b.Stars, 0, 5);
-    Cur.Host.Tickets.Rate(b.Id, stars);
-    await RateOnServer(b.Id, stars);
+    var points = Lightcone.Host.Cinema.Rating.Of(b.Points, b.Stars);
+    var show = Cur.Host.Library.Find(b.Id) is { Kind: MediaKind.Show } found ? found : null;
+    var season = show != null && b.Season is { } n ? Cinema.SeasonOf.Find(Cur.Host.Library, show, n) : null;
+    if (b.Season != null && season == null)
+    {
+        return Results.NotFound();
+    }
+    if (season == null)
+    {
+        if (Cur.Host.Tickets.Of(b.Id) is { } latest)
+        {
+            Cur.Host.Tickets.Edit(b.Id, latest.Number, points: points);
+        }
+        await RateOnServer(b.Id, points);
+    }
+    if (points > 0 && show != null)
+    {
+        // A show has no ticket to keep the stars on. What was written about it, and who sees that, stays.
+        var had = social.ReviewOf(Cur.Account.Id, show.Id, 0, season?.Number);
+        social.Put(had != null ? had.Rated(points) : SocialApi.OfShow(Cur.Account.Id, show, points, season));
+    }
+    if (Cur.Host.Tickets.Of(b.Id) is { } rated)
+    {
+        social.Follow(Cur.Account.Id, rated);
+    }
     return Results.Ok(Cur.Host.Tickets.Of(b.Id) is { } t ? TicketDto(t) : null);
 });
 
@@ -812,7 +885,7 @@ app.MapPut("/api/settings", (SettingsBody b) =>
 {
     if (b.App != null)
     {
-        Cur.Host.SaveSettings(b.App);
+        Cur.Host.SaveSettings(b.App with { MusicTab = false });
         Cur.Host.ApplyDemo(b.App.DemoLibrary);
     }
     if (b.Web != null && Cur.Account.IsAdmin)
@@ -1212,6 +1285,7 @@ app.MapGet("/api/update", async (bool? check) =>
         install = opts.InstallKind,
         checkedAt = updater.CheckedAt,
         error = updater.LastError,
+        retryAt = updater.RetryAt,
     });
 });
 
@@ -1234,13 +1308,17 @@ app.MapGet("/api/log", () =>
     return Results.Text(string.Join('\n', lines.TakeLast(400)), "text/plain");
 });
 
-LibraryApi.Map(app, http);
+LibraryApi.Map(app);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
 discover.Map(app);
 anime.Map(app);
 _ = Task.Run(() => animeLists.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => discover.RunAsync(app.Lifetime.ApplicationStopping));
+_ = Task.Run(() => PollsApi.RunAsync(ctxs, app.Lifetime.ApplicationStopping));
+clips.StandBack = () => households.Loaded.Any(h => h.Streams.Busy);
+ctxs.Space.Replaced = path => ctxs.Shrinker.SizeNow(path);
+_ = Task.Run(() => ctxs.Shrinker.RunAsync(app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------
 
@@ -1267,7 +1345,7 @@ IResult Page(HttpContext ctx)
 }
 app.MapFallback(Page);
 // The fallback skips paths that look like a file, but an item's id can hold a file name.
-foreach (var page in new[] { "item", "play", "cast" })
+foreach (var page in new[] { "item", "play", "cast", "u" })
 {
     app.MapGet($"/{page}/{{**id}}", Page);
 }
@@ -1286,7 +1364,7 @@ Console.WriteLine($"Lightcone Server {updater.Current} listening on http://{opts
 await app.RunAsync();
 return 0;
 
-async Task RateOnServer(string id, int stars)
+async Task RateOnServer(string id, int points)
 {
     if (Cur.Host.Library.Find(id) is not { } item)
     {
@@ -1295,7 +1373,7 @@ async Task RateOnServer(string id, int stars)
     try
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        await Cur.Host.Library.RateAsync(item, stars, cts.Token);
+        await Cur.Host.Library.RateAsync(item, points, cts.Token);
     }
     catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
     {
@@ -1309,7 +1387,7 @@ IEnumerable<Lightcone.Host.Cinema.Ticket> Elsewhere() => Cur.Host.Tickets.All.Wh
 
 object TicketDto(Lightcone.Host.Cinema.Ticket t) => new
 {
-    t.ItemId, t.Title, t.Year, poster = t.PosterUrl is { } p && p.StartsWith("/api/", StringComparison.Ordinal) ? p : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director, t.Note, t.Marked,
+    t.ItemId, t.Title, t.Year, poster = t.PosterUrl is { } p && p.StartsWith("/api/", StringComparison.Ordinal) ? p : images.Link(t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, points = t.Score, t.Genre, t.Director, t.Note, t.Marked,
     inLibrary = Cur.Host.Library.Find(t.ItemId) != null,
 };
 
@@ -1363,7 +1441,7 @@ internal sealed class PinState
 internal sealed record PairBody(string? Code, string? Name);
 internal sealed record NameBody(string? Name);
 internal sealed record IdFlagBody(string Id, bool On);
-internal sealed record WatchedBody(string Id, bool On, DateTimeOffset? When);
+internal sealed record WatchedBody(string Id, bool On, DateTimeOffset? When, int? Season = null);
 internal sealed record CastBody(string Id, string Target, double Position);
 internal sealed record CastAddressBody(string? Address);
 internal sealed record CastControlBody(string Target, string Command);
@@ -1372,8 +1450,9 @@ internal sealed record SubSyncBody(string Session, int Index, bool Reset = false
 internal sealed record SubtitleAccountBody(string? Username, string? Password);
 internal sealed record SubFetchBody(string Session, string Result);
 internal sealed record ProgressBody(string Id, double Position, double? Duration, string? State, bool? PreShow = null);
-internal sealed record RateBody(string Id, int Stars);
-internal sealed record MemoryBody(string Id, int Number, int? Stars, string? Note, DateTimeOffset? When);
+internal sealed record ResetBody(string Id, int? Season = null);
+internal sealed record RateBody(string Id, int Stars, int? Points = null, int? Season = null);
+internal sealed record MemoryBody(string Id, int Number, int? Stars, string? Note, DateTimeOffset? When, int? Points = null);
 internal sealed record LightsProviderBody(string Provider);
 internal sealed record LightsPairBody(string Provider, string? Address, string? Name, string? DeviceId, string? Token);
 internal sealed record LightsTargetsBody(string Key, string[]? Targets);
@@ -1444,7 +1523,7 @@ internal static class Cli
             }
             using var doc = JsonDocument.Parse(text);
             Console.WriteLine($"New password for {username}: {doc.RootElement.GetProperty("password").GetString()}");
-            Console.WriteLine("Sign in with it and change it under Account.");
+            Console.WriteLine("Sign in with it; the site then asks for a new one.");
             return 0;
         }
         catch (HttpRequestException e)

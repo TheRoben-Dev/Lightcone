@@ -40,61 +40,112 @@ public sealed class WebUpdater
     /// <summary>Installs a version another way (the host helper on Docker installs); returns an error or null.</summary>
     public Func<string, string, Task<string?>>? External { get; set; }
 
+    /// <summary>When GitHub answers again, while this network has used up its questions for the hour.</summary>
+    public DateTime? RetryAt { get; private set; }
+
+    /// <summary>The newest versions, kept by server.yml on the rolling release. A release download isn't under the API's limit.</summary>
+    private const string VersionsUrl = $"https://github.com/{Repo}/releases/download/server-install/versions.json";
+
     public async Task<WebRelease?> CheckAsync(CancellationToken ct = default)
     {
         try
         {
-            // Desktop, web, TV and server releases share the repo's list: read up to 300, newest first.
             var test = _settings().Channel == "test" || Current.Contains("-test", StringComparison.Ordinal);
-            WebRelease? best = null;
-            for (var page = 1; page <= 3; page++)
-            {
-                using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases?per_page=100&page={page}");
-                req.Headers.UserAgent.ParseAdd("lightcone-server");
-                req.Headers.Accept.ParseAdd("application/vnd.github+json");
-                using var res = await _http.SendAsync(req, ct);
-                res.EnsureSuccessStatusCode();
-                using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
-                var count = 0;
-                foreach (var r in doc.RootElement.EnumerateArray())
-                {
-                    count++;
-                    var tag = r.GetProperty("tag_name").GetString() ?? "";
-                    if (!tag.StartsWith("server-v", StringComparison.Ordinal) || r.GetProperty("draft").GetBoolean())
-                    {
-                        continue;
-                    }
-                    var pre = r.GetProperty("prerelease").GetBoolean();
-                    if (pre && !test)
-                    {
-                        continue;
-                    }
-                    var asset = r.GetProperty("assets").EnumerateArray()
-                        .Select(a => a.GetProperty("name").GetString())
-                        .FirstOrDefault(n => n != null && n == "compose.yml");
-                    var rel = new WebRelease(tag, tag["server-v".Length..], pre, r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "", asset);
-                    if (best == null || Compare(rel.Version, best.Version) > 0)
-                    {
-                        best = rel;
-                    }
-                }
-                if (best != null || count < 100)
-                {
-                    break;
-                }
-            }
+            var best = await FromFileAsync(test, ct) ?? await FromApiAsync(test, ct);
             Latest = best;
             CheckedAt = DateTime.UtcNow;
             LastError = null;
+            RetryAt = null;
             return best;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            LastError = e.Message;
-            AppLog.Warn($"server: update check failed: {e.Message}");
+            LastError = e is OperationCanceledException ? "GitHub didn't answer in time." : e.Message;
+            AppLog.Warn($"server: update check failed: {LastError}{(RetryAt is { } at ? $" It answers again at {at:O}." : "")}");
             return null;
         }
     }
+
+    private async Task<WebRelease?> FromFileAsync(bool test, CancellationToken ct)
+    {
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(20));
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync(VersionsUrl, limit.Token));
+            var r = doc.RootElement.GetProperty(test ? "test" : "stable");
+            var version = r.GetProperty("version").GetString();
+            return string.IsNullOrEmpty(version) ? null
+                : new WebRelease("server-v" + version, version, version.Contains('-'), r.GetProperty("notes").GetString() ?? "", "compose.yml");
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            ct.ThrowIfCancellationRequested();
+            AppLog.Warn($"server: couldn't read versions.json, asking GitHub's API instead: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>The way out when the file can't be read: 60 questions an hour for everything on this network.</summary>
+    private async Task<WebRelease?> FromApiAsync(bool test, CancellationToken ct)
+    {
+        if (RetryAt > DateTime.UtcNow)
+        {
+            throw new HttpRequestException(Limited);
+        }
+        RetryAt = null;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(40));
+        // Desktop, web, TV and server releases share the repo's list: read up to 300. It is in no
+        // dependable order (test.9 came before test.20), so the version numbers decide.
+        WebRelease? best = null;
+        for (var page = 1; page <= 3; page++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases?per_page=100&page={page}");
+            req.Headers.UserAgent.ParseAdd("lightcone-server");
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var res = await _http.SendAsync(req, limit.Token);
+            if ((int)res.StatusCode is 403 or 429 && Header(res, "x-ratelimit-remaining") == "0")
+            {
+                RetryAt = long.TryParse(Header(res, "x-ratelimit-reset"), out var at) ? DateTimeOffset.FromUnixTimeSeconds(at).UtcDateTime : DateTime.UtcNow.AddHours(1);
+                throw new HttpRequestException(Limited);
+            }
+            res.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(limit.Token));
+            var count = 0;
+            foreach (var r in doc.RootElement.EnumerateArray())
+            {
+                count++;
+                var tag = r.GetProperty("tag_name").GetString() ?? "";
+                if (!tag.StartsWith("server-v", StringComparison.Ordinal) || r.GetProperty("draft").GetBoolean())
+                {
+                    continue;
+                }
+                var pre = r.GetProperty("prerelease").GetBoolean();
+                if (pre && !test)
+                {
+                    continue;
+                }
+                var asset = r.GetProperty("assets").EnumerateArray()
+                    .Select(a => a.GetProperty("name").GetString())
+                    .FirstOrDefault(n => n == "compose.yml");
+                var rel = new WebRelease(tag, tag["server-v".Length..], pre, r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "", asset);
+                if (best == null || Compare(rel.Version, best.Version) > 0)
+                {
+                    best = rel;
+                }
+            }
+            if (best != null || count < 100)
+            {
+                break;
+            }
+        }
+        return best;
+    }
+
+    private const string Limited = "GitHub only answers a number of questions an hour from one network, and yours has used them up.";
+
+    private static string? Header(HttpResponseMessage res, string name) => res.Headers.TryGetValues(name, out var v) ? v.FirstOrDefault() : null;
 
     /// <summary>
     /// Runs update.sh (download, verify, swap the current link), then exits so systemd starts the new
@@ -110,7 +161,7 @@ public sealed class WebUpdater
             }
             if (!UpdateAvailable)
             {
-                return "Already up to date.";
+                return Latest == null && LastError != null ? LastError : "Already up to date.";
             }
             return await External(Latest!.Version, _settings().Channel);
         }
@@ -146,7 +197,7 @@ public sealed class WebUpdater
         return null;
     }
 
-    /// <summary>Checks every 6 hours; installs by itself at the chosen hour when nothing is playing.</summary>
+    /// <summary>Checks every 6 hours (an hour after one that failed); installs by itself at the chosen hour when nothing is playing.</summary>
     public async Task LoopAsync(Func<bool> busy, CancellationToken ct)
     {
         await Task.Delay(TimeSpan.FromSeconds(20), ct);
@@ -159,7 +210,7 @@ public sealed class WebUpdater
                 AppLog.Info($"server: installing {Latest!.Version} automatically");
                 await ApplyAsync();
             }
-            await Task.Delay(UpdateAvailable && s.AutoUpdate ? TimeSpan.FromMinutes(30) : TimeSpan.FromHours(6), ct);
+            await Task.Delay(LastError != null ? TimeSpan.FromHours(1) : UpdateAvailable && s.AutoUpdate ? TimeSpan.FromMinutes(30) : TimeSpan.FromHours(6), ct);
         }
     }
 

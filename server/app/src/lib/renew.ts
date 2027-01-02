@@ -4,7 +4,6 @@
 // nobody notices: out of view, left alone for a while, or on the way to another page.
 import { api, onAnswer } from './api';
 import { clipQueue } from './clips.svelte';
-import { music } from './music.svelte';
 import { app } from './store.svelte';
 import { uploads } from './uploads.svelte';
 
@@ -15,9 +14,9 @@ const mine = document.querySelector<HTMLScriptElement>('script[src*="/assets/ind
 let newer = '';
 let touched = Date.now();
 
-/** Loading again would take something away: a film, a song, an upload, an open dialog, half-typed words. */
+/** Loading again would take something away: a film, an upload, an open dialog, half-typed words. */
 function busy(leaving: boolean): boolean {
-  if (!app.account || !app.settings || app.switching || app.playing || music.current || app.review) return true;
+  if (!app.account || !app.settings || app.playing || app.review) return true;
   if ([...uploads.list, ...clipQueue.list].some((u) => ['queued', 'uploading', 'sending', 'paused'].includes(u.state))) return true;
   if (document.querySelector('[role=dialog]:not([data-title])')) return true;
   if (document.activeElement?.matches('input, textarea, select, [contenteditable]')) return true;

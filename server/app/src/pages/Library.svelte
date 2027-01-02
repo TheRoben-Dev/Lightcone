@@ -4,7 +4,8 @@
 </script>
 
 <script lang="ts">
-  // Movies, Shows or Music: a poster grid with sort and filter, and collection shelves above it.
+  // Movies or Shows: a poster grid with sort and filter, and collection shelves above it.
+  import { sideways } from '../lib/sideways';
   import { locale } from '../lib/i18n.svelte';
   import { type Item, type Row as RowT } from '../lib/api';
   import Poster from '../components/Poster.svelte';
@@ -17,9 +18,9 @@
   import { fresh, libraryView, paths, peek } from '../lib/cache';
   import { whenNear } from '../lib/more';
 
-  let { kind }: { kind: 'movie' | 'show' | 'album' } = $props();
-  const allOf = { movie: 'All movies', show: 'All shows', album: 'All albums' };
-  const titles = { movie: 'Movies', show: 'Shows', album: 'Music' };
+  let { kind }: { kind: 'movie' | 'show' } = $props();
+  const allOf = { movie: 'All movies', show: 'All shows' };
+  const titles = { movie: 'Movies', show: 'Shows' };
   const sortLabels: Record<string, string> = { Title: 'Title', Added: 'Recently added', Year: 'Year', Rating: 'Rating', Duration: 'Length', LastWatched: 'Last watched', Released: 'Release date' };
   const filterLabels: Record<string, string> = { All: 'All', Unwatched: 'Unwatched', Watched: 'Watched', InProgress: 'In progress', Watchlist: 'Watchlist' };
 
@@ -74,7 +75,7 @@
 <PageHeader title={titles[kind]} />
 
 {#if filter === 'All' && sort === 'Title'}
-  {#each shelves.slice(0, 4) as r (r.id)}
+  {#each shelves as r (r.id)}
     <Row title={r.title} items={r.items} />
   {/each}
 {/if}
@@ -82,7 +83,7 @@
 <!-- Filters in the open, as on any site; the sheet holds the sort orders. -->
 <div class="bar">
   <h2 class="label">{shelves.length && filter === 'All' && sort === 'Title' ? allOf[kind] : filterLabels[filter] ?? filter}{#if items?.length}<span transition:fold class="n">{items.length.toLocaleString(locale())}</span>{/if}</h2>
-  <div class="scroll-x filters" role="group" aria-label="Show">
+  <div class="scroll-x filters" use:sideways role="group" aria-label="Show">
     {#each filters as f (f)}
       <button class="chip" class:on={filter === f} aria-pressed={filter === f} onclick={() => { filter = f; limit = PART; }}>{filterLabels[f] ?? f}</button>
     {/each}

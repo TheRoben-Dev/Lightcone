@@ -8,7 +8,7 @@
   import type { Item } from '../lib/api';
   import { seen } from '../lib/covers';
   import { app } from '../lib/store.svelte';
-  import { openItem } from '../lib/actions';
+  import { casesOf, openItem } from '../lib/actions';
   import { tileColor } from '../lib/themes';
   import { longpress } from '../lib/gestures';
   import { menu } from '../lib/menu.svelte';
@@ -26,7 +26,7 @@
   let loaded = $state(seen(item.poster));
   let failed = $state(false);
   const color = $derived(tileColor(item.title, app.theme));
-  const bundle = $derived(!wide && item.covers && item.covers.length > 1 ? item.covers : null);
+  const bundle = $derived(wide ? null : casesOf(item));
   const progress = $derived(item.position && item.duration ? Math.min(1, item.position / item.duration) : 0);
   const caption = $derived(
     item.kind === 'episode'

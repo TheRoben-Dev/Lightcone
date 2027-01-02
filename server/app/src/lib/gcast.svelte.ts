@@ -56,7 +56,7 @@ class GCast {
 
   private take(plays: CastState[]) {
     for (const p of plays) {
-      if (p.ending && (p.ending.ticket || p.ending.review)) app.review = { item: p.ending.item, ticket: p.ending.ticket ?? null, rate: p.ending.review };
+      if (p.ending && (p.ending.ticket || p.ending.review)) app.review = { item: p.ending.item, ticket: p.ending.ticket ?? null, rate: p.ending.review, season: p.ending.season, whole: p.ending.whole };
       const was = this.plays.find((x) => x.key === p.key);
       if (p.error && was && was.error !== p.error) app.notify(p.error, 'error');
       if (p.state === 'ended' && this.open === p.key) this.open = null;

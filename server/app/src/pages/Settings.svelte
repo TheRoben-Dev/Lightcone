@@ -14,6 +14,7 @@
   import AccountPane from '../components/panes/AccountPane.svelte';
   import PeoplePane from '../components/panes/PeoplePane.svelte';
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
+  import SpacePane from '../components/panes/SpacePane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
   import HttpsHelp from '../components/HttpsHelp.svelte';
@@ -21,6 +22,7 @@
   import ClipsPane from '../components/panes/ClipsPane.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
   import { tv } from '../lib/tv';
+  import { clock } from '../lib/i18n.svelte';
 
   let { pane = '' }: { pane?: string } = $props();
   // Your own settings first; the server's (owner and admins) in their own group below.
@@ -32,12 +34,13 @@
     { id: 'library', label: 'Library', icon: 'film' },
     { id: 'sources', label: 'Other servers', icon: 'collection' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
-    ...(app.isAdmin || (app.clips && app.account?.mayUpload) ? [{ id: 'clips', label: 'Game clips', icon: 'gamepad' }] : []),
+    ...(app.isAdmin || app.clips ? [{ id: 'clips', label: 'Game clips', icon: 'gamepad' }] : []),
     ...(app.isAdmin
       ? [
           { id: 'server', label: 'Server', icon: 'server', admin: true },
           { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
           { id: 'storage', label: 'Storage', icon: 'disk', admin: true },
+          { id: 'space', label: 'Free up space', icon: 'shrink', admin: true },
           { id: 'people', label: 'People', icon: 'people', admin: true },
           { id: 'updates', label: 'Updates', icon: 'update', admin: true },
         ]
@@ -167,7 +170,7 @@
     newCode = (await api.pairCode()).code;
   }
   async function revoke(id: string, name: string, current: boolean) {
-    if (!confirm(current ? 'Unpair this device? You’ll need a new code to use it again.' : `Unpair ${name}?`)) return;
+    if (!confirm(current ? 'Unpair this device? You’ll have to sign in again to use it.' : `Unpair ${name}?`)) return;
     await del(`/api/devices/${id}`);
     if (current) location.reload();
     devices = await api.devices();
@@ -181,7 +184,7 @@
   });
   async function checkNow() {
     upd = await api.update(true);
-    if (!upd.available) app.notify('Lightcone Server is up to date.', 'good');
+    if (!upd.available && !upd.error) app.notify('Lightcone Server is up to date.', 'good');
   }
   async function install() {
     updating = true;
@@ -270,6 +273,8 @@
           <LibrariesPane />
         {:else if active === 'storage' && app.isAdmin}
           <StoragePane />
+        {:else if active === 'space' && app.isAdmin}
+          <SpacePane />
         {:else if active === 'people' && app.isAdmin}
           <PeoplePane />
         {:else if active === 'appearance'}
@@ -354,10 +359,9 @@
           <LightsSetup />
           <h3 in:appear class="label dim">After the film</h3>
           <div in:appear class="group panel">
-            <Toggle label="Ticket stubs" hint="Every movie you finish or mark watched leaves a stub in the Ticket box." checked={s.ticketStubs !== false} onchange={(v) => app.save({ ticketStubs: v })} />
-            <Toggle label="Review card" hint="Rate a film when it ends or you mark it watched; the rating goes to Plex or Jellyfin too." checked={s.reviewCard !== false} onchange={(v) => app.save({ reviewCard: v })} />
-            <button class="linkrow" onclick={() => app.navigate('/memories')}><span>Open Memories</span><Icon name="forward" size={16} /></button>
-            <button class="linkrow" onclick={() => app.navigate('/tickets')}><span>Open the Ticket box</span><Icon name="forward" size={16} /></button>
+            <Toggle label="Ticket stubs" hint="Every movie you finish or mark watched leaves a stub in your Scrapbook." checked={s.ticketStubs !== false} onchange={(v) => app.save({ ticketStubs: v })} />
+            <Toggle label="Review card" hint="Rate a movie or a show when you finish it or mark it watched; the rating goes to Plex or Jellyfin too." checked={s.reviewCard !== false} onchange={(v) => app.save({ reviewCard: v })} />
+            <button class="linkrow" onclick={() => app.navigate('/scrapbook')}><span>Open the Scrapbook</span><Icon name="forward" size={16} /></button>
           </div>
           <h3 in:appear class="label dim">Programming</h3>
           <div in:appear class="group panel">
@@ -376,7 +380,6 @@
           <HomeLayout />
           <h3 in:appear class="label dim">Library</h3>
           <div in:appear class="group panel">
-            <Toggle label="Music tab" hint="Movies and TV come first; music can go." checked={s.musicTab} onchange={(v) => app.save({ musicTab: v })} />
             <Toggle label="Automatic collections" hint="By franchise, director, genre and decade." checked={s.autoCollections} onchange={(v) => app.save({ autoCollections: v })} />
             <Toggle label="Did you know?" hint="A behind-the-scenes fact on movie and show pages (from Wikipedia)." checked={s.trivia} onchange={(v) => app.save({ trivia: v })} />
             <Toggle label="Sample library" hint="Made-up titles to try Lightcone without a server." checked={s.demoLibrary} onchange={(v) => { app.save({ demoLibrary: v }); app.dirty++; }} />
@@ -435,7 +438,7 @@
         {:else if active === 'devices'}
           <div in:appear class="group panel padded app">
             <p><b>Using a TV PC or a handheld?</b> The Lightcone app is made for a controller: Steam Deck, ROG Ally, or a PC connected to the TV. On anything with touch, or a mouse and keyboard, stay on this site.</p>
-            <p class="dim">In the app: Sources › Lightcone Server, enter this server’s address and a pairing code from below, then pick who’s watching.</p>
+            <p class="dim">In the app: Sources › Lightcone Server, enter this server’s address and a code from below.</p>
             <a class="btn" href="https://github.com/TheRoben-Dev/Lightcone/releases" target="_blank" rel="noopener">Get the Lightcone app</a>
           </div>
           <div in:appear class="group panel">
@@ -447,19 +450,15 @@
               </div>
             {/each}
           </div>
-          {#if app.isAdmin}
           <div in:appear class="group panel padded">
-            <p class="dim">Pair the Lightcone app, a shared TV or a family tablet: enter this code there. People with a password can also just sign in.</p>
+            <p class="dim">Signing in on a TV or in the Lightcone app? Make a code here and type it there. It signs that device in as you, so don’t give it to others.</p>
             {#if newCode}<div transition:fold class="bigcode">{newCode}</div><p transition:fold class="dim small">Valid for 15 minutes.</p>{/if}
-            <button class="btn primary" onclick={makeCode}>New pairing code</button>
+            <button class="btn primary" onclick={makeCode}>Make a code</button>
           </div>
-          {:else}
-            <p in:appear class="dim small">To use the Lightcone app or another device, sign in there with your user name and password, or ask {'the server’s owner'} for a pairing code.</p>
-          {/if}
         {:else if active === 'updates'}
           <div in:appear class="group panel padded">
             {#if upd}
-              <p transition:fold>Lightcone Server <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : ', up to date'}.</p>
+              <p transition:fold>Lightcone Server <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : upd.latest && !upd.error ? ', up to date' : ''}.</p>
               {#if upd.available && upd.latest?.notes}<pre transition:fold class="notes">{upd.latest.notes}</pre>{/if}
               <div transition:fold class="btns">
                 {#if upd.available && upd.canSelfUpdate}
@@ -470,7 +469,7 @@
               {#if upd.available && !upd.canSelfUpdate}
                 <p transition:fold class="dim small">Run <code>sudo lightcone-server update</code> on the server.</p>
               {/if}
-              {#if upd.error}<p transition:fold class="dim small">Last check failed: {upd.error}</p>{/if}
+              {#if upd.error}<p transition:fold class="dim small">Last check failed: <span>{upd.error}</span>{#if upd.retryAt} <span>{`Try again after ${clock(new Date(upd.retryAt))}.`}</span>{/if}</p>{/if}
             {/if}
           </div>
           {#if app.web}

@@ -127,7 +127,7 @@ public class AnimeTests
         var guide = """[{"slug":"one-piece","episodes":[""" + string.Join(",", Enumerable.Range(1, 5).Select(n => $$"""{"number":{{n}},"title":"Episode {{n}}","arc":"A","type":"{{(n is 2 or 3 ? "Filler" : "Canon")}}","airDate":null}""")) + "]}]";
         var lists = await Lists(guide);
         var tmdb = new Tmdb(new HttpClient(), Temp(), Temp(), "en", "US");
-        var anime = new Anime(lists, tmdb, new Discover(tmdb, new Requests(Path.Combine(Temp(), "r.json")), null!, null!, null!, null!));
+        var anime = new Anime(lists, tmdb, new Discover(tmdb, new Requests(Path.Combine(Temp(), "r.json")), null!, null!, null!, null!, null!));
         var lib = new MediaLibrary(new ProgressStore(Path.Combine(Temp(), "progress.json")));
         var show = Item("show", MediaKind.Show, "One Piece", tvdb: "81797");
         lib.Add(new Source([show, .. Enumerable.Range(1, 5).Select(n => Episode(n))]));

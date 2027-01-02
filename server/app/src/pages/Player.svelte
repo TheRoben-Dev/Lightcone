@@ -2,6 +2,7 @@
   // The player. Safari plays the server's stream natively (hls.js elsewhere); Lightcone draws its own
   // controls and gestures on top. Styled subtitles render with libass (JASSUB) or the PGS renderer,
   // so nothing is burned in. Picture in Picture and AirPlay come from Safari itself.
+  import { sideways } from '../lib/sideways';
   import { onMount } from 'svelte';
   import Hls from 'hls.js';
   import JASSUB from 'jassub';
@@ -21,12 +22,14 @@
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
   import Toggle from '../components/Toggle.svelte';
-  import { music } from '../lib/music.svelte';
   import CastSheet from '../components/CastSheet.svelte';
   import Choice from '../components/Choice.svelte';
   import Stepper from '../components/Stepper.svelte';
   import { session, canSetVolume, fullscreen } from '../lib/session.svelte';
   import { shufflePlayed } from '../lib/actions';
+  import { room } from '../lib/party.svelte';
+  import PartyPanel from '../components/PartyPanel.svelte';
+  import PartyBubbles from '../components/PartyBubbles.svelte';
   let canCast = $state(false);
   let casting = $state(false);
   let castOn = false;
@@ -35,7 +38,7 @@
   let wireless = $state(false);
   let awayHinted = false;
 
-  let { id, startAt, shuffle = null, list = null }: { id: string; startAt: number | null; shuffle?: string | null; list?: string | null } = $props();
+  let { id, startAt, shuffle = null, list = null, party = null }: { id: string; startAt: number | null; shuffle?: string | null; list?: string | null; party?: string | null } = $props();
 
   let video: HTMLVideoElement;
   // TV shells with a native player (Android TV: Media3) draw the picture under this page instead.
@@ -95,7 +98,10 @@
   // "Still watching?" after a few episodes in a row.
   let still = $state(false);
   // The projector intro runs while the stream starts (Settings > Playback; off with reduce motion).
-  let intro = $state(app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
+  /** In a watch party: what's pressed goes to everyone. */
+  const together = $derived(!!party && room.id === party && !!room.p);
+  // svelte-ignore state_referenced_locally
+  let intro = $state(!party && app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
   let firstFrame = $state(false);
   // The pre-show (desktop PreShow): trailers before a movie from the top, then the film.
   let trailer = $state<Item | null>(null);
@@ -125,6 +131,7 @@
   const duration = $derived(res?.duration || item?.duration || 0);
   const now = $derived(scrubbing ?? offset + local);
   /** Openings are skipped: as picked for this show, else as in Settings. */
+  const stopped = $derived(together ? !room.p!.playing : paused);
   const skipIntro = $derived(res?.choice?.skipIntro ?? !!app.settings?.autoSkipIntro);
   let left = false;
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
@@ -132,10 +139,88 @@
   const curSub = $derived(res?.subtitles.find((s) => s.index === subIndex) ?? null);
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
+  // ---------------- watch party ----------------
+  // Everyone's player follows the party's clock (lib/party): a little off, it plays a few percent faster
+  // or slower; far off, it jumps. What is pressed here goes to the party first, and comes back to all.
+
+  /** We paused it, so its pause event isn't someone pressing pause. */
+  let holding = false;
+  /** The browser wants a tap before it plays with sound. */
+  let blocked = $state(false);
+  /** Loading for a reason of our own (another sound track, say): the others don't wait. */
+  let apart = false;
+  let unready = 0;
+  let wentAt = 0;
+  /** How long a stream takes to start over, to land where the party will be by then. */
+  let lead = 2;
+  let count = $state(0);
+  const under = $derived(app.width < 700 && app.height > app.width);
+
+  const off = () => offset + video.currentTime - room.place();
+  /** The picture can go on from where the party is. */
+  function fits(): boolean {
+    return !!res && !loading && !restarting && !blocked && !video.seeking && video.readyState >= 3 && (room.p?.ended || video.ended || Math.abs(off()) < 1.6);
+  }
+  function status() {
+    if (fits()) unready = 0;
+    else unready ||= performance.now();
+    if (!unready) apart = false;
+    // A hiccup too short to see stops nobody.
+    const ready = !unready || (!!room.p?.running && performance.now() - unready < 700);
+    return { ready, position: offset + (video?.currentTime ?? 0), ended: !!video?.ended, apart };
+  }
+  function pauseHere() {
+    holding = true;
+    video.pause();
+  }
+  function playHere() {
+    holding = false;
+    video.play().then(() => (blocked = false), (e) => { if ((e as Error).name === 'NotAllowedError') blocked = true; });
+  }
+  function tune(r: number) {
+    if (!native && video.playbackRate !== r) video.playbackRate = r;
+  }
+  function goTo(t: number) {
+    if (performance.now() - wentAt < 1500) return;
+    wentAt = performance.now();
+    void go(t);
+  }
+  function follow() {
+    const p = room.p;
+    if (!together || !p || !res || restarting || !video || p.item?.id !== id) return;
+    count = p.running && !room.run && p.at - room.clock() > 400 ? Math.ceil((p.at - room.clock()) / 1000) : 0;
+    if (p.ended || (video.ended && p.running)) return;
+    if (!room.run) {
+      tune(1);
+      if (!video.paused) pauseHere();
+      if (Math.abs(off()) > 0.35 && !video.seeking && scrubbing == null) goTo(room.place());
+      return;
+    }
+    if (blocked || video.seeking) return;
+    const by = off();
+    // Ahead by a moment: stand still until the others are here.
+    if (by > 0.8 && by < 6) return void (video.paused || pauseHere());
+    if (video.paused && !(holding && by > 0.15)) playHere();
+    if (by < -1.2 || by >= 6) goTo(room.place() + (remade(room.place()) ? lead : 0.25));
+    else tune(Math.abs(by) < 0.05 ? 1 : 1 - Math.max(-0.08, Math.min(0.08, by * 0.4)));
+  }
+  /** That place isn't in the stream yet: it would have to start over there. */
+  function remade(t: number): boolean {
+    if (!res || res.mode === 'direct' || res.mode === 'server') return false;
+    const ready = video.seekable.length ? video.seekable.end(video.seekable.length - 1) : 0;
+    return t < res.offset || t - res.offset > ready - 1;
+  }
+  const acts: Record<string, (t: string) => string> = { play: () => 'pressed play', pause: () => 'paused', seek: (t) => `went to ${t}`, next: () => 'started the next episode' };
+  const waits = $derived(together && room.p!.playing && !room.p!.running ? room.p!.waiting.filter((w) => w !== room.p!.me).map((w) => room.nameOf(w)).filter(Boolean) : []);
+  const lobby = $derived(together && !room.p!.started && !room.p!.playing);
+  function leaveParty() {
+    room.leave();
+    close();
+  }
+
   $effect(() => sound.setFilmPlaying(!paused));
 
   onMount(() => {
-    music.pause();
     app.playing = true;
     if (native) {
       nv = new NativeVideo();
@@ -214,6 +299,12 @@
     document.addEventListener('fullscreenchange', onFs);
     document.addEventListener('webkitfullscreenchange', onFs);
     const sleeper = window.setInterval(sleepTick, 1000);
+    const follower = party ? window.setInterval(follow, 200) : 0;
+    if (party) {
+      room.status = status;
+      room.moved = follow;
+      room.acted = (who, what, position) => { said = { who, what: acts[what]?.(fmtTime(position)) ?? '', id: Date.now() }; clearTimeout(saidTimer); saidTimer = window.setTimeout(() => (said = null), 2600); };
+    }
     const onWireless = () => {
       const on = !!(video as HTMLVideoElement & { webkitCurrentPlaybackTargetIsWireless?: boolean }).webkitCurrentPlaybackTargetIsWireless;
       if (on === wireless) return;
@@ -236,6 +327,10 @@
       document.removeEventListener('fullscreenchange', onFs);
       document.removeEventListener('webkitfullscreenchange', onFs);
       clearInterval(sleeper);
+      clearInterval(follower);
+      clearTimeout(saidTimer);
+      if (party && room.status === status) room.status = room.moved = room.acted = null;
+      if (party && app.route.name !== 'play') room.leave();
       clearTimeout(laterTimer);
       clearTimeout(osdTimer);
       recapDone?.(false);
@@ -250,14 +345,24 @@
     };
   });
 
+  /** What someone else did to the film. */
+  let said = $state<{ who: string; what: string; id: number } | null>(null);
+  let saidTimer = 0;
+
   async function load() {
     try {
+      if (party) {
+        await room.enter(party);
+        const have = room.p?.item?.id;
+        if (left || !have) return;
+        if (have !== id) return app.navigate(`/play/${encodeURIComponent(have)}?party=${encodeURIComponent(party)}`, true);
+      }
       const page = await api.item(id);
       const extra = id.startsWith('extra:');
-      let start = startAt ?? (page.item.watched ? 0 : page.item.position ?? 0);
+      let start = party ? room.place() : startAt ?? (page.item.watched ? 0 : page.item.position ?? 0);
       const continued = session.continued;
       session.continued = false;
-      const fromTop = page.item.kind === 'movie' && !extra && start <= 30 && !continued;
+      const fromTop = !party && page.item.kind === 'movie' && !extra && start <= 30 && !continued;
       // Ask for the pre-show before anything goes on screen, so the projector waits for the film.
       const pre = fromTop && (app.settings?.preShowTrailers ?? 0) > 0 ? await api.preshow(id).catch(() => [] as Item[]) : [];
       item = page.item;
@@ -267,7 +372,7 @@
         nextEp = await api.next({ shuffle, after: id, played: [...shufflePlayed] }).catch(() => null);
       } else if (list) nextEp = await api.next({ list, after: id }).catch(() => null);
       else nextEp = page.nextEpisode ?? null;
-      if (page.recap && start <= 30 && !continued && !shuffle) {
+      if (page.recap && !party && start <= 30 && !continued && !shuffle) {
         loading = false;
         recap = page.recap;
         if (tv.on) setTimeout(() => focus.pageChanged(), 60);
@@ -276,8 +381,8 @@
         recap = null;
         if (!go) return;
       }
-      canCast = !!page.canCast && !extra && !native;
-      if (startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
+      canCast = !party && !!page.canCast && !extra && !native;
+      if (!party && startAt == null && start > 0 && app.settings?.smartResume !== false) start = Math.max(0, start - 5);
       if (pre.length) {
         featureStart = start;
         preTotal = pre.length;
@@ -299,13 +404,15 @@
     const first = !res || !!trailer;
     const keepSub = subIndex;
     firstFrame = false;
+    if (together && res && !restarting) apart = true;
+    const began = performance.now();
     const r = await api.play(playId, start, caps, { audio: audio ?? (first ? null : res?.audio), quality, audioDelay: first ? null : audioDelay, hls: wireless && subPicked && keepSub != null });
     disposeSubs();
     hls?.destroy();
     hls = null;
     res = r;
     if (first && !trailer) {
-      rate = r.choice?.speed ?? 1;
+      rate = party ? 1 : r.choice?.speed ?? 1;
       subDelay = r.choice?.subDelay ?? 0;
       audioDelay = r.choice?.audioDelay ?? 0;
     }
@@ -331,10 +438,20 @@
     // The whole file is there, on the film's own clock.
     if (r.mode === 'direct' || r.mode === 'server') res = { ...r, offset: 0 };
     applyRate();
-    try {
-      await video.play();
-    } catch {
-      paused = true;
+    if (together) {
+      video.addEventListener('canplay', () => { if (!first) lead = Math.min(8, Math.max(0.5, (performance.now() - began) / 1000)); follow(); }, { once: true });
+      // Asks for the sound now, so the browser lets it start by itself later.
+      if (!room.run) {
+        const may = video.play();
+        pauseHere();
+        may.catch((e) => { if ((e as Error).name === 'NotAllowedError') blocked = true; });
+      } else playHere();
+    } else {
+      try {
+        await video.play();
+      } catch {
+        paused = true;
+      }
     }
     // Subtitles: keep what was picked before a restart, else what's remembered or preferred.
     const pick = subPicked ? (r.subtitles.some((s) => s.index === keepSub) ? keepSub : null) : r.signsOnly ? signs() : r.choice?.subtitlesOff ? null : wantedSub();
@@ -500,7 +617,7 @@
     const it = item;
     void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
       if (r?.hint) app.notify(r.hint);
-      if (r && (r.ticket || r.review)) app.review = { item: it, ticket: r.ticket ?? null, rate: r.review };
+      if (r && (r.ticket || r.review)) app.review = { item: r.show ?? it, ticket: r.ticket ?? null, rate: r.review, season: r.season, whole: r.whole };
     }).catch(() => {});
   }
 
@@ -513,8 +630,8 @@
       artwork: item.poster ? [{ src: item.poster, sizes: '600x900', type: 'image/jpeg' }] : [],
     });
     const ms = navigator.mediaSession;
-    ms.setActionHandler('play', () => video.play());
-    ms.setActionHandler('pause', () => video.pause());
+    ms.setActionHandler('play', () => (together ? toggle() : void video.play()));
+    ms.setActionHandler('pause', () => (together ? toggle() : video.pause()));
     ms.setActionHandler('seekbackward', () => skip(-(app.settings?.seekBack ?? 10)));
     ms.setActionHandler('seekforward', () => skip(app.settings?.seekForward ?? 30));
     try { ms.setActionHandler('seekto', (d) => d.seekTime != null && seek(d.seekTime)); } catch {}
@@ -523,6 +640,11 @@
   // ---------------- control ----------------
 
   function toggle() {
+    if (blocked) playHere();
+    if (together) {
+      if (!blocked || lobby) void room.act(room.p!.playing ? 'pause' : 'play');
+      return;
+    }
     if (video.paused) video.play();
     else video.pause();
   }
@@ -535,6 +657,13 @@
 
   /** Seeks in film time. Past what a remux has made so far (or before its start), the stream restarts there. */
   async function seek(t: number) {
+    if (!res) return;
+    t = Math.max(0, Math.min(duration - 2, t));
+    if (!together) return go(t);
+    wentAt = 0;
+    await room.act('seek', { position: t });
+  }
+  async function go(t: number) {
     if (!res) return;
     t = Math.max(0, Math.min(duration - 2, t));
     if (res.mode === 'direct' || res.mode === 'server') {
@@ -559,13 +688,14 @@
     controls = true;
     clearTimeout(hideTimer);
     hideTimer = window.setTimeout(() => {
-      if (!video?.paused && !sheet && scrubbing == null) controls = false;
+      if ((!video?.paused || (together && room.p!.playing)) && !sheet && scrubbing == null) controls = false;
     }, 3200);
   }
 
   function close() {
     fullscreen.exit();
     session.end();
+    if (party) room.leave();
     app.back(item ? itemPath(item.id) : '/');
   }
 
@@ -599,6 +729,11 @@
   function playNext(auto = false) {
     if (!nextEp) return;
     clearTimeout(upNextTimer);
+    if (together) {
+      upNext = null;
+      void room.act('next', { itemId: nextEp.id, byItself: auto });
+      return;
+    }
     session.run = auto ? session.run + 1 : 0;
     session.continued = true;
     const more = shuffle ? `&shuffle=${encodeURIComponent(shuffle)}` : list ? `&list=${encodeURIComponent(list)}` : '';
@@ -606,6 +741,7 @@
   }
   /** The next title starts by itself, unless a few already did with nobody around. */
   function autoNext() {
+    if (together) return playNext(true);
     const after = app.settings?.stillWatchingAfter ?? 3;
     if (after > 0 && session.run >= after) {
       upNext = null;
@@ -717,9 +853,9 @@
     local = video.currentTime;
     if (video.buffered.length) buffered = offset + video.buffered.end(video.buffered.length - 1);
     // Skip intro by itself when asked to.
-    if (marker?.kind === 'intro' && skipIntro) seek(marker.end);
+    if (marker?.kind === 'intro' && skipIntro && !party) seek(marker.end);
     // This show's endings too: on to what's behind them, or to the next episode.
-    if (marker?.kind === 'credits' && res?.choice?.skipIntro && !session.sleepAtEnd && !still && !scrubbing) {
+    if (marker?.kind === 'credits' && !party && res?.choice?.skipIntro && !session.sleepAtEnd && !still && !scrubbing) {
       if (!marker.final) seek(marker.end);
       else if (nextEp && !left) {
         left = true;
@@ -730,7 +866,7 @@
     // Up next card over the end credits.
     const secs = app.settings?.upNextSeconds ?? 10;
     const creditsStart = res?.markers.find((m) => m.kind === 'credits' && m.final)?.start ?? duration - 25;
-    if (nextEp && secs > 0 && upNext == null && !still && !session.sleepAtEnd && now >= creditsStart && duration > 0) {
+    if (nextEp && secs > 0 && upNext == null && !(together && (room.p!.stay || !room.run)) && !still && !session.sleepAtEnd && now >= creditsStart && duration > 0) {
       upNext = secs;
       const tick = () => {
         if (upNext == null) return;
@@ -744,8 +880,20 @@
     }
   }
 
-  function onPlay() { paused = false; poke(); report('playing'); }
-  function onPause() { paused = true; controls = true; report('paused'); }
+  function onPlay() {
+    paused = false;
+    // Headphones or the system pressed play: for everyone, or not at all.
+    if (together && holding && !loading && !room.p!.playing && !blocked) void room.act('play');
+    if (!together) poke();
+    report('playing');
+  }
+  function onPause() {
+    paused = true;
+    if (!together || !room.p!.playing) controls = true;
+    report('paused');
+    // Likewise pause. A phone that was locked pauses too, and that is nobody's wish.
+    if (together && !holding && room.run && !loading && !restarting && !video.ended && (!document.hidden || document.pictureInPictureElement)) void room.act('pause');
+  }
   function onPlaying() { loading = false; firstFrame = true; }
   function onSize() { vw = video.videoWidth; vh = video.videoHeight; }
   async function searchSubs() {
@@ -851,6 +999,12 @@
     if (res && (res.mode === 'remux' || res.mode === 'transcode') && now < duration - 10) return; // still being made
     report('stopped');
     if (still) return;
+    if (together) {
+      // The talk can go on after the film.
+      if (nextEp && !room.p!.stay && (app.settings?.upNextSeconds ?? 10) > 0) autoNext();
+      controls = true;
+      return;
+    }
     if (session.sleepAtEnd) {
       session.setSleep(0);
       app.notify('Sleep timer: stopped here. Good night.');
@@ -899,7 +1053,7 @@
     if (item) void api.choice({ id: item.id, speed: v }).catch(() => {});
   }
   function stepRate(by: number) {
-    if (native) return;
+    if (native || party) return;
     const i = speeds.reduce((best, v, k) => (Math.abs(v - rate) < Math.abs(speeds[best] - rate) ? k : best), 0);
     setRate(speeds[Math.max(0, Math.min(speeds.length - 1, i + by))], true);
   }
@@ -970,6 +1124,7 @@
   function sleepTick() {
     if (paused || trailer) return;
     if (session.tick()) {
+      if (together) return leaveParty();
       video.pause();
       poke();
       app.notify('Sleep timer: paused. Good night.');
@@ -1031,10 +1186,11 @@
   const bufferedFrac = $derived(duration ? Math.min(1, buffered / duration) : 0);
 </script>
 
+<div class="house" class:party-side={together && room.open && !under} class:party-under={together && room.open && under}>
 <div
   class="player"
   class:native
-  class:hide-ui={!controls || intro}
+  class:hide-ui={!controls || intro || !!count}
   bind:this={stage}
   bind:clientWidth={sw}
   bind:clientHeight={sh}
@@ -1101,6 +1257,18 @@
     <div transition:fold class="spinner" aria-label="Loading"><span></span></div>
   {/if}
 
+  {#if together}
+    {#if blocked}
+      <button in:appear class="tap btn primary" onclick={() => { playHere(); follow(); }}><Icon name="play" size={18} />Tap to watch</button>
+    {:else if count}
+      {#key count}<div class="count" aria-live="assertive"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" /><circle class="sweep" cx="50" cy="50" r="46" pathLength="1" /></svg><b>{count}</b></div>{/key}
+    {:else if under && room.open}<!-- the panel says it -->
+    {:else if waits.length}<div transition:fold class="pnote" role="status">Waiting for <b translate="no">{waits.join(', ')}</b></div>
+    {:else if lobby}<div transition:fold class="pnote" role="status">Press play when everyone is here</div>{/if}
+    {#if said}{#key said.id}<div class="osd" role="status"><span translate="no">{said.who}</span> <span>{said.what}</span></div>{/key}{/if}
+    {#if !room.open}<PartyBubbles />{/if}
+  {/if}
+
   {#if error}
     <div transition:fold class="err panel">
       <p>{error}</p>
@@ -1116,6 +1284,7 @@
         {#if subtitle}<span transition:fold class="s">{subtitle}</span>{/if}
       </div>
       {#if sleepText}<span transition:fold class="sleep">{sleepText}</span>{/if}
+      {#if together}<button transition:fold class="btn glass pbtn" onclick={() => room.show(!room.open)} aria-label="Watch party" title="Watch party" aria-expanded={room.open}><Icon name="people" size={19} />{room.p!.members.filter((m) => m.here).length}{#if room.unread}<i class="new">{room.unread}</i>{/if}</button>{/if}
       {#if airplay}<button transition:fold class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
       {#if pipOk}<button transition:fold class="btn round glass" onclick={pip} aria-label="Picture in Picture"><Icon name="pip" /></button>{/if}
     </div>
@@ -1124,8 +1293,8 @@
       <button class="cbtn" onclick={() => skip(-(app.settings?.seekBack ?? 10))} aria-label="Back {app.settings?.seekBack ?? 10} seconds">
         <Icon name="replay" size={30} /><small>{app.settings?.seekBack ?? 10}</small>
       </button>
-      <button class="cbtn main" onclick={toggle} aria-label={paused ? 'Play' : 'Pause'}>
-        <Icon name={paused ? 'play' : 'pause'} size={40} />
+      <button class="cbtn main" onclick={toggle} aria-label={stopped ? 'Play' : 'Pause'}>
+        <Icon name={stopped ? 'play' : 'pause'} size={40} />
       </button>
       <button class="cbtn" onclick={() => skip(app.settings?.seekForward ?? 30)} aria-label="Forward {app.settings?.seekForward ?? 30} seconds">
         <span class="flip"><Icon name="replay" size={30} /></span><small>{app.settings?.seekForward ?? 30}</small>
@@ -1133,7 +1302,7 @@
     </div>
 
     <div class="bottom">
-      {#if marker && !(marker.kind === 'intro' && skipIntro)}
+      {#if marker && !(marker.kind === 'intro' && skipIntro && !party)}
         <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
       <div class="seek">
@@ -1169,7 +1338,7 @@
         {#if (res?.audioTracks.length ?? 0) > 0 && !trailer}
           <button transition:fold class="btn ghost" onclick={() => { sheet = 'audio'; }}><Icon name="audio" size={20} />{#if app.size !== 'compact'}Audio{/if}</button>
         {/if}
-        {#if (canCast || airplay) && !trailer}
+        {#if (canCast || airplay) && !trailer && !party}
           <button transition:fold class="btn ghost" onclick={() => { video.pause(); casting = true; }}><Icon name="tv" size={20} />{#if app.size !== 'compact'}Play on…{/if}</button>
         {/if}
         {#if res && !trailer && item && !id.startsWith('extra:')}
@@ -1203,7 +1372,7 @@
       <span class="ntitle" translate="no">{nextEp.kind === 'episode' ? `${shuffle ? `S${nextEp.season ?? '?'} ` : ''}E${nextEp.index} · ` : ''}{nextEp.title}</span>
       <div class="nbtns">
         <button class="btn primary" onclick={() => playNext()}><Icon name="play" size={16} />Play now</button>
-        <button class="btn ghost" onclick={() => { clearTimeout(upNextTimer); upNext = null; nextEp = null; }}>Cancel</button>
+        <button class="btn ghost" onclick={() => { clearTimeout(upNextTimer); upNext = null; nextEp = null; if (together) void room.act('stay'); }}>Cancel</button>
       </div>
     </div>
   {/if}
@@ -1246,6 +1415,9 @@
   {/if}
 </div>
 
+{#if together && room.open}<PartyPanel onleave={leaveParty} waits={under ? waits : []} lobby={under && lobby} />{/if}
+</div>
+
 {#if (canCast || airplay) && item}
   <CastSheet open={casting} {item} position={now} apps={!item.id.startsWith('local-')} air={airplay ? () => { casting = false; showAirplay(); void video.play().catch(() => {}); } : undefined}
     how={{ audio: res?.audio, subtitle: subIndex, subtitlesOff: subIndex == null, subDelay, audioDelay, quality, shuffle, list }}
@@ -1280,7 +1452,7 @@
 
 <Sheet open={sheet === 'options'} onclose={() => (sheet = '')} title="Playback">
   <div class="group panel afx">
-    {#if !native}<Choice label="Speed" value={rate} options={speeds.map((v) => ({ value: v, label: v === 1 ? 'Normal' : `${v}×` }))} onchange={(v) => setRate(v)} />{/if}
+    {#if !native && !party}<Choice label="Speed" value={rate} options={speeds.map((v) => ({ value: v, label: v === 1 ? 'Normal' : `${v}×` }))} onchange={(v) => setRate(v)} />{/if}
     <Choice label="Sleep timer" value={session.sleepChoice} options={sleepOptions} onchange={(v) => session.setSleep(v)} hint="The sound fades out before it pauses." />
     {#if res?.canConvert}
       <Choice label="Quality" value={res.quality} options={qualities} onchange={setQuality} hint="Lower it when the connection can’t keep up. Just for this title." />
@@ -1331,7 +1503,7 @@
 </Sheet>
 
 <Sheet open={sheet === 'subsearch'} onclose={() => (sheet = '')} title="Find subtitles">
-  <div class="langs scroll-x">
+  <div class="langs scroll-x" use:sideways>
     {#each subLangs as [code, name]}
       <button class="chip" class:on={subLang === code} onclick={() => { subLang = code; void searchSubs(); }}>{name}</button>
     {/each}
@@ -1370,6 +1542,26 @@
     -webkit-user-select: none;
     animation: lights 0.8s var(--ease) both;
   }
+  /* A watch party has its people and chat beside the picture, or under it on a phone held upright. */
+  .house { display: contents; --party: min(340px, 38vw); --stage: calc(56.25vw + var(--safe-top)); }
+  .player { transition: right 0.3s var(--ease); }
+  .party-side .player { right: var(--party); }
+  .party-under .player { bottom: auto; height: var(--stage); }
+  .party-under video { top: var(--safe-top); height: auto; bottom: 0; }
+  .party-under .center { scale: 0.72; }
+  .party-under .bottom { padding-bottom: 4px; gap: 0; }
+  .party-under .tools .btn { min-height: 34px; }
+  .pbtn { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .new { position: absolute; top: -5px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 12px; font-style: normal; font-weight: 700; }
+  .pnote { position: absolute; z-index: 6; left: 50%; top: calc(50% + 62px); translate: -50% 0; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; background: rgba(20, 20, 20, 0.78); font-size: 14.5px; text-align: center; pointer-events: none; }
+  :global(html:has(.party-side)) { scrollbar-gutter: auto; overflow: hidden; }
+  .tap { position: absolute; z-index: 9; left: 50%; top: 50%; translate: -50% -50%; }
+  /* The countdown: a film leader's sweep. */
+  .count { position: absolute; z-index: 7; left: 50%; top: 50%; translate: -50% -50%; width: clamp(110px, 22vmin, 190px); aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.6); pointer-events: none; }
+  .count svg { position: absolute; inset: 0; rotate: -90deg; fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 2; }
+  .count .sweep { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; animation: sweep 1s linear both; }
+  .count b { font-size: clamp(50px, 11vmin, 92px); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; animation: fade 0.18s ease-out; }
+  @keyframes sweep { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes lights {
     from { opacity: 0; }
   }

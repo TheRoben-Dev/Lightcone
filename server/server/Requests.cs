@@ -3,6 +3,7 @@ using System.Text.Json;
 namespace Lightcone.Web;
 
 /// <param name="Id">"movie:603" or "tv:1396": one request per title, however many people ask.</param>
+/// <param name="People">Everyone who wants it, whoever asked first on top. Each is a vote for how soon it should come.</param>
 /// <param name="Seasons">For a show: the seasons asked for (empty = all of it).</param>
 /// <param name="Status">"open", "declined" or "available".</param>
 public sealed record MediaRequest(string Id, string Title, int? Year, string Kind, string? Poster, List<string> People, List<int> Seasons,
@@ -53,7 +54,7 @@ public sealed class Requests
 
     /// <summary>
     /// Asks for a title. Someone else asking for the same one joins that request; a closed one opens
-    /// again. <paramref name="news"/> is false when this person had already asked for exactly this.
+    /// again. <paramref name="news"/> is false when nothing more is asked for than before: that is one more vote.
     /// </summary>
     public MediaRequest Add(string accountId, string id, string title, int? year, string kind, string? poster, IReadOnlyCollection<int> seasons, out bool news)
     {
@@ -78,13 +79,36 @@ public sealed class Requests
             var old = _all[i];
             // All of it (no list) covers any seasons.
             var merged = old.Seasons.Count == 0 || seasons.Count == 0 ? [] : old.Seasons.Union(seasons).Order().ToList();
-            news = !old.People.Contains(accountId) || !merged.SequenceEqual(old.Seasons);
-            if (news)
+            news = !merged.SequenceEqual(old.Seasons);
+            if (news || !old.People.Contains(accountId))
             {
                 _all[i] = old with { People = old.People.Union([accountId]).ToList(), Seasons = merged };
                 Save();
             }
             return _all[i];
+        }
+    }
+
+    /// <summary>One vote a person for an open request, as it stands. Taking back the last one takes the request away.</summary>
+    public bool Vote(string id, string accountId, bool on)
+    {
+        lock (_gate)
+        {
+            var i = _all.FindIndex(r => r.Id == id && r.IsOpen);
+            if (i < 0)
+            {
+                return false;
+            }
+            if (!on)
+            {
+                Withdraw(id, accountId);
+            }
+            else if (!_all[i].People.Contains(accountId))
+            {
+                _all[i] = _all[i] with { People = [.. _all[i].People, accountId] };
+                Save();
+            }
+            return true;
         }
     }
 

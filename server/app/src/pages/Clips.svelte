@@ -1,13 +1,14 @@
 <script lang="ts">
-  // Shared game clips, newest first. Nothing here touches the movie and show library.
+  // Everyone's clips as a grid, newest first; the feed to read through is Social. Nothing here touches the movie and show library.
   import { appear, fadeOut, flow, fold, sheetIn, still } from '../lib/motion';
   import { tv } from '../lib/tv';
   import { onDestroy } from 'svelte';
   import { app } from '../lib/store.svelte';
-  import { clipView as v, NO_GAME, clipQueue, clipsApi, ago, type Clip, type ClipSend } from '../lib/clips.svelte';
+  import { clipView as v, clipsApi, ago, lineOf, type Clip } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
-  import ClipFeed from '../components/ClipFeed.svelte';
-  import Toggle from '../components/Toggle.svelte';
+  import { social } from '../lib/social.svelte';
+  import AddClips from '../components/AddClips.svelte';
+  import SavefileCard from '../components/SavefileCard.svelte';
   import { whenNear } from '../lib/more';
   import GameFilter from '../components/GameFilter.svelte';
   import ClipTile from '../components/ClipTile.svelte';
@@ -30,6 +31,7 @@
     }
   }
   load();
+  if (!social.info) void social.refresh();
   // While clips are being prepared, keep the list moving.
   // Otherwise look now and then, for new clips, likes and comments.
   let ticks = 0;
@@ -40,14 +42,12 @@
 
   const shown = $derived(v.shown);
   const filtered = $derived(!!(v.game || v.by || v.seen || v.q.trim()));
-  /** Everyone's clips of every game read like a feed. Anything narrower, picking clips and TVs get the grid. */
-  const feed = $derived(!filtered && !picking && !tv.on);
-  const part = $derived(feed ? 12 : 60);
-  let limit = $state(app.returning > 0 ? Math.max(12, v.drawn) : 12);
+  const part = 60;
+  let limit = $state(app.returning > 0 ? Math.max(part, v.drawn) : part);
   $effect(() => { v.drawn = limit; });
   let view = '';
   $effect(() => {
-    const now = [v.game, v.by, v.seen, v.q, v.sort, feed].join('|');
+    const now = [v.game, v.by, v.seen, v.q, v.sort].join('|');
     if (view && now !== view) limit = part;
     view = now;
   });
@@ -85,7 +85,7 @@
     const ids = chosen.map((c) => c.id);
     if (!ids.length || busy) return;
     if (action === 'delete' && !confirm(`Delete ${many(ids.length)}? You can restore them for 7 days.`)) return;
-    if (action === 'public' && !confirm(`Make ${many(ids.length)} public? Everyone on this Lightcone will see them.`)) return;
+    if (action === 'public' && !confirm(`Make ${many(ids.length)} public? Everyone who can see your page will see them.`)) return;
     busy = true;
     try {
       const r = await clipsApi.batch(ids, action, name);
@@ -117,34 +117,9 @@
     }
   }
 
-  // ---- adding clips
-  let input = $state<HTMLInputElement | null>(null);
-  let adding = $state<{ file: File; title: string }[]>([]);
-  let game = $state('');
-  let hide = $state(false);
-  let over = $state(false);
-  function pick(files: FileList | null | undefined) {
-    const info = v.info;
-    if (!files?.length || !info?.mayShare) return;
-    const ok: typeof adding = [];
-    for (const file of Array.from(files)) {
-      const dot = file.name.lastIndexOf('.');
-      if (!info.extensions.includes(file.name.slice(dot).toLowerCase())) app.notify(`${file.name} isn’t a video.`, 'error');
-      else if (file.size > info.maxBytes) app.notify(`${file.name} is over the ${fmtBytes(info.maxBytes)} limit.`, 'error');
-      else ok.push({ file, title: file.name.slice(0, dot) });
-    }
-    adding = ok;
-    game = v.game === NO_GAME ? '' : v.game;
-    hide = false;
-    if (input) input.value = '';
-  }
-  function share(e: Event) {
-    e.preventDefault();
-    clipQueue.add(adding.map((a) => ({ ...a, game, hide })));
-    adding = [];
-  }
+  let adder = $state<ReturnType<typeof AddClips> | null>(null);
   const toolsIn = (n: HTMLElement) => sheetIn(n, { duration: 320 });
-  const pct = (s: ClipSend) => Math.round((s.sent / Math.max(1, s.file.size)) * 100);
+
 
   // ---- deleted clips
   let bin = $state<Clip[] | null>(null);
@@ -171,9 +146,6 @@
 
 <svelte:window
   onkeydown={(e) => { if (picking && e.key === 'Escape' && naming === null && !sheet) stopPicking(); }}
-  ondragover={(e) => { if (v.info?.mayShare && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); over = true; } }}
-  ondragleave={(e) => { if (!e.relatedTarget) over = false; }}
-  ondrop={(e) => { if (over) { e.preventDefault(); over = false; pick(e.dataTransfer?.files); } }}
 />
 
 <!-- Next to the game on phones, where the header has no room for it. -->
@@ -192,28 +164,14 @@
     {/if}
     {#if app.size !== 'compact'}{@render selector()}{/if}
     {#if v.info?.mayShare}
-      <button transition:fold class="btn" class:round={app.size === 'compact'} onclick={() => input?.click()} aria-label="Add clip"><Icon name="plus" size={18} />{#if app.size !== 'compact'}Add clip{/if}</button>
-      <input transition:fold bind:this={input} type="file" accept="video/*,.mkv,.ts,.m2ts,.mts,.flv" multiple hidden onchange={() => pick(input?.files)} />
+      <button transition:fold class="btn" class:round={app.size === 'compact'} onclick={() => adder?.choose()} aria-label="Add clip"><Icon name="plus" size={18} />{#if app.size !== 'compact'}Add clip{/if}</button>
+
     {/if}
   {/snippet}
 </PageHeader>
 
-{#if clipQueue.list.length}
-  <div transition:fold class="queue panel">
-    {#each clipQueue.list as s (s.key)}
-      <div transition:fold class="q">
-        <span class="qt">
-          <span class="name" translate="no">{s.title || s.file.name}</span>
-          {#if s.state === 'failed'}<span in:appear class="bad small">{s.error}</span>
-          {:else}<span in:appear class="meter"><i style="width: {pct(s)}%"></i></span>{/if}
-        </span>
-        {#if s.state === 'failed'}<button in:appear class="btn ghost small" onclick={() => clipQueue.retry(s)}>Try again</button>
-        {:else}<span in:appear class="dim small num">{s.state === 'queued' ? 'Waiting' : `${pct(s)}%`}</span>{/if}
-        <button class="btn round ghost" onclick={() => clipQueue.cancel(s)} aria-label="Cancel {s.title}"><Icon name="x" size={18} /></button>
-      </div>
-    {/each}
-  </div>
-{/if}
+<AddClips bind:this={adder} />
+{#if social.info?.savefile && v.info?.enabled && !picking && !tv.on}<SavefileCard strip />{/if}
 
 {#if v.all && v.all.length > 0}
   <div transition:fold class="bar">
@@ -247,7 +205,7 @@
       <p transition:fold class="dim">Send them from Savefile, or add a video here.</p>
       <div transition:fold class="btns">
         <button class="btn primary" onclick={() => app.navigate('/settings/clips')}>Connect Savefile</button>
-        <button class="btn" onclick={() => input?.click()}>Add clip</button>
+        <button class="btn" onclick={() => adder?.choose()}>Add clip</button>
       </div>
     {/if}
   </div>
@@ -256,9 +214,6 @@
     <p>No clips match.</p>
     {#if filtered}<button transition:fold class="btn" onclick={() => { v.game = ''; v.by = ''; v.seen = ''; v.q = ''; }}>Show all clips</button>{/if}
   </div>
-{:else if feed}
-  <div in:appear><ClipFeed clips={shown.slice(0, limit)} onsort={() => { picking = true; window.scrollTo({ top: 0 }); }} /></div>
-  {#if shown.length > limit}<div use:whenNear={() => (limit += part)} class="more"></div>{/if}
 {:else}
   <div in:appear class="grid" class:under={picking} use:flow>
     {#each shown.slice(0, limit) as c, i (c.id)}<ClipTile clip={c} {picking} picked={picks.has(c.id)} onpick={tv.on ? undefined : (e) => pickClip(c, e)} />{/each}
@@ -289,11 +244,10 @@
 <Sheet open={naming !== null} onclose={() => (naming = null)} title="Game for {many(chosen.length)}">
   <form class="form" onsubmit={(e) => { e.preventDefault(); doAll('game', naming ?? ''); }}>
     <label><span class="dim">Game</span><input class="input" maxlength="80" list="clip-games" bind:value={naming} placeholder="Leave empty for no game" /></label>
+    <datalist id="clip-games">{#each v.games as g}<option value={g.name}></option>{/each}</datalist>
     <button class="btn primary" disabled={busy}>Save</button>
   </form>
 </Sheet>
-
-{#if over}<div transition:fold class="drop"><span>Drop to share</span></div>{/if}
 
 <Sheet open={sheet} onclose={() => (sheet = false)} title="Sort and filter">
   <h4 class="label dim">Sort by</h4>
@@ -317,36 +271,19 @@
       <button class="chip" class:on={v.seen === 'private'} onclick={() => { v.seen = 'private'; }}><Icon name="lock" size={14} />Private</button>
     </div>
   {/if}
-  {#if !tv.on}<div class="auto"><Toggle label="Play clips while scrolling" hint="The clip in the middle of the feed plays without sound." checked={v.autoplay} onchange={(x) => v.setAutoplay(x)} /></div>{/if}
   {#if v.info?.mayShare}
     <button transition:fold class="btn ghost binbtn" onclick={openBin}><Icon name="trash" size={18} />Recently deleted</button>
   {/if}
 </Sheet>
 
-<Sheet open={adding.length > 0} onclose={() => (adding = [])} title={adding.length === 1 ? 'Share a clip' : `Share ${adding.length} clips`}>
-  <form class="form" onsubmit={share}>
-    {#each adding as a}
-      <label><span class="dim">{adding.length === 1 ? 'Title' : a.file.name}</span><input class="input" maxlength="140" bind:value={a.title} /></label>
-    {/each}
-    <label><span class="dim">Game</span><input class="input" maxlength="80" list="clip-games" bind:value={game} placeholder="Optional" /></label>
-    <datalist id="clip-games">{#each v.games as g}<option value={g.name}></option>{/each}</datalist>
-    <div class="who" role="group" aria-label="Who can see it">
-      <button type="button" class:on={!hide} aria-pressed={!hide} onclick={() => (hide = false)}><Icon name="people" size={18} />Public</button>
-      <button type="button" class:on={hide} aria-pressed={hide} onclick={() => (hide = true)}><Icon name="lock" size={18} />Private</button>
-    </div>
-    {#key hide}<p in:appear class="dim whonote">{hide ? 'Only you will see it. You can make it public later.' : 'Everyone on this Lightcone will see it. You can make it private later.'}</p>{/key}
-    <button class="btn primary">{hide ? 'Add as private' : 'Share with everyone here'}</button>
-  </form>
-</Sheet>
-
 <Sheet open={bin !== null} onclose={() => (bin = null)} title="Recently deleted">
   {#if bin?.length === 0}
-    <p in:appear class="dim none">Nothing here. Deleted clips stay for 7 days.</p>
+    <p in:appear class="dim none">Nothing here. Deleted clips and screenshots stay for 7 days.</p>
   {:else}
     {#if (bin?.length ?? 0) > 1}<button transition:fold class="btn restore" disabled={busy} onclick={restoreAll}><Icon name="refresh" size={18} />Restore all</button>{/if}
     {#each bin ?? [] as c (c.id)}
       <div transition:fold class="q">
-        <span class="qt"><span class="name" translate="no">{c.title}</span><span class="dim small" translate="no">{c.by.name} · deleted {ago(c.deleted!)} · {fmtBytes(c.size)}</span></span>
+        <span class="qt"><span class="name" translate="no">{lineOf(c)}</span><span class="dim small" translate="no">{c.by.name} · deleted {ago(c.deleted!)} · {fmtBytes(c.size)}</span></span>
         <button class="btn small" onclick={() => act(c, false)}>Restore</button>
         <button class="btn round ghost" onclick={() => act(c, true)} aria-label="Delete {c.title} for good"><Icon name="trash" size={18} /></button>
       </div>
@@ -430,7 +367,6 @@
   .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   .n { opacity: 0.6; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   h4 { margin: 10px 4px 8px; font-size: 13px; font-weight: 600; }
-  .auto { margin: 8px -12px 0; }
   .binbtn { margin-top: 10px; padding-left: 4px; }
   .empty {
     display: flex;
@@ -443,34 +379,14 @@
   .empty p { margin: 0; }
   .empty > :global(svg) { color: var(--dim); }
   .btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
-  .queue { margin: 0 var(--gutter) 18px; padding: 4px 6px 4px 14px; }
   .q { display: flex; align-items: center; gap: 10px; min-height: 58px; }
   .qt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 15px; }
   .small { font-size: 13px; }
   .btn.small { min-height: 38px; padding: 0 12px; font-size: 14px; }
-  .num { font-variant-numeric: tabular-nums; }
   .bad { color: var(--bad); }
-  .meter { height: 5px; border-radius: 3px; background: var(--panel-hi); overflow: hidden; }
-  .meter i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
   .form { display: grid; gap: 14px; }
-  .who { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: var(--radius); background: var(--panel-hi); }
-  .who button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border-radius: calc(var(--radius) - 2px); font-size: 15px; font-weight: 600; color: var(--dim); transition: background-color 0.25s, color 0.25s; }
-  .who button.on { background: var(--text); color: var(--bg); }
-  .whonote { margin: -6px 4px 0; font-size: 13px; line-height: 1.4; }
   .form label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
   .form label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .none { margin: 4px 4px 12px; }
-  .drop {
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    display: grid;
-    place-items: center;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--bg) 78%, transparent);
-    font-size: 24px;
-    font-weight: 700;
-    animation: fade 0.2s;
-  }
 </style>

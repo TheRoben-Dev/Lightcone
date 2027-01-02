@@ -5,10 +5,11 @@
   import Cover from './Cover.svelte';
   import type { Item } from '../lib/api';
   import Icon from './Icon.svelte';
-  import { play } from '../lib/actions';
-  import { app, itemPath } from '../lib/store.svelte';
+  import { openItem, play } from '../lib/actions';
+  import { app } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
   import { fmtTime } from '../lib/api';
+  import { menu } from '../lib/menu.svelte';
 
   let { item, resume = false }: { item: Item; resume?: boolean } = $props();
   const title = $derived(item.kind === 'episode' ? (item.parentTitle ?? item.title) : item.title);
@@ -17,6 +18,7 @@
       ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}`
       : [item.year, item.genres?.slice(0, 2).join(', '), item.durationText].filter(Boolean).join(' · '),
   );
+  const details = () => openItem(item);
   const left = $derived(item.position && item.duration ? item.duration - item.position : 0);
 </script>
 
@@ -29,11 +31,11 @@
   <div class="shade"></div>
   <div class="content">
     {#if item.poster}
-      <div transition:fold class="poster chamfer"><Cover src={item.poster} /></div>
+      <button transition:fold class="poster chamfer" onclick={details} tabindex="-1" aria-hidden="true" data-raw><Cover src={item.poster} /></button>
     {/if}
     <div class="text">
       <span class="kicker label">{resume ? 'Continue watching' : 'Recently added'}</span>
-      <h2 class="label" translate="no">{title}</h2>
+      <h2 class="label" translate="no"><button onclick={details}>{title}</button></h2>
       <p class="meta dim">{meta}</p>
       {#if item.overview && app.size !== 'compact'}<p transition:fold class="ov" translate="no">{item.overview}</p>{/if}
       {#if app.size !== 'compact'}{@render buttons()}{/if}
@@ -49,7 +51,8 @@
             <Icon name="play" size={18} />{resume && left > 0 ? `Resume · ${fmtTime(left)} left` : 'Play'}
           </button>
         {/if}
-        <button class="btn" onclick={() => app.navigate(itemPath(item.id))}><Icon name="info" size={18} />Details</button>
+        <button class="btn" onclick={details}><Icon name="info" size={18} />Details</button>
+        {#if resume}<button transition:fold class="btn round" onclick={() => menu.open(item)} aria-label="More" title="More" aria-haspopup="dialog"><Icon name="more" size={18} stroke={3} /></button>{/if}
       </div>
 {/snippet}
 
@@ -118,6 +121,7 @@
     font-weight: 800;
     text-shadow: 0 2px 24px rgba(0, 0, 0, 0.45);
   }
+  h2 button { font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; color: inherit; text-shadow: inherit; }
   .meta {
     margin: 0 0 10px;
     font-size: 14.5px;

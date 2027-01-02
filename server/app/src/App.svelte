@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { api, whenUnpaired, type Account, type Hello } from './lib/api';
+  import { api, whenPassword, whenUnpaired, type Hello } from './lib/api';
   import { app } from './lib/store.svelte';
   import { dropCovers } from './lib/covers';
   import { forgetPages, warmTabs } from './lib/cache';
@@ -9,9 +9,10 @@
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
   import ItemMenu from './components/ItemMenu.svelte';
+  import AwardToast from './components/AwardToast.svelte';
   import Toast from './components/Toast.svelte';
   import Welcome from './pages/Welcome.svelte';
-  import Profiles from './pages/Profiles.svelte';
+  import NewPassword from './pages/NewPassword.svelte';
   import AddMedia from './pages/AddMedia.svelte';
   import Home from './pages/Home.svelte';
   import Library from './pages/Library.svelte';
@@ -21,34 +22,46 @@
   import Browse from './pages/Browse.svelte';
   import Person from './pages/Person.svelte';
   import TitlePanel from './components/TitlePanel.svelte';
-  import RequestsPanel from './components/RequestsPanel.svelte';
+  import NoticesPanel from './components/NoticesPanel.svelte';
+  import PollMaker from './components/PollMaker.svelte';
+  import MessagesPanel from './components/MessagesPanel.svelte';
+  import { notices } from './lib/notices.svelte';
+  import { live } from './lib/live';
+  import { messages } from './lib/messages.svelte';
+  import { cards, joinParty } from './lib/party.svelte';
+  import PartyCards from './components/PartyCards.svelte';
+  import PartySheet from './components/PartySheet.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
   import ClipPage from './pages/Clip.svelte';
-  import Memories from './pages/Memories.svelte';
-  import Tickets from './pages/Tickets.svelte';
+  import SocialPage from './pages/Social.svelte';
+  import SocialPeople from './pages/SocialPeople.svelte';
+  import EditPage from './pages/EditPage.svelte';
+  import ReviewPage from './pages/ReviewPage.svelte';
+  import Profile from './pages/Profile.svelte';
+  import { social } from './lib/social.svelte';
+  import { clipView } from './lib/clips.svelte';
+  import Scrapbook from './pages/Scrapbook.svelte';
   import CastPage from './pages/CastPage.svelte';
   import CollectSheet from './components/CollectSheet.svelte';
   import SeenSheet from './components/SeenSheet.svelte';
   import MemorySheet from './components/MemorySheet.svelte';
-  import DownloadSheet from './components/DownloadSheet.svelte';
-  import ReviewCard from './components/ReviewCard.svelte';
+  import { awards } from './lib/awards.svelte';
+  import ListPage from './pages/ListPage.svelte';
+  import AwardSheet from './components/AwardSheet.svelte';
+  import SendSheet from './components/SendSheet.svelte';
+  import ReviewSheet from './components/ReviewSheet.svelte';
   import TvKeyboard from './components/TvKeyboard.svelte';
   import ShellUpdate from './components/ShellUpdate.svelte';
   import { tv, focus } from './lib/tv';
-  import MiniPlayer from './components/MiniPlayer.svelte';
   import CastRemote from './components/CastRemote.svelte';
   import { gcast } from './lib/gcast.svelte';
   import Wordmark from './components/Wordmark.svelte';
-  import NowPlaying from './components/NowPlaying.svelte';
-  import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
   let hello = $state<Hello | null>(null);
-  /** Profiles handed back by pairing a shared device, before anyone is picked. */
-  let pairedProfiles = $state<Account[] | null>(null);
   let failed = $state('');
   let main = $state<HTMLElement | null>(null);
 
@@ -60,8 +73,8 @@
   const pageKey = $derived(r.name + (r.name === 'settings' && app.size === 'regular' ? '' : JSON.stringify(r.params)));
   let shown = '', shownName = '', arrive: (() => void) | null = null;
   const order = $derived(app.size === 'compact'
-    ? ['home', 'movies', 'shows', 'anime', 'search', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']
-    : ['search', 'home', 'movies', 'shows', 'anime', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']);
+    ? ['home', 'movies', 'shows', 'social', 'search', 'anime', 'clips', 'watchlist', 'scrapbook', 'add', 'settings']
+    : ['search', 'home', 'movies', 'shows', 'anime', 'social', 'clips', 'watchlist', 'scrapbook', 'add', 'settings']);
   $effect.pre(() => {
     const key = pageKey, name = r.name;
     untrack(() => {
@@ -81,19 +94,36 @@
     arrive = null;
   });
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || r.name === 'u' || (r.name === 'social' && !!r.params.section) || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
+  const signedIn = $derived(!!hello?.account && !hello.account.needsPassword && !!app.settings);
+  $effect(() => { if (signedIn) return live.connect(); });
   $effect(() => {
     app.playing = playing;
-    if (playing) app.requests = false;
+    if (!playing) return;
+    app.notices = false;
+    app.chat = null;
   });
-  // Notifications open /requests: Home, with the pop-up over it.
+  // A tapped notification can open /notifications, /requests or someone's messages: Home, with that pop-up over it.
   $effect(() => {
-    if (app.route.name !== 'requests' || !hello?.account) return;
+    if (!['notifications', 'requests', 'messages'].includes(app.route.name) || !hello?.account) return;
+    const chat = app.route.name === 'messages' ? app.route.params.id : null;
+    if (app.route.name === 'requests') notices.tab = 'requests';
     // Once this page is drawn: a page can't be swapped in the middle of drawing one.
     queueMicrotask(() => {
       app.navigate('/', true);
-      app.requests = true;
+      if (chat !== null) messages.open(chat);
+      else app.notices = true;
+    });
+  });
+
+  // An invitation tapped in a notification.
+  $effect(() => {
+    if (app.route.name !== 'party' || !hello?.account || !app.settings) return;
+    const id = app.route.params.id;
+    queueMicrotask(() => {
+      app.navigate('/', true);
+      if (id) void joinParty(id);
     });
   });
 
@@ -101,7 +131,6 @@
   $effect(() => {
     void app.route;
     void hello;
-    void app.switching;
     void failed;
     if (tv.on) focus.pageChanged();
   });
@@ -109,19 +138,30 @@
   async function boot() {
     failed = '';
     forgetPages();
+    social.reset();
+    notices.reset();
+    messages.reset();
+    cards.reset();
+    awards.reset();
+    clipView.all = null;
     try {
       hello = await api.hello();
       app.version = hello.version;
       app.account = hello.account ?? null;
       app.clips = !!hello.clips;
-      app.switching = false;
-      if (hello.paired && hello.account) {
+      if (hello.paired && hello.account && !hello.account.needsPassword) {
         await app.loadSettings();
         if (!tv.on) warmTabs();
       }
     } catch (e) {
       failed = (e as Error).message || 'Can’t reach the Lightcone server.';
     }
+  }
+
+  /** Signed in. If someone was here before, the page loads again so nothing of theirs stays. */
+  function entered() {
+    if (app.settings) location.href = '/';
+    else void boot();
   }
 
   // "/" or Ctrl+K puts the cursor in the search field from anywhere, as on most sites.
@@ -138,12 +178,13 @@
   }
 
   onMount(() => {
-    whenUnpaired((why) => {
+    whenUnpaired(() => {
       if (!hello) return;
       forgetPages();
-      hello = why === 'no-account' ? { ...hello, account: null } : { ...hello, paired: false, account: null };
+      hello = { ...hello, account: null };
       app.account = null;
     });
+    whenPassword(() => { if (hello?.account && !hello.account.needsPassword) void boot(); });
     boot();
     const off = edgeSwipe(() => document.querySelector<HTMLElement>('[data-title]') ?? main, () => app.back(), () => canSwipe);
     return off;
@@ -177,21 +218,19 @@
   </div>
 {:else if !hello}
   <div class="boot"><div class="pulse"><Wordmark size={30} /></div></div>
-{:else if hello.setup || (!hello.paired && !pairedProfiles)}
-  <Welcome {hello} ondone={boot} onprofiles={(p) => (pairedProfiles = p)} />
-{:else if !hello.account || pairedProfiles}
-  <Profiles profiles={pairedProfiles} ondone={() => { pairedProfiles = null; boot(); }} onforget={async () => { await api.logout(true); dropCovers(true); pairedProfiles = null; boot(); }} />
-{:else if app.switching}
-  <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} />
+{:else if hello.setup || !hello.account}
+  <Welcome {hello} ondone={entered} />
+{:else if hello.account.needsPassword}
+  <NewPassword account={hello.account} ondone={boot} onleave={async () => { await api.logout(); dropCovers(true); boot(); }} />
 {:else if app.settings}
   {#if playing}
     {#key app.route.params.id}
       {#await loadPlayer() then { default: Player }}
-        <Player id={app.route.params.id} startAt={app.route.query.has('start') ? Number(app.route.query.get('start')) : null} shuffle={app.route.query.get('shuffle')} list={app.route.query.get('list')} />
+        <Player id={app.route.params.id} startAt={app.route.query.has('start') ? Number(app.route.query.get('start')) : null} shuffle={app.route.query.get('shuffle')} list={app.route.query.get('list')} party={app.route.query.get('party')} />
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current} class:titled={app.titled}>
+    <div class="shell size-{app.size}" class:has-mini={!!gcast.current} class:titled={app.titled}>
       <Nav />
       <main bind:this={main}>
         {#if r.name === 'home'}
@@ -202,12 +241,22 @@
           {#key 'show'}<Library kind="show" />{/key}
         {:else if r.name === 'anime'}
           <AnimePage section={r.params.section} pick={r.params.pick} />
-        {:else if r.name === 'music'}
-          {#key 'album'}<Library kind="album" />{/key}
+        {:else if r.name === 'social' && r.params.section === 'people'}
+          <SocialPeople />
+        {:else if r.name === 'social' && r.params.section === 'edit'}
+          <EditPage />
+        {:else if r.name === 'social' && r.params.section === 'review' && r.params.id}
+          {#key r.params.id}<ReviewPage id={r.params.id} />{/key}
+        {:else if r.name === 'social' && r.params.section === 'list' && r.params.id}
+          <ListPage id={r.params.id} />
+        {:else if r.name === 'social'}
+          <SocialPage />
+        {:else if r.name === 'u'}
+          {#key r.params.name}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Profile name={r.params.name} /></svelte:boundary>{/key}
         {:else if r.name === 'clips'}
           <Clips />
         {:else if r.name === 'clip'}
-          {#key r.params.id}<ClipPage id={r.params.id} />{/key}
+          {#key r.params.id}<ClipPage id={r.params.id} shot={!!r.params.shot} />{/key}
         {:else if r.name === 'item'}
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Item id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'search'}
@@ -218,10 +267,8 @@
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Person id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'watchlist'}
           <Watchlist />
-        {:else if r.name === 'memories'}
-          <Memories />
-        {:else if r.name === 'tickets'}
-          <Tickets />
+        {:else if r.name === 'scrapbook'}
+          <Scrapbook />
         {:else if r.name === 'cast'}
           {#key r.params.source + r.params.key}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><CastPage source={r.params.source} person={r.params.key} /></svelte:boundary>{/key}
         {:else if r.name === 'add' && app.account?.mayUpload}
@@ -236,21 +283,22 @@
         {/if}
       </main>
       <TitlePanel />
-      <MiniPlayer />
       <CastRemote />
     </div>
   {/if}
-  {#if !playing}<NowPlaying />{/if}
-  {#if !playing}<RequestsPanel />{/if}
+  {#if !playing}<NoticesPanel /><MessagesPanel />{#if app.isAdmin}<PollMaker />{/if}{/if}
   <ItemMenu />
   <CollectSheet />
-  <DownloadSheet />
   <SeenSheet />
   {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
-  {#if app.review && !playing}<ReviewCard />{/if}
+  {#if app.review && !playing}<ReviewSheet />{/if}
+  <SendSheet />
+  {#if !playing}<PartyCards /><PartySheet />{/if}
+  <AwardSheet />
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}
 <Toast />
+{#if signedIn}{#key app.account?.id}<AwardToast />{/key}{/if}
 {#if tv.on}<TvKeyboard />{/if}
 {#if tv.on && !playing}<ShellUpdate />{/if}
 
@@ -281,11 +329,8 @@
   .has-mini main {
     padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 92px);
   }
-  .has-two main {
-    padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 162px);
-  }
   /* An open title covers the tab bar of a phone, not what's playing. */
-  .titled.size-compact :global(:is(.mini, .cbar)) {
+  .titled.size-compact :global(.cbar) {
     --tabbar: 0px;
     z-index: 62;
   }
