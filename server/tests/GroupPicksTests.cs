@@ -1,6 +1,11 @@
 using Lightcone.Web;
 using Xunit;
 
+/// <summary>Tests that look at the clock run by themselves: next to the others, a busy build machine makes them late.</summary>
+[CollectionDefinition("clock", DisableParallelization = true)]
+public sealed class ByTheClock;
+
+[Collection("clock")]
 public sealed class GroupPicksTests
 {
     private static PickTitle T(string name, string genres, int year = 2015, string? series = null, double? score = 7, string? by = null) =>
