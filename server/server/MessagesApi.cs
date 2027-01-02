@@ -44,10 +44,6 @@ public static class MessagesApi
             {
                 return Error("You can write to each other once you follow each other.", 403);
             }
-            if (before == null)
-            {
-                s.Messages.Look(me.Id, id);
-            }
             var all = chat.Messages.Where(m => Shows(me, m)).ToList();
             var end = before == null ? all.Count : Math.Max(0, all.FindIndex(m => m.Id == before));
             var from = Math.Max(0, end - Part);
@@ -80,12 +76,23 @@ public static class MessagesApi
 
         app.MapPost("/api/messages/{id}/seen", (HttpContext ctx, string id, SeenBody b) =>
         {
-            s.Messages.See(Me(ctx).Id, id, b.Until.ToUniversalTime());
+            var me = Me(ctx).Id;
+            if (s.Messages.See(me, id, b.Until.ToUniversalTime()))
+            {
+                s.Live.Tell(me, new LiveNews(id, null));
+            }
             return Results.Ok();
         });
 
         app.MapDelete("/api/messages/{id}/{message}", (HttpContext ctx, string id, string message) =>
-            s.Messages.Remove(Me(ctx).Id, id, message) ? Results.Ok() : Error("That message isn't here any more.", 404));
+        {
+            if (!s.Messages.Remove(Me(ctx).Id, id, message))
+            {
+                return Error("That message isn't here any more.", 404);
+            }
+            s.Live.TellBoth(Me(ctx).Id, id);
+            return Results.Ok();
+        });
     }
 
     internal static IResult Full() => Error("They have a lot from you already. Wait until they’ve had a look.", 429);
@@ -110,19 +117,31 @@ public static class MessagesApi
             return null;
         }
         var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster);
+        s.Live.TellBoth(me.Id, to, m);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
-        if (news && !s.Messages.IsLooking(to, me.Id) && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
+        if (news && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
         {
-            SocialApi.Push(s, to, new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? "Have a look at it in Lightcone.", "/messages/" + me.Id, "chat:" + me.Id));
+            var push = new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? "Have a look at it in Lightcone.", "/messages/" + me.Id, "chat:" + me.Id);
+            _ = Task.Run(() => PushUnreadAsync(s, me.Id, to, m.Id, push));
         }
         return m;
     }
 
+    /// <summary>Someone who has the chat open reads it at once, and needs no notification.</summary>
+    private static async Task PushUnreadAsync(ServerContext s, string from, string to, string id, PushMessage push)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        if (s.Messages.Between(from, to).Unread(to).Any(x => x.Id == id))
+        {
+            SocialApi.Push(s, to, push);
+        }
+    }
+
     /// <summary>A kids account only sees titles it has in its own library.</summary>
-    private static bool Shows(Account me, Message m) =>
+    internal static bool Shows(Account me, Message m) =>
         m.Sent is not { } t || me.Role != Role.Kids || SocialApi.Here(t.Id, t.Kind, m.Title ?? "", t.Year) != null;
 
-    private static object Dto(ServerContext s, Account me, Message m) => new
+    internal static object Dto(ServerContext s, Account me, Message m) => new
     {
         m.Id, mine = m.From == me.Id, m.Text, m.At,
         title = m.Sent is not { } t ? null : new

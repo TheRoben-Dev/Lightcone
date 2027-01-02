@@ -16,12 +16,7 @@
     void app.dirty;
     fresh<Follows>(socialPaths.follows).then((r) => { if (r) lists = r.data; }).catch(() => {});
   });
-  $effect(() => {
-    const look = () => { if (!document.hidden) void messages.refresh(); };
-    look();
-    const timer = setInterval(look, 5000);
-    return () => clearInterval(timer);
-  });
+  $effect(() => messages.keepLooking(() => void messages.refresh(), 5000));
   const chats = $derived(messages.got?.chats ?? []);
   const others = $derived((lists?.following ?? []).filter((p) => p.followsYou && !chats.some((c) => c.with.id === p.id)).sort((a, b) => a.name.localeCompare(b.name)));
   const fits = (p: By) => !q.trim() || `${p.name} ${p.username ?? ''}`.toLowerCase().includes(q.trim().toLowerCase());

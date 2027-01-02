@@ -280,6 +280,7 @@ export const table: Record<string, string> = {
   "You can write to each other once you follow each other.": "Ni kan skriva till varandra när ni följer varandra.",
   "Nothing here yet. Say hi, or send a movie or show.": "Inget här än. Säg hej, eller skicka en film eller serie.",
   "Show earlier": "Visa tidigare",
+  "Not sent": "Inte skickat",
   "Write a message": "Skriv ett meddelande",
   "Add a movie or show": "Lägg till en film eller serie",
   "Send a movie or show": "Skicka en film eller serie",

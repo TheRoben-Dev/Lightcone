@@ -25,6 +25,7 @@ public sealed record ServerContext(
     WebPush Push,
     Notices Notices,
     Messages Messages,
+    Live Live,
     Discover Discover,
     Polls Polls,
     Space Space,
@@ -119,6 +120,7 @@ public static class ServerApi
         SocialApi.Map(app, c);
         NoticesApi.Map(app, c);
         MessagesApi.Map(app, c);
+        LiveApi.Map(app, c);
         PollsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         Talk.Map(app, c);

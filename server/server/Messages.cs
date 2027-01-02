@@ -37,7 +37,6 @@ public sealed class Messages
     private readonly string _dir;
     private readonly object _gate = new();
     private readonly Dictionary<string, Chat> _all = [];
-    private readonly Dictionary<(string Who, string With), DateTime> _open = [];
 
     public Messages(string dir)
     {
@@ -122,16 +121,18 @@ public sealed class Messages
         }
     }
 
-    /// <summary>Marks what was there up to <paramref name="until"/> as read, so one that comes in meanwhile stays new.</summary>
-    public void See(string accountId, string with, DateTime until)
+    /// <summary>Marks what was there up to <paramref name="until"/> as read, so one that comes in meanwhile stays new. False when nothing was unread.</summary>
+    public bool See(string accountId, string with, DateTime until)
     {
         lock (_gate)
         {
             var c = Between(accountId, with);
-            if (c.Unread(accountId).Any(m => m.At <= until))
+            if (!c.Unread(accountId).Any(m => m.At <= until))
             {
-                Save(c with { Read = new(c.Read) { [accountId] = until } });
+                return false;
             }
+            Save(c with { Read = new(c.Read) { [accountId] = until } });
+            return true;
         }
     }
 
@@ -147,23 +148,6 @@ public sealed class Messages
             }
             Save(c with { Messages = c.Messages.Where(m => m.Id != id).ToList() });
             return true;
-        }
-    }
-
-    /// <summary>They have this chat open right now: what arrives in it needs no notification.</summary>
-    public void Look(string accountId, string with)
-    {
-        lock (_gate)
-        {
-            _open[(accountId, with)] = DateTime.UtcNow;
-        }
-    }
-
-    public bool IsLooking(string accountId, string with)
-    {
-        lock (_gate)
-        {
-            return _open.TryGetValue((accountId, with), out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(8);
         }
     }
 
