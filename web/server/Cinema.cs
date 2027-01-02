@@ -180,29 +180,17 @@ public sealed class Cinema
     /// <summary>Settings' Test lights for one link, at the chosen dim level.</summary>
     public Task<string?> TestAsync(LightLink link) => _host.Lights.TestAsync(link, DimLevel);
 
-    private UsherPick? _usher;
-    private DateTime _usherAt;
-    private string _usherEnd = "";
-    private readonly List<string> _usherSkips = [];
+    private readonly UsherDesk _usher = new();
 
-    /// <summary>Usher's pick for tonight: held for an hour so Home doesn't reshuffle; "another" rolls again.</summary>
-    public UsherPick? Usher(bool another)
+    /// <summary>Usher's pick for tonight, over by the usual end of the evening; "another" rolls again.</summary>
+    public UsherCard? Usher(bool another)
     {
+        var now = DateTime.Now;
+        var minutes = CinemaLogic.MinutesUntil(now, CinemaLogic.ParseEndBy(S.UsherEndBy));
+        var by = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0).AddMinutes(now.Second > 0 ? minutes + 1 : minutes);
         lock (_gate)
         {
-            if (another && _usher != null)
-            {
-                _usherSkips.Add(_usher.Film.Id);
-                _usher = null;
-            }
-            if (_usher == null || _usherEnd != S.UsherEndBy || DateTime.Now - _usherAt > TimeSpan.FromHours(1) ||
-                _host.Library.Find(_usher.Film.Id) == null || _host.Library.IsWatched(_usher.Film))
-            {
-                _usher = CinemaLogic.Usher(_host.Library, DateTime.Now, CinemaLogic.ParseEndBy(S.UsherEndBy), Random.Shared, _usherSkips);
-                _usherAt = DateTime.Now;
-                _usherEnd = S.UsherEndBy;
-            }
-            return _usher;
+            return _usher.Card(_host.Library, S, now, minutes > 0 ? new UsherChoice(by) : UsherChoice.Usual, another, Random.Shared);
         }
     }
 }

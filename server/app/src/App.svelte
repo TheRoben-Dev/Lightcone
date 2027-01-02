@@ -25,6 +25,7 @@
   import PollMaker from './components/PollMaker.svelte';
   import MessagesPanel from './components/MessagesPanel.svelte';
   import { notices } from './lib/notices.svelte';
+  import { live } from './lib/live';
   import { messages } from './lib/messages.svelte';
   import { cards, joinParty } from './lib/party.svelte';
   import PartyCards from './components/PartyCards.svelte';
@@ -94,6 +95,8 @@
   // Pages that are a level down from a tab get the edge swipe back.
   const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || r.name === 'u' || (r.name === 'social' && !!r.params.section) || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
+  const signedIn = $derived(!!hello?.account && !hello.account.needsPassword && !!app.settings);
+  $effect(() => { if (signedIn) return live.connect(); });
   $effect(() => {
     app.playing = playing;
     if (!playing) return;

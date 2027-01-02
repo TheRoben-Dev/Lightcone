@@ -212,10 +212,10 @@ export function onAnswer(fn: (res: Response) => void) {
 }
 
 /** The answer as text, for the page cache (cache.ts), which compares it with what it already has. */
-export const getText = (path: string) => send('GET', path);
+export const getText = (path: string, within?: number) => send('GET', path, undefined, within);
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const text = await send(method, path, body);
+async function call<T>(method: string, path: string, body?: unknown, within?: number): Promise<T> {
+  const text = await send(method, path, body, within);
   try {
     return (text ? JSON.parse(text) : null) as T;
   } catch {
@@ -223,9 +223,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
 }
 
-async function send(method: string, path: string, body?: unknown): Promise<string> {
+/** `within`: gives up after so many ms. After a phone slept or changed networks an answer may never come, and never fail either. */
+async function send(method: string, path: string, body?: unknown, within?: number): Promise<string> {
   const res = await fetch(path, {
     method,
+    signal: within ? AbortSignal.timeout?.(within) : undefined,
     credentials: 'same-origin',
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -251,7 +253,7 @@ async function send(method: string, path: string, body?: unknown): Promise<strin
 }
 
 export const get = <T>(path: string) => call<T>('GET', path);
-export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
+export const post = <T>(path: string, body: unknown = {}, within?: number) => call<T>('POST', path, body, within);
 export const put = <T>(path: string, body: unknown) => call<T>('PUT', path, body);
 export const del = <T>(path: string) => call<T>('DELETE', path);
 export const patch = <T>(path: string, body: unknown) => call<T>('PATCH', path, body);

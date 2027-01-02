@@ -56,7 +56,7 @@
   }
   const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) void send(e); };
   const what = { joined: 'joined', left: 'left', next: 'went on to the next episode' };
-  const state = (m: NonNullable<typeof p>['members'][number]) => (!m.here ? 'Away' : p?.waiting.includes(m.who.id) ? 'Loading' : !p?.started ? (m.ready ? 'Ready' : 'Loading') : '');
+  const doing = (m: NonNullable<typeof p>['members'][number]) => (!m.here ? 'Away' : p?.waiting.includes(m.who.id) ? 'Loading' : !p?.started ? (m.ready ? 'Ready' : 'Loading') : '');
 </script>
 
 {#if p}
@@ -71,7 +71,7 @@
       {#each p.members as m (m.who.id)}
         <span class="m" class:away={!m.here}>
           <Avatar account={m.who} size={34} />
-          <span class="n"><b translate="no">{m.who.name}</b>{#if state(m)}<span in:appear class="dim">{state(m)}</span>{:else if m.who.id === p.host}<span in:appear class="dim">Host</span>{/if}</span>
+          <span class="n"><b translate="no">{m.who.name}</b>{#if doing(m)}<span in:appear class="dim">{doing(m)}</span>{:else if m.who.id === p.host}<span in:appear class="dim">Host</span>{/if}</span>
         </span>
       {/each}
       {#each p.invited as i (i.id)}

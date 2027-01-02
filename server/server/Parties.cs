@@ -121,6 +121,15 @@ public sealed class Parties : IDisposable
         }
     }
 
+    /// <summary>The same for the server itself, which isn't a guest.</summary>
+    public T? Peek<T>(string id, Func<Party, T> read)
+    {
+        lock (_gate)
+        {
+            return _all.TryGetValue(id, out var p) ? read(p) : default;
+        }
+    }
+
     /// <summary>The parties this person is in or asked to, the newest first.</summary>
     public List<T> Mine<T>(string accountId, Func<Party, T> read)
     {

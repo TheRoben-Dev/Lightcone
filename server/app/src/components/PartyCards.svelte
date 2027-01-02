@@ -1,6 +1,7 @@
 <script lang="ts">
   // A watch party is on and you're asked to it, or you left its player: a card over the page, with Join.
   import { cards, joinParty } from '../lib/party.svelte';
+  import { live } from '../lib/live';
   import { app } from '../lib/store.svelte';
   import { growIn, shrinkOut } from '../lib/motion';
   import Cover from './Cover.svelte';
@@ -8,11 +9,9 @@
 
   const c = $derived(cards.shown[0]);
   $effect(() => {
-    void cards.refresh();
-    const look = () => { if (!document.hidden) void cards.refresh(); };
-    const timer = setInterval(look, 20000);
-    document.addEventListener('visibilitychange', look);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
+    const look = () => void cards.refresh();
+    const deaf = live.on('parties', look), stop = live.keepLooking(look, 20000);
+    return () => { deaf(); stop(); };
   });
 </script>
 

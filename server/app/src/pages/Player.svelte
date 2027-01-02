@@ -98,6 +98,8 @@
   // "Still watching?" after a few episodes in a row.
   let still = $state(false);
   // The projector intro runs while the stream starts (Settings > Playback; off with reduce motion).
+  /** In a watch party: what's pressed goes to everyone. */
+  const together = $derived(!!party && room.id === party && !!room.p);
   // svelte-ignore state_referenced_locally
   let intro = $state(!party && app.settings?.projectorIntro !== false && !app.settings?.reduceMotion);
   let firstFrame = $state(false);
@@ -141,7 +143,6 @@
   // Everyone's player follows the party's clock (lib/party): a little off, it plays a few percent faster
   // or slower; far off, it jumps. What is pressed here goes to the party first, and comes back to all.
 
-  const together = $derived(!!party && room.id === party && !!room.p);
   /** We paused it, so its pause event isn't someone pressing pause. */
   let holding = false;
   /** The browser wants a tap before it plays with sound. */

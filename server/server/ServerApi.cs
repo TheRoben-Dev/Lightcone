@@ -26,6 +26,7 @@ public sealed record ServerContext(
     Notices Notices,
     Messages Messages,
     Parties Parties,
+    Live Live,
     Discover Discover,
     Polls Polls,
     Space Space,
@@ -121,6 +122,7 @@ public static class ServerApi
         NoticesApi.Map(app, c);
         MessagesApi.Map(app, c);
         PartiesApi.Map(app, c);
+        LiveApi.Map(app, c);
         PollsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         Talk.Map(app, c);

@@ -1,6 +1,6 @@
 namespace Lightcone.Web;
 
-public sealed record MessageBody(string? Text, string? ItemId);
+public sealed record MessageBody(string? Text, string? ItemId, string? Key = null);
 
 /// <summary>Messages between people who follow each other. Nobody else, admins included, can open them here.</summary>
 public static class MessagesApi
@@ -44,10 +44,6 @@ public static class MessagesApi
             {
                 return Error("You can write to each other once you follow each other.", 403);
             }
-            if (before == null)
-            {
-                s.Messages.Look(me.Id, id);
-            }
             var all = chat.Messages.Where(m => Shows(me, m)).ToList();
             var end = before == null ? all.Count : Math.Max(0, all.FindIndex(m => m.Id == before));
             var from = Math.Max(0, end - Part);
@@ -75,17 +71,28 @@ public static class MessagesApi
             {
                 return Error("Write something first.");
             }
-            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
+            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
         });
 
         app.MapPost("/api/messages/{id}/seen", (HttpContext ctx, string id, SeenBody b) =>
         {
-            s.Messages.See(Me(ctx).Id, id, b.Until.ToUniversalTime());
+            var me = Me(ctx).Id;
+            if (s.Messages.See(me, id, b.Until.ToUniversalTime()))
+            {
+                Tell(s, me, id);
+            }
             return Results.Ok();
         });
 
         app.MapDelete("/api/messages/{id}/{message}", (HttpContext ctx, string id, string message) =>
-            s.Messages.Remove(Me(ctx).Id, id, message) ? Results.Ok() : Error("That message isn't here any more.", 404));
+        {
+            if (!s.Messages.Remove(Me(ctx).Id, id, message))
+            {
+                return Error("That message isn't here any more.", 404);
+            }
+            TellBoth(s, Me(ctx).Id, id);
+            return Results.Ok();
+        });
     }
 
     internal static IResult Full() => Error("They have a lot from you already. Wait until they’ve had a look.", 429);
@@ -102,24 +109,47 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? party = null)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null)
     {
         var unread = s.Messages.Between(me.Id, to).Unread(to).Where(m => title == null || m.Sent?.Id != title.Sent.Id).ToList();
         if (unread.Count >= MaxUnread || title != null && !MayWrite(s, me.Id, to) && unread.Count(m => m.Sent != null) >= MaxUnreadTitles)
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, party);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, key, party);
+        TellBoth(s, me.Id, to, m);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
         if (party != null)
         {
+            // An invitation is for now, so it doesn't wait to see if the chat is read.
             SocialApi.Push(s, to, new PushMessage($"{me.Name} invites you to a watch party", s.Accounts.Get(to)!.Role == Role.Kids || title == null ? "Join in Lightcone." : title.Title, "/party/" + party, "party:" + party));
         }
-        else if (news && !s.Messages.IsLooking(to, me.Id) && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
+        else if (news && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
         {
-            SocialApi.Push(s, to, new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? "Have a look at it in Lightcone.", "/messages/" + me.Id, "chat:" + me.Id));
+            var push = new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? "Have a look at it in Lightcone.", "/messages/" + me.Id, "chat:" + me.Id);
+            _ = Task.Run(() => PushUnreadAsync(s, me.Id, to, m.Id, push));
         }
         return m;
+    }
+
+    /// <summary>To someone's open windows: what was written in a chat, or without a message that something else in it changed (read, deleted).</summary>
+    private static void Tell(ServerContext s, string to, string with, Message? m = null) =>
+        s.Live.Send(to, "chat", me => m != null && !Shows(me, m) ? null : new { with, message = m == null ? null : Dto(s, me, m) });
+
+    private static void TellBoth(ServerContext s, string a, string b, Message? m = null)
+    {
+        Tell(s, a, b, m);
+        Tell(s, b, a, m);
+    }
+
+    /// <summary>Someone who has the chat open reads it at once, and needs no notification.</summary>
+    private static async Task PushUnreadAsync(ServerContext s, string from, string to, string id, PushMessage push)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        if (s.Messages.Between(from, to).Unread(to).Any(x => x.Id == id))
+        {
+            SocialApi.Push(s, to, push);
+        }
     }
 
     /// <summary>A kids account only sees titles it has in its own library.</summary>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Lightcone.Host;
 using Lightcone.Host.Library;
 
@@ -22,6 +23,36 @@ public static class PartiesApi
 
     public static void Map(WebApplication app, ServerContext s)
     {
+        // Who is asked and who is here, as last told: the cards outside the player only show that.
+        var told = new ConcurrentDictionary<string, string>();
+        s.Parties.Changed += p =>
+        {
+            var (people, members, sign) = s.Parties.Peek(p.Id, x => (x.Invited.ToList(), x.Members.Select(m => m.Id).ToList(), $"{x.Title.Id} {string.Join(',', x.Invited)} {string.Join(',', x.Members.Select(m => m.Id))}"));
+            if (people == null)
+            {
+                // Over, for everyone who was asked.
+                told.TryRemove(p.Id, out _);
+                foreach (var a in p.Invited.ToList())
+                {
+                    s.Live.Send(a, "party", _ => new { p.Id, over = true });
+                    s.Live.Send(a, "parties", _ => new { });
+                }
+                return;
+            }
+            foreach (var m in members!)
+            {
+                s.Live.Send(m, "party", me => State(s, me, p.Id, -20));
+            }
+            if (!told.TryGetValue(p.Id, out var had) || had != sign)
+            {
+                told[p.Id] = sign!;
+                foreach (var a in people)
+                {
+                    s.Live.Send(a, "parties", _ => new { });
+                }
+            }
+        };
+
         // The player asks a few times and keeps the quickest answer: that tells how far its clock is off.
         app.MapGet("/api/parties/clock", () => Results.Ok(new { now = Ms(s.Parties.Now) }));
 
@@ -210,7 +241,7 @@ public static class PartiesApi
         return new { p.Id, host = SocialApi.By(s, host), mine = host == me.Id, member, here = here.Select(x => SocialApi.By(s, x)), item = s.Households.Get(me).Map.Item(item) };
     }
 
-    /// <summary>The whole party as this person sees it, with what was said after <paramref name="since"/>.</summary>
+    /// <summary>The whole party as this person sees it, with what was said after <paramref name="since"/>, or below 0 that many of the latest lines.</summary>
     internal static object? State(ServerContext s, Account me, string id, int since)
     {
         // (Names, pictures and the library are looked up after the lock is let go.)
@@ -222,7 +253,7 @@ public static class PartiesApi
             {
                 p.Title, p.Host, Invited = p.Invited.Where(x => p.Member(x) == null).ToList(),
                 Members = p.Members.Select(m => (m.Id, Here: p.IsHere(m, now), Ready: p.IsReady(m))).ToList(),
-                Lines = p.Lines.Where(l => l.Seq > since).ToList(),
+                Lines = since < 0 ? p.Lines.TakeLast(-since).ToList() : p.Lines.Where(l => l.Seq > since).ToList(),
                 p.Last, p.HostOnly, p.Rev, p.Jump, p.Playing, p.Running, p.Started, p.Ended, p.Stay, p.Position, p.At, Waiting = waiting, Now = now,
             };
         });

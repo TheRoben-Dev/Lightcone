@@ -18,6 +18,9 @@ public sealed record Message
     /// <summary>An invitation to this watch party, which watches the title.</summary>
     public string? Party { get; init; }
     public DateTime At { get; init; } = DateTime.UtcNow;
+
+    /// <summary>The sender's own name for it: sent again because the answer got lost on the way, it is still one message.</summary>
+    public string? Key { get; init; }
 }
 
 /// <summary>What two people wrote each other, oldest first, and up to when each of them has read it.</summary>
@@ -40,7 +43,6 @@ public sealed class Messages
     private readonly string _dir;
     private readonly object _gate = new();
     private readonly Dictionary<string, Chat> _all = [];
-    private readonly Dictionary<(string Who, string With), DateTime> _open = [];
 
     public Messages(string dir)
     {
@@ -87,19 +89,23 @@ public sealed class Messages
     /// Adds a message. The same title again, while the first is still unread, is one message with the new words:
     /// False in <c>News</c> then, as there is nothing more to tell.
     /// </summary>
-    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? party = null)
+    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null)
     {
         lock (_gate)
         {
             var c = Between(from, to);
-            var again = sent == null ? null : c.Unread(to).FirstOrDefault(m => m.Sent?.Id == sent.Id);
+            if (key != null && c.Messages.LastOrDefault(x => x.From == from && x.Key == key) is { } had)
+            {
+                return (had, false);
+            }
+            var again = sent == null ? null : c.Unread(to).FirstOrDefault(m => m.Sent?.Id == sent.Id && m.Party == party);
             // Never at the same moment as the one before: reading up to one must not take in the next.
             var at = DateTime.UtcNow;
             if (c.Messages.Count > 0 && at <= c.Messages[^1].At)
             {
                 at = c.Messages[^1].At.AddTicks(1);
             }
-            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, Party = party, At = at };
+            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, Party = party, At = at, Key = key };
             Save(c with { Messages = [.. c.Messages.Where(x => x != again).TakeLast(Most - 1), m] });
             return (m, again == null);
         }
@@ -125,16 +131,18 @@ public sealed class Messages
         }
     }
 
-    /// <summary>Marks what was there up to <paramref name="until"/> as read, so one that comes in meanwhile stays new.</summary>
-    public void See(string accountId, string with, DateTime until)
+    /// <summary>Marks what was there up to <paramref name="until"/> as read, so one that comes in meanwhile stays new. False when nothing was unread.</summary>
+    public bool See(string accountId, string with, DateTime until)
     {
         lock (_gate)
         {
             var c = Between(accountId, with);
-            if (c.Unread(accountId).Any(m => m.At <= until))
+            if (!c.Unread(accountId).Any(m => m.At <= until))
             {
-                Save(c with { Read = new(c.Read) { [accountId] = until } });
+                return false;
             }
+            Save(c with { Read = new(c.Read) { [accountId] = until } });
+            return true;
         }
     }
 
@@ -150,23 +158,6 @@ public sealed class Messages
             }
             Save(c with { Messages = c.Messages.Where(m => m.Id != id).ToList() });
             return true;
-        }
-    }
-
-    /// <summary>They have this chat open right now: what arrives in it needs no notification.</summary>
-    public void Look(string accountId, string with)
-    {
-        lock (_gate)
-        {
-            _open[(accountId, with)] = DateTime.UtcNow;
-        }
-    }
-
-    public bool IsLooking(string accountId, string with)
-    {
-        lock (_gate)
-        {
-            return _open.TryGetValue((accountId, with), out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(8);
         }
     }
 

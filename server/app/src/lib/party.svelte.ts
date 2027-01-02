@@ -3,6 +3,7 @@
 // its own picture is doing (status); everything anyone does to the film goes through act().
 import { ApiError, del, get, post, type Item } from './api';
 import { app } from './store.svelte';
+import { live } from './live';
 import type { By } from './social.svelte';
 
 export interface PartyLine { seq: number; who: By; mine: boolean; text?: string | null; event?: 'joined' | 'left' | 'next' | null; at: string }
@@ -137,6 +138,10 @@ class Room {
     } else if (status === 404) this.over('This watch party is over.');
     else if (status === 409) this.over((e as Error).message);
   }
+  /** The host ended it. */
+  ended(id: string) {
+    if (id === this.id) this.over('This watch party is over.');
+  }
   /** The film goes on for you alone, from where it stands. */
   private over(why: string) {
     this.drop();
@@ -214,6 +219,10 @@ class Room {
   }
 }
 export const room = new Room();
+// What others do arrives the moment it happens. The player's own reports also bring the newest state,
+// so a party goes on while the line is down.
+live.on<PartyState | { id: string; over: true }>('party', (p) => ('over' in p ? room.ended(p.id) : room.take(p)));
+live.onUp(() => void room.report());
 
 /** Parties you were asked to, or left by closing the player: a card leads back to them. */
 class Cards {
