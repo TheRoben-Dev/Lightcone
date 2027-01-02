@@ -141,6 +141,8 @@ public static class ReportsApi
                 SocialApi.Tell(s, a.Id, "report", report.Id, me.Id, a.Id == me.Id ? null
                     : new PushMessage(Push(b.Problem), $"{me.Name}: {report.Title}{(told.Position is { } p ? ", at " + Clock(p) : "")}{(told.Note == null ? "" : ". " + told.Note)}", "/notifications", "report:" + report.Id), once: true);
             }
+            // The server looks at the file itself, so the admin finds its answer beside the report.
+            CheckUpApi.Reported(s, item.Id);
             Changed(s);
             return Results.Ok();
         });
@@ -206,6 +208,7 @@ public static class ReportsApi
     {
         r.Id, r.Problem,
         play = Cur.Host.Library.Find(r.ItemId) is { Playable: true } ? r.ItemId : null,
+        check = CheckUpApi.Answer(s, r.ItemId),
         told = r.Told.Take(10).Select(t => new { name = s.Accounts.Get(t.By)?.Name, t.At, t.Position, t.Note, t.Mode, t.Audio, t.Subtitle, t.Error, t.Device }),
     };
 }

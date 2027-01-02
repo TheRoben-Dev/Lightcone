@@ -38,6 +38,9 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Free up space:** Settings › Free up space makes movies and shows smaller instead of deleting them: H.265 at the
   same resolution, 1080p or 720p, on the graphics chip when it can. Each copy is checked before it replaces the
   original, which is then gone. Needs room for one copy next to the original, and write access to the folder.
+- **Library check-up:** Settings › Library check-up finds files that won't play or stop halfway, silent or missing sound, titles that
+  only have a dub (needs the movie database key), and titles without subtitles in your languages. It opens new and changed files for a
+  few seconds each while nobody is watching, and only reports. *Check the files* in a title's Edit window plays all of it.
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.

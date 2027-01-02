@@ -2,6 +2,7 @@
   // Under a report in an admin's notifications: who said what, how it was playing, and what to do with it.
   import { del, fmtTime, post } from '../lib/api';
   import { notices, type ReportInfo } from '../lib/notices.svelte';
+  import { checkup } from '../lib/checkup.svelte';
   import { app } from '../lib/store.svelte';
   import { fold } from '../lib/motion';
   import Icon from './Icon.svelte';
@@ -23,6 +24,15 @@
       busy = false;
     }
   }
+  const checked = $derived(
+    !r.check ? ''
+    : r.check.busy ? 'Checking the file'
+    : r.check.problems.length ? r.check.problems.join(' ')
+    : !r.check.at ? ''
+    : r.check.full ? 'The file plays from start to finish.'
+    : 'The file opens and plays where the server looked.',
+  );
+  const checkAll = () => done(() => checkup.ask(r.check!.title, { files: r.check!.files, full: true }), 'It runs while nobody is watching.');
   function watch() {
     app.notices = false;
     // A little before, to see it happen.
@@ -38,9 +48,11 @@
       <p class="dim s facts">{#if t.device}<span translate="no">{t.device}</span>{/if}{#if t.mode}<span>{MODES[t.mode]}</span>{/if}{#if t.audio}<span><Icon name="audio" size={13} /><span translate="no">{t.audio}</span></span>{/if}{#if t.subtitle}<span><Icon name="subtitles" size={13} /><span translate="no">{t.subtitle}</span></span>{/if}</p>
     </div>
   {/each}
+  {#if checked}<p transition:fold class="s check"><Icon name="checkup" size={14} /><span>{checked}</span></p>{/if}
   <div class="acts">
     {#if r.play}<button class="btn" onclick={watch}><Icon name="play" size={15} />{at == null ? 'Play it' : `Watch at ${fmtTime(at)}`}</button>{/if}
     <button class="btn primary" disabled={busy} onclick={() => done(() => post(`/api/admin/reports/${r.id}/fixed`), 'Marked as fixed')}>Fixed</button>
+    {#if r.check && !r.check.busy && !r.check.full}<button class="btn ghost" disabled={busy} onclick={checkAll}>Check all of the file</button>{/if}
     <button class="btn ghost" disabled={busy} onclick={() => done(() => del(`/api/admin/reports/${r.id}`), 'Report dismissed')}>Dismiss</button>
   </div>
 </div>
@@ -52,6 +64,8 @@
   .at { font-variant-numeric: tabular-nums; }
   p > b { margin-right: 8px; }
   .s { font-size: 12.5px; }
+  .check { display: flex; gap: 6px; align-items: flex-start; }
+  .check :global(svg) { flex: none; margin-top: 2px; }
   .facts { display: flex; flex-wrap: wrap; gap: 2px 12px; }
   .facts > span { display: inline-flex; align-items: center; gap: 4px; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }

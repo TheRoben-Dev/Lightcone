@@ -346,6 +346,23 @@ for _ in $(seq 1 30); do
 done
 [ "$after" = "$film True" ] || fail "the film lost its place or its history: $after"
 
+step "Library check-up finds a film that was cut off"
+cut="$LOCAL/Severed Testreel (2016)/Severed Testreel (2016).mkv"; install -d -m 755 "$(dirname "$cut")"
+docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=60:size=640x360:rate=24 \
+  -f lavfi -i sine=duration=60 -c:v libx264 -preset ultrafast -g 48 -c:a aac -shortest /out/cut.mkv
+head -c $(( $(stat -c %s "$WORK/cut.mkv") / 2 )) "$WORK/cut.mkv" > "$cut"; chmod 644 "$cut"; touch -d '1 hour ago' "$cut"
+[ "$(fcode "$URL/api/admin/checkup")" = 403 ] || fail "a member could see the check-up"
+api POST /api/admin/scan >/dev/null
+found=""
+for i in $(seq 1 90); do
+  [ $((i % 10)) = 5 ] && api POST /api/admin/checkup/look >/dev/null
+  found="$(api GET /api/admin/checkup | python3 -c 'import json,sys; print(*(r["title"]+": "+str(r["text"]) for r in json.load(sys.stdin)["rows"] if r["group"]=="file"), sep="\n")')"
+  echo "$found" | grep -q "Severed" && break; sleep 2
+done
+echo "$found"
+echo "$found" | grep -q "Severed.*stops somewhere" || { api GET /api/admin/checkup; fail "the cut film wasn't found"; }
+[ "$(echo "$found" | wc -l)" = 1 ] || fail "healthy films were called broken"
+
 step "Deleting a film from a local folder that was shared read-only"
 [ "$(stat -c %U "$LOCAL/Sintel (2010)")" = root ] || fail "the test folder should belong to someone else"
 [ "$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X DELETE "$URL/api/admin/item/${two##*:}?password=wrong")" = 403 ] || fail "deleted without the password"

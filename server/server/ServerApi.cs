@@ -37,7 +37,8 @@ public sealed record ServerContext(
     Marks Marks,
     SharedLists Lists,
     Scenes Scenes,
-    Shrinker Shrinker)
+    Shrinker Shrinker,
+    CheckUp CheckUp)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -132,6 +133,7 @@ public static class ServerApi
         PollsApi.Map(app, c);
         ReportsApi.Map(app, c);
         ShrinkApi.Map(app, c);
+        CheckUpApi.Map(app, c);
         Talk.Map(app, c);
         ScenesApi.Map(app, c);
         MarksApi.Map(app, c);

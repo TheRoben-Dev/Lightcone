@@ -31,8 +31,8 @@
     if (!el) return;
     if (!on) return el.pause();
     const end = () => {
+      if (asked) held = true;
       asked = false;
-      held = true;
     };
     untrack(() => {
       if (quit !== end) quit?.();
