@@ -7,7 +7,10 @@ public sealed record FollowBody(bool On);
 public sealed record AnswerBody(bool Accept);
 /// <summary>Only what is sent changes.</summary>
 public sealed record PageBody(string? Bio, bool? Private, bool? HideDates, List<string>? Favorites, bool? Savefile);
-public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share, bool Spoiler = false);
+/// <param name="Stars">Whole stars, from a page that was open since before half stars.</param>
+/// <param name="Points">The rating out of ten.</param>
+/// <param name="Season">For one season of a show.</param>
+public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share, bool Spoiler = false, int? Points = null, int? Season = null);
 /// <param name="About">"review:…" or "clip:…".</param>
 public sealed record PinBody(string About, bool On);
 public sealed record SendBody(List<string>? To, string ItemId, string? Note);
@@ -50,12 +53,12 @@ public static class SocialApi
         var spoiler = r.Spoiler && !string.IsNullOrEmpty(r.Text);
         return new
         {
-            r.Id, r.Kind, r.Title, r.Year, r.Stars, r.Text, r.Shared, r.Genre, added = r.Added, edited = r.Edited, mine, spoiler, cover = spoiler && !mine && !Seen(r, item),
+            r.Id, r.Kind, r.Title, r.Year, r.Stars, points = r.Score, r.Season, r.SeasonTitle, r.Text, r.Shared, r.Genre, added = r.Added, edited = r.Edited, mine, spoiler, cover = spoiler && !mine && !Seen(r, item),
             by = By(s, r.AccountId),
             poster = Poster(s, r.PosterUrl),
             ticket = r.Kind != "movie" ? null : new
             {
-                r.ItemId, r.Title, r.Year, poster = Poster(s, r.PosterUrl), when = hide ? null : r.When, r.Runtime, seat = hide ? "" : r.Seat, number = hide ? 0 : r.Number, r.Stars, r.Genre, r.Marked, hidden = hide,
+                r.ItemId, r.Title, r.Year, poster = Poster(s, r.PosterUrl), when = hide ? null : r.When, r.Runtime, seat = hide ? "" : r.Seat, number = hide ? 0 : r.Number, r.Stars, points = r.Score, r.Genre, r.Marked, hidden = hide,
                 inLibrary = item != null,
             },
             // The title in the viewer's own library, or the movie database's page for it.
@@ -86,7 +89,9 @@ public static class SocialApi
 
     /// <summary>Whether the person looking has watched it, here or somewhere else.</summary>
     private static bool Seen(Review r, MediaItem? item) =>
-        item != null && Cur.Host.Library.IsWatched(item) || r.Kind == "movie" && (Cur.Host.Tickets.Of(r.ItemId) ?? (item == null ? null : Cur.Host.Tickets.Of(item.Id))) != null;
+        item != null && (r.Season is { } n && item.Kind == MediaKind.Show
+            ? Cur.Host.Library.Children(item.Id).Where(e => e.Playable && e.Season == n).ToList() is { Count: > 0 } eps && eps.All(Cur.Host.Library.IsWatched)
+            : Cur.Host.Library.Seen(item)) || r.Kind == "movie" && (Cur.Host.Tickets.Of(r.ItemId) ?? (item == null ? null : Cur.Host.Tickets.Of(item.Id))) != null;
 
     /// <summary>A spoiler, and they haven't watched the title.</summary>
     internal static bool Covered(Review r) => r.Spoiler && !Seen(r, Here(r.ItemId, r.Kind, r.Title, r.Year));
@@ -174,8 +179,8 @@ public static class SocialApi
             return Results.Ok(new
             {
                 requests = s.Social.Requests(me).Select(s.Accounts.Get).OfType<Account>().Select(a => PersonDto(s, ctx, a)),
-                loved = s.Social.Reviews.Where(r => r.Stars == 5 && following.Contains(r.AccountId) && MaySee(s, ctx, r)).OrderByDescending(r => r.Added)
-                    .DistinctBy(r => (r.Kind, r.Title.ToLowerInvariant(), r.Year)).Take(4).Select(r => ReviewDto(s, ctx, r)),
+                loved = s.Social.Reviews.Where(r => r.Score >= 9 && following.Contains(r.AccountId) && MaySee(s, ctx, r)).OrderByDescending(r => r.Added)
+                    .DistinctBy(r => (r.Kind, r.Title.ToLowerInvariant(), r.Year, r.Season)).Take(4).Select(r => ReviewDto(s, ctx, r)),
                 following = following.Count,
                 shots = s.Clips.Enabled && s.Clips.All.Any(c => c.IsShot && !c.Private && c.Deleted == null && (c.AccountId == me || following.Contains(c.AccountId) && ClipsApi.MaySee(s, ctx, c))),
                 savefile = s.Clips.Enabled && !s.Social.Of(me).NoSavefile,
@@ -306,11 +311,11 @@ public static class SocialApi
     /// <summary>How your stars line up with theirs. Only what they shared counts; your own ratings count shared or not.</summary>
     private static object TasteOf(ServerContext s, HttpContext ctx, string other)
     {
-        var mine = s.Social.Reviews.Where(r => r.AccountId == Me(ctx).Id).OrderBy(r => r.Added).Select(r => new Rated(r.Kind, r.Title, r.Year, r.Stars, r.ItemId, r.PosterUrl))
-            .Concat(Cur.Host.Tickets.All.Reverse().Select(t => new Rated("movie", t.Title, t.Year, t.Stars, t.ItemId, t.PosterUrl)));
-        var theirs = s.Social.Reviews.Where(r => r.AccountId == other && r.Shared).OrderBy(r => r.Added).Select(r => new Rated(r.Kind, r.Title, r.Year, r.Stars, r.ItemId, r.PosterUrl));
+        var mine = s.Social.Reviews.Where(r => r.AccountId == Me(ctx).Id && r.Season == null).OrderBy(r => r.Added).Select(r => new Rated(r.Kind, r.Title, r.Year, r.Score, r.ItemId, r.PosterUrl))
+            .Concat(Cur.Host.Tickets.All.Reverse().Select(t => new Rated("movie", t.Title, t.Year, t.Score, t.ItemId, t.PosterUrl)));
+        var theirs = s.Social.Reviews.Where(r => r.AccountId == other && r.Shared && r.Season == null).OrderBy(r => r.Added).Select(r => new Rated(r.Kind, r.Title, r.Year, r.Score, r.ItemId, r.PosterUrl));
         var t = Taste.Match(mine, theirs);
-        object Dto(Taste.Both b) => new { b.Mine.Title, b.Mine.Year, poster = Poster(s, b.Mine.Poster ?? b.Theirs.Poster), mine = b.Mine.Stars, theirs = b.Theirs.Stars, page = Here(b.Mine.ItemId, b.Mine.Kind, b.Mine.Title, b.Mine.Year)?.Id ?? (Discover.IsDatabaseId(b.Mine.ItemId) ? b.Mine.ItemId : null) };
+        object Dto(Taste.Both b) => new { b.Mine.Title, b.Mine.Year, poster = Poster(s, b.Mine.Poster ?? b.Theirs.Poster), mine = b.Mine.Points / 2.0, theirs = b.Theirs.Points / 2.0, page = Here(b.Mine.ItemId, b.Mine.Kind, b.Mine.Title, b.Mine.Year)?.Id ?? (Discover.IsDatabaseId(b.Mine.ItemId) ? b.Mine.ItemId : null) };
         return new { t.Common, need = Math.Max(0, Taste.Least - t.Common), t.Percent, apart = t.Apart.Select(Dto), loved = t.Loved.Select(Dto) };
     }
 
@@ -402,37 +407,55 @@ public static class SocialApi
     // ------------------------------------------------------------------ reviews
 
     /// <summary>Stars for a show, for yourself until it's shared.</summary>
-    internal static Review OfShow(string accountId, MediaItem show, int stars) => new()
+    internal static Review OfShow(string accountId, MediaItem show, int points, Cinema.SeasonOf? season = null) => new Review
     {
-        Id = Social.NewId(), AccountId = accountId, ItemId = show.Id, Kind = "show", Title = show.Title, Year = show.Year, PosterUrl = show.PosterUrl, Genre = show.Genres.FirstOrDefault(), Stars = stars,
-    };
+        Id = Social.NewId(), AccountId = accountId, ItemId = show.Id, Kind = "show", Title = show.Title, Year = show.Year, PosterUrl = season?.Poster ?? show.PosterUrl, Genre = show.Genres.FirstOrDefault(), Season = season?.Number, SeasonTitle = season?.Title, Shared = false,
+    }.Rated(points);
+
+    /// <summary>Someone's rating of every season the library has (0: none yet). Specials aren't a season here.</summary>
+    internal static List<(int Number, int Points)> SeasonScores(Social social, MediaLibrary library, string accountId, MediaItem show) =>
+        Cinema.SeasonOf.All(library, show).Select(x => (x.Number, social.ReviewOf(accountId, show.Id, 0, x.Number)?.Score ?? 0)).ToList();
+
+    /// <summary>What to suggest for the whole show: the median, once every season has its rating.</summary>
+    internal static int? Suggested(IReadOnlyList<(int Number, int Points)> seasons) =>
+        seasons.Count > 1 && seasons.All(x => x.Points > 0) ? Rating.Median(seasons.Select(x => x.Points)) : null;
 
     private static void MapReviews(WebApplication app, ServerContext s)
     {
-        object TicketDto(Ticket t) => new { t.ItemId, t.Title, t.Year, poster = Poster(s, t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director, t.Note, t.Marked, inLibrary = Cur.Host.Library.Find(t.ItemId) != null };
+        object TicketDto(Ticket t) => new { t.ItemId, t.Title, t.Year, poster = Poster(s, t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, points = t.Score, t.Genre, t.Director, t.Note, t.Marked, inLibrary = Cur.Host.Library.Find(t.ItemId) != null };
 
         // What the rating screen opens with: the ticket, and what was written before.
-        app.MapGet("/api/social/review", (HttpContext ctx, string id, int? number) =>
+        app.MapGet("/api/social/review", (HttpContext ctx, string id, int? number, int? season) =>
         {
             var ticket = TicketOf(id, number);
-            var review = s.Social.ReviewOf(Me(ctx).Id, id, ticket?.Number ?? 0);
-            return Results.Ok(new { ticket = ticket == null ? null : TicketDto(ticket), review = review == null ? null : ReviewDto(s, ctx, review) });
+            var review = s.Social.ReviewOf(Me(ctx).Id, id, ticket?.Number ?? 0, season);
+            // For a whole show: how its seasons were rated, and what that comes to.
+            var seasons = season == null && Cur.Host.Library.Find(id) is { Kind: MediaKind.Show } show ? SeasonScores(s.Social, Cur.Host.Library, Me(ctx).Id, show) : null;
+            return Results.Ok(new { ticket = ticket == null ? null : TicketDto(ticket), review = review == null ? null : ReviewDto(s, ctx, review), seasons = seasons?.Count(x => x.Points > 0), suggest = seasons == null ? null : Suggested(seasons) });
         });
 
         app.MapPost("/api/social/reviews", async (HttpContext ctx, ReviewBody b) =>
         {
             var me = Me(ctx);
             var item = Cur.Host.Library.Find(b.ItemId);
-            var stars = Math.Clamp(b.Stars, 0, 5);
+            var points = Rating.Of(b.Points, b.Stars);
             var text = Clips.Clean(b.Text, Social.MaxText);
-            if (stars == 0 && text == null)
+            if (points == 0 && text == null)
             {
                 return Error("Give it some stars, or write something.");
             }
             if (item?.Kind == MediaKind.Show)
             {
-                await RateAsync(item, stars);
-                var r = s.Social.Put(OfShow(me.Id, item, stars) with { Text = text, Shared = b.Share, Spoiler = b.Spoiler });
+                var season = b.Season is { } n ? Cinema.SeasonOf.Find(Cur.Host.Library, item, n) : null;
+                if (b.Season != null && season == null)
+                {
+                    return Error("That season isn't here any more.", 404);
+                }
+                if (season == null)
+                {
+                    await RateAsync(item, points);
+                }
+                var r = s.Social.Put(OfShow(me.Id, item, points, season) with { Text = text, Shared = b.Share, Spoiler = b.Spoiler });
                 return Results.Ok(new { ticket = (object?)null, review = ReviewDto(s, ctx, r) });
             }
             var ticket = TicketOf(b.ItemId, b.Number);
@@ -452,10 +475,10 @@ public static class SocialApi
             var latest = Cur.Host.Tickets.Of(ticket.ItemId)?.Number == ticket.Number;
             var had = s.Social.ReviewOf(me.Id, ticket.ItemId, ticket.Number);
             // Kept to yourself, the words go on your ticket in the Scrapbook. A note already there is never shown to anyone.
-            ticket = Cur.Host.Tickets.Edit(ticket.ItemId, ticket.Number, stars, b.Share ? null : text is { Length: > TicketBox.MaxNote } ? text[..TicketBox.MaxNote] : text) ?? ticket;
+            ticket = Cur.Host.Tickets.Edit(ticket.ItemId, ticket.Number, note: b.Share ? null : text is { Length: > TicketBox.MaxNote } ? text[..TicketBox.MaxNote] : text, points: points) ?? ticket;
             if (item != null && latest)
             {
-                await RateAsync(item, stars);
+                await RateAsync(item, points);
             }
             if (!b.Share)
             {
@@ -468,8 +491,8 @@ public static class SocialApi
             var shared = s.Social.Put(new Review
             {
                 Id = Social.NewId(), AccountId = me.Id, ItemId = ticket.ItemId, Kind = "movie", Title = ticket.Title, Year = ticket.Year, PosterUrl = ticket.PosterUrl, Genre = ticket.Genre,
-                Stars = stars, Text = text, Number = ticket.Number, Seat = ticket.Seat, When = ticket.When, Runtime = ticket.Runtime, Marked = ticket.Marked, Spoiler = b.Spoiler,
-            });
+                Text = text, Number = ticket.Number, Seat = ticket.Seat, When = ticket.When, Runtime = ticket.Runtime, Marked = ticket.Marked, Spoiler = b.Spoiler,
+            }.Rated(points));
             return Results.Ok(new { ticket = TicketDto(ticket), review = (object?)ReviewDto(s, ctx, shared) });
         });
 
@@ -536,9 +559,10 @@ public static class SocialApi
             }
             var reviews = s.Social.Reviews.Where(r => r.Shared && r.Kind == kind && following.Contains(r.AccountId)
                     && (ids.Contains(r.ItemId) || r.Year == year && string.Equals(r.Title, title, StringComparison.OrdinalIgnoreCase)) && MaySee(s, ctx, r))
-                .OrderByDescending(r => r.Added).DistinctBy(r => r.AccountId).ToList();
-            var rated = reviews.Where(r => r.Stars > 0).ToList();
-            return Results.Ok(new { stars = rated.Count == 0 ? (double?)null : Math.Round(rated.Average(r => r.Stars), 1), rated = rated.Count, reviews = reviews.Select(r => ReviewDto(s, ctx, r)) });
+                .OrderByDescending(r => r.Added).DistinctBy(r => (r.AccountId, r.Season)).ToList();
+            // The stars are for the title as a whole. Seasons show theirs on their own cards.
+            var rated = reviews.Where(r => r.Score > 0 && r.Season == null).ToList();
+            return Results.Ok(new { stars = rated.Count == 0 ? (double?)null : Math.Round(rated.Average(r => r.Score) / 2.0, 1), rated = rated.Count, reviews = reviews.Select(r => ReviewDto(s, ctx, r)) });
         });
 
         // A title for friends: people you follow, or who follow you. It is a message, also for those who can't write back yet.
@@ -564,12 +588,12 @@ public static class SocialApi
         number is { } n && n > 0 ? Cur.Host.Tickets.All.FirstOrDefault(t => t.ItemId == id && t.Number == n) : Cur.Host.Tickets.Of(id);
 
     /// <summary>The same stars on the media server, which may not answer.</summary>
-    private static async Task RateAsync(MediaItem item, int stars)
+    private static async Task RateAsync(MediaItem item, int points)
     {
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            await Cur.Host.Library.RateAsync(item, stars, cts.Token);
+            await Cur.Host.Library.RateAsync(item, points, cts.Token);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
         {

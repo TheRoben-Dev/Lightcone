@@ -22,7 +22,11 @@ export interface Review {
   kind: 'movie' | 'show';
   title: string;
   year?: number | null;
-  stars: number;
+  /** The rating out of ten, half a star each; 0 is none. */
+  points: number;
+  /** One season of the show. */
+  season?: number | null;
+  seasonTitle?: string | null;
   text?: string | null;
   shared: boolean;
   genre?: string | null;
@@ -64,7 +68,9 @@ export interface Summary { requests: Person[]; loved: Review[]; following: numbe
 export interface Follows { following: Person[]; followers: Person[]; asked: Person[]; /** Ids of people you follow who can't see your page. */ outside: string[] }
 /** What the people you follow made of one title. */
 export interface About { stars?: number | null; rated: number; reviews: Review[] }
-type Saved = { ticket: Ticket | null; review: Review | null };
+type Saved = { ticket: Ticket | null; review: Review | null; /** For a show: how many of its seasons you rated, and their median once that is all of them. */ seasons?: number | null; suggest?: number | null };
+/** "The Show · Season 2". */
+export const reviewName = (r: Review) => (r.season == null ? r.title : `${r.title} · ${r.seasonTitle ?? `Season ${r.season}`}`);
 
 async function picture(path: string, file: Blob): Promise<MyPage> {
   const res = await fetch(path, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': file.type || 'image/jpeg' }, body: file });
@@ -85,8 +91,8 @@ export const socialApi = {
   dropBanner: () => del<MyPage>('/api/social/me/banner'),
   review: (id: string) => get<Review>(`/api/social/reviews/${id}`),
   /** What was written about a title before, and its ticket. */
-  before: (id: string, number?: number) => get<Saved>(`/api/social/review?id=${encodeURIComponent(id)}${number ? `&number=${number}` : ''}`),
-  save: (b: { itemId: string; number?: number; stars: number; text: string; share: boolean; spoiler: boolean }) => post<Saved>('/api/social/reviews', b),
+  before: (id: string, number?: number, season?: number) => get<Saved>(`/api/social/review?id=${encodeURIComponent(id)}${number ? `&number=${number}` : ''}${season != null ? `&season=${season}` : ''}`),
+  save: (b: { itemId: string; number?: number; season?: number; points: number; text: string; share: boolean; spoiler: boolean }) => post<Saved>('/api/social/reviews', b),
   remove: (id: string) => del(`/api/social/reviews/${id}`),
   pin: (about: string, on: boolean) => post<{ pinned: boolean }>('/api/social/shelf', { about, on }),
   episode: (id: string, anyway = false) => get<EpisodeTalk>(`/api/social/episode?id=${encodeURIComponent(id)}${anyway ? '&anyway=true' : ''}`),
@@ -125,7 +131,7 @@ export function openPerson(p: { username?: string | null }) {
 
 export type Talked = Clip | Review | EpisodeTalk;
 export const isEpisode = (x: Talked): x is EpisodeTalk => 'episode' in x;
-export const isReview = (x: Talked): x is Review => 'stars' in x;
+export const isReview = (x: Talked): x is Review => 'points' in x;
 const at = (id: string) => `/api/social/reviews/${id}`;
 export const talk = {
   like: (x: Clip | Review, on: boolean): Promise<Clip | Review> => (isReview(x) ? post<Review>(`${at(x.id)}/like`, { on }) : clipsApi.like(x.id, on)),

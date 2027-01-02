@@ -3,7 +3,7 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import { menu } from '../lib/menu.svelte';
-  import { play, toggleWatched, toggleWatchlist, openItem, requestTitle, shuffleShow, seenElsewhere, writeReview } from '../lib/actions';
+  import { play, toggleWatched, toggleWatchlist, openItem, resetProgress, leaveContinue, requestTitle, shuffleShow, seenElsewhere, writeReview } from '../lib/actions';
   import { app, itemPath } from '../lib/store.svelte';
   import { requests } from '../lib/requests.svelte';
   import { tv } from '../lib/tv';
@@ -30,9 +30,10 @@
   }
   const resumable = $derived(!!item?.position && !item.watched);
 
+  // First what was chosen: closing takes the title with it.
   function run(fn: () => void) {
-    menu.close();
     fn();
+    menu.close();
   }
 </script>
 
@@ -45,7 +46,7 @@
           <button transition:fold class="row" onclick={() => run(() => play(item, true))}><Icon name="replay" /><span>Play from the start</span></button>
         {/if}
       {/if}
-      <button class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>
+      {#if app.route.params.id !== item.id}<button transition:fold class="row" onclick={() => run(() => openItem(item))}><Icon name="info" /><span>Details</span></button>{/if}
       {#if item.source === 'tmdb' && item.request !== 'open'}
         <button transition:fold class="row" onclick={() => run(() => requestTitle(item.id, item.title))}><Icon name="bell" /><span>Request</span></button>
       {:else if wish}
@@ -59,6 +60,12 @@
       {/if}
       {#if item.kind !== 'collection' && !item.notInLibrary}
         <button transition:fold class="row" onclick={() => run(() => toggleWatched(item))}><Icon name={item.watched ? 'eye' : 'check'} /><span>{item.watched ? 'Mark unwatched' : 'Mark watched'}</span></button>
+      {/if}
+      {#if !item.notInLibrary && (resumable || (item.kind === 'show' && item.started && !item.watched))}
+        <button transition:fold class="row" onclick={() => run(() => resetProgress(item))}><Icon name="replay" /><span>Reset progress</span></button>
+      {/if}
+      {#if item.continuing}
+        <button transition:fold class="row" onclick={() => run(() => leaveContinue(item))}><Icon name="x" /><span>Remove from Continue watching</span></button>
       {/if}
       {#if (item.kind === 'movie' || item.kind === 'show') && !item.notInLibrary && !tv.on}
         <button transition:fold class="row" onclick={() => run(() => writeReview(item))}><Icon name="star" /><span>Write a review</span></button>
