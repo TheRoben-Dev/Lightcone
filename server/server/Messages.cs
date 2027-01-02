@@ -14,6 +14,9 @@ public sealed record Message
     public SentTitle? Sent { get; init; }
     public string? Title { get; init; }
     public string? Poster { get; init; }
+
+    /// <summary>An invitation to this watch party, which watches the title.</summary>
+    public string? Party { get; init; }
     public DateTime At { get; init; } = DateTime.UtcNow;
 }
 
@@ -84,7 +87,7 @@ public sealed class Messages
     /// Adds a message. The same title again, while the first is still unread, is one message with the new words:
     /// False in <c>News</c> then, as there is nothing more to tell.
     /// </summary>
-    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null)
+    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? party = null)
     {
         lock (_gate)
         {
@@ -96,7 +99,7 @@ public sealed class Messages
             {
                 at = c.Messages[^1].At.AddTicks(1);
             }
-            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, At = at };
+            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, Party = party, At = at };
             Save(c with { Messages = [.. c.Messages.Where(x => x != again).TakeLast(Most - 1), m] });
             return (m, again == null);
         }

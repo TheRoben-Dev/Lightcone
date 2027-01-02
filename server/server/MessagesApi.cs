@@ -14,7 +14,7 @@ public static class MessagesApi
     private static IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
 
     /// <summary>Writing takes both following each other.</summary>
-    private static bool MayWrite(ServerContext s, string a, string b) => s.Social.Follows(a, b) == true && s.Social.Follows(b, a) == true;
+    internal static bool MayWrite(ServerContext s, string a, string b) => s.Social.Follows(a, b) == true && s.Social.Follows(b, a) == true;
 
     public static void Map(WebApplication app, ServerContext s)
     {
@@ -102,16 +102,20 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? party = null)
     {
         var unread = s.Messages.Between(me.Id, to).Unread(to).Where(m => title == null || m.Sent?.Id != title.Sent.Id).ToList();
         if (unread.Count >= MaxUnread || title != null && !MayWrite(s, me.Id, to) && unread.Count(m => m.Sent != null) >= MaxUnreadTitles)
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, party);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
-        if (news && !s.Messages.IsLooking(to, me.Id) && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
+        if (party != null)
+        {
+            SocialApi.Push(s, to, new PushMessage($"{me.Name} invites you to a watch party", s.Accounts.Get(to)!.Role == Role.Kids || title == null ? "Join in Lightcone." : title.Title, "/party/" + party, "party:" + party));
+        }
+        else if (news && !s.Messages.IsLooking(to, me.Id) && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
         {
             SocialApi.Push(s, to, new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? "Have a look at it in Lightcone.", "/messages/" + me.Id, "chat:" + me.Id));
         }
@@ -130,5 +134,7 @@ public static class MessagesApi
             name = m.Title, t.Kind, t.Year, poster = SocialApi.Poster(s, m.Poster),
             url = "/item/" + Uri.EscapeDataString(SocialApi.Here(t.Id, t.Kind, m.Title ?? "", t.Year)?.Id ?? t.Id),
         },
+        // Whether it can still be joined.
+        party = m.Party == null ? null : new { id = m.Party, open = s.Parties.Read(m.Party, me.Id, _ => true) },
     };
 }

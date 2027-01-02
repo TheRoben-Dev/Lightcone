@@ -1,0 +1,268 @@
+using Lightcone.Host;
+using Lightcone.Host.Library;
+
+namespace Lightcone.Web;
+
+public sealed record PartyBody(string? ItemId, List<string>? People, double? Position);
+public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, int? Since);
+public sealed record PartyDoBody(string? What, double? Position, string? ItemId, int? From, bool? ByItself, bool? HostOnly);
+public sealed record PartySayBody(string? Text);
+
+/// <summary>Watch parties (<see cref="Parties"/>): starting one, asking people, and what the players say and hear.</summary>
+public static class PartiesApi
+{
+    private const string Over = "This watch party is over.";
+
+    private static Account Me(HttpContext ctx) => (Account)ctx.Items["account"]!;
+    private static string Device(HttpContext ctx) => ((PairedDevice)ctx.Items["device"]!).Id;
+    private static IResult Error(string msg, int status = 400) => Results.Json(new { error = msg }, statusCode: status);
+
+    /// <summary>Milliseconds since 1970, the clock the players set theirs by.</summary>
+    private static double Ms(DateTime at) => (at - DateTime.UnixEpoch).TotalMilliseconds;
+
+    public static void Map(WebApplication app, ServerContext s)
+    {
+        // The player asks a few times and keeps the quickest answer: that tells how far its clock is off.
+        app.MapGet("/api/parties/clock", () => Results.Ok(new { now = Ms(s.Parties.Now) }));
+
+        // Parties you're in or asked to, for the card that leads to them.
+        app.MapGet("/api/parties", (HttpContext ctx) =>
+        {
+            var me = Me(ctx);
+            return Results.Ok(s.Parties.Mine(me.Id, p => p).Select(p => Card(s, me, p)).OfType<object>());
+        });
+
+        app.MapPost("/api/parties", (HttpContext ctx, PartyBody b) =>
+        {
+            var me = Me(ctx);
+            var lib = Cur.Host.Library;
+            if (lib.Find(b.ItemId ?? "") is not { } item || Playable(lib, item) is not { } play)
+            {
+                return Error("Only movies and shows in the library can be watched together.", 404);
+            }
+            if (Unknown(s, me, b.People) is { } no)
+            {
+                return no;
+            }
+            if ((b.People?.Distinct().Count() ?? 0) >= Parties.Most)
+            {
+                return Full();
+            }
+            var id = s.Parties.Start(me.Id, Title(lib, play), b.Position ?? 0);
+            Ask(s, me, id, play, b.People ?? []);
+            AppLog.Info($"party {id}: {me.Username} starts {play.Id} with {b.People?.Count ?? 0} asked");
+            return Results.Ok(new { id, item = play.Id });
+        });
+
+        app.MapGet("/api/parties/{id}", (HttpContext ctx, string id) => State(s, Me(ctx), id, 0) is { } p ? Results.Ok(p) : Error(Over, 404));
+
+        app.MapPost("/api/parties/{id}/join", (HttpContext ctx, string id) =>
+        {
+            var me = Me(ctx);
+            if (s.Parties.Read(id, me.Id, p => p.Title) is not { } title)
+            {
+                return Error(Over, 404);
+            }
+            if (Find(Cur.Host.Library, title) == null)
+            {
+                return Error("This title isn’t in your library, so you can’t join.", 409);
+            }
+            return s.Parties.Join(id, me.Id, Device(ctx)) ? Results.Ok(State(s, me, id, 0)) : Error(Over, 404);
+        });
+
+        app.MapPost("/api/parties/{id}/people", (HttpContext ctx, string id, PartyBody b) =>
+        {
+            var me = Me(ctx);
+            if (Unknown(s, me, b.People) is { } no)
+            {
+                return no;
+            }
+            if (s.Parties.Read(id, me.Id, p => p.Title) is not { } title)
+            {
+                return Error(Over, 404);
+            }
+            if (s.Parties.Invite(id, me.Id, b.People ?? []) is not { } added)
+            {
+                return Full();
+            }
+            if (Find(Cur.Host.Library, title) is { } item)
+            {
+                Tell(s, me, id, item, added);
+            }
+            return Results.Ok(State(s, me, id, 0));
+        });
+
+        // Every few seconds from each player, and at once when its picture stops or goes on.
+        app.MapPost("/api/parties/{id}/report", (HttpContext ctx, string id, PartyReportBody b) =>
+        {
+            var me = Me(ctx);
+            if (!s.Parties.Report(id, me.Id, Device(ctx), new(b.Ready, b.Jump, b.Position, b.Ended == true)))
+            {
+                var there = s.Parties.Read(id, me.Id, p => p.Member(me.Id) == null ? "out" : "moved");
+                return there == "moved" ? Error("You’re watching this party on another device now.", 409) : Error(Over, there == null ? 404 : 410);
+            }
+            return Results.Ok(State(s, me, id, b.Since ?? 0));
+        });
+
+        app.MapPost("/api/parties/{id}/do", (HttpContext ctx, string id, PartyDoBody b) =>
+        {
+            var me = Me(ctx);
+            var lib = Cur.Host.Library;
+            Parties.Done done;
+            switch (b.What)
+            {
+                case "play" or "pause" or "seek":
+                    done = s.Parties.Do(id, me.Id, b.What, b.Position ?? 0);
+                    break;
+                case "next":
+                    if (lib.Find(b.ItemId ?? "") is not { } item || Playable(lib, item) is not { } play)
+                    {
+                        return Error("This title can't be played right now.", 404);
+                    }
+                    done = s.Parties.Next(id, me.Id, b.From ?? -1, Title(lib, play), b.ByItself == true);
+                    break;
+                case "stay":
+                    s.Parties.Stay(id, me.Id);
+                    done = Parties.Done.Ok;
+                    break;
+                case "control":
+                    s.Parties.SetHostOnly(id, me.Id, b.HostOnly == true);
+                    done = Parties.Done.Ok;
+                    break;
+                default:
+                    return Error("Unknown.");
+            }
+            return done switch
+            {
+                Parties.Done.HostOnly => Error("Only the host controls this party.", 403),
+                Parties.Done.NotHere => Error(Over, 410),
+                _ => State(s, me, id, 0) is { } p ? Results.Ok(p) : Error(Over, 404),
+            };
+        });
+
+        app.MapPost("/api/parties/{id}/say", (HttpContext ctx, string id, PartySayBody b) =>
+        {
+            var text = b.Text?.Trim();
+            if (string.IsNullOrEmpty(text) || text.Length > Parties.MaxText)
+            {
+                return Error(string.IsNullOrEmpty(text) ? "Write something first." : $"Keep it under {Parties.MaxText} characters.");
+            }
+            return s.Parties.Say(id, Me(ctx).Id, text) ? Results.Ok(State(s, Me(ctx), id, 0)) : Error(Over, 410);
+        });
+
+        // Also sent by a page that is closing, which can only POST.
+        app.MapPost("/api/parties/{id}/leave", (HttpContext ctx, string id) =>
+        {
+            s.Parties.Leave(id, Me(ctx).Id, Device(ctx));
+            return Results.Ok();
+        });
+
+        app.MapDelete("/api/parties/{id}", (HttpContext ctx, string id) => s.Parties.Finish(id, Me(ctx).Id) ? Results.Ok() : Error("Only the host can end the party.", 403));
+    }
+
+    private static IResult Full() => Error($"A watch party holds {Parties.Most} people.", 409);
+
+    /// <summary>You can ask the people you can write to.</summary>
+    private static IResult? Unknown(ServerContext s, Account me, List<string>? people) =>
+        people?.Any(p => p == me.Id || s.Accounts.Get(p) == null || !MessagesApi.MayWrite(s, me.Id, p)) == true ? Error("You can invite people once you follow each other.", 403) : null;
+
+    private static void Ask(ServerContext s, Account me, string id, MediaItem item, List<string> people)
+    {
+        if (s.Parties.Invite(id, me.Id, people) is { Count: > 0 } added)
+        {
+            Tell(s, me, id, item, added);
+        }
+    }
+
+    /// <summary>The invitation: a card in the chat, and a notification on their devices.</summary>
+    private static void Tell(ServerContext s, Account me, string id, MediaItem item, List<string> people)
+    {
+        var about = item.Kind == MediaKind.Episode && item.ParentId != null && Cur.Host.Library.Find(item.ParentId) is { } show ? show : item;
+        var sent = new MessagesApi.TitleToSend(new(about.Id, about.Kind == MediaKind.Show ? "show" : "movie", about.Year), about.Title, about.PosterUrl);
+        foreach (var to in people)
+        {
+            MessagesApi.Send(s, me, to, null, sent, id);
+        }
+    }
+
+    // ------------------------------------------------------------------ titles
+
+    /// <summary>What to play of it: a movie or an episode itself, a show's next episode.</summary>
+    private static MediaItem? Playable(MediaLibrary lib, MediaItem i) =>
+        i.Kind is MediaKind.Movie or MediaKind.Episode && i.Playable ? i : i.Kind == MediaKind.Show && lib.NextToPlay(i) is { Playable: true } n ? n : null;
+
+    internal static PartyTitle Title(MediaLibrary lib, MediaItem i)
+    {
+        var show = i.Kind == MediaKind.Episode && i.ParentId != null ? lib.Find(i.ParentId) : null;
+        return new(i.Id, i.Kind == MediaKind.Episode ? "episode" : "movie", i.Title, show == null ? i.Year : show.Year, show == null ? i.TmdbId : show.TmdbId, i.Duration ?? 0, show?.Title ?? i.ParentTitle, show?.Id, i.Season, i.Index);
+    }
+
+    /// <summary>The same title in someone's own library, which may have it from another server. Null when they can't play it.</summary>
+    internal static MediaItem? Find(MediaLibrary lib, PartyTitle t)
+    {
+        if (lib.Find(t.Id) is { Playable: true } same)
+        {
+            return same;
+        }
+        var want = t.Kind == "episode" ? MediaKind.Show : MediaKind.Movie;
+        var name = t.Kind == "episode" ? t.Show : t.Title;
+        var found = (t.ShowId != null && lib.Find(t.ShowId) is { Kind: MediaKind.Show } s ? s : null)
+            ?? (t.TmdbId == null ? null : lib.All.FirstOrDefault(x => x.Kind == want && x.TmdbId == t.TmdbId))
+            ?? lib.All.FirstOrDefault(x => x.Kind == want && x.Year == t.Year && string.Equals(x.Title, name, StringComparison.OrdinalIgnoreCase));
+        if (want == MediaKind.Show && found != null)
+        {
+            found = t.Season == null || t.Index == null ? null : lib.Seasons(found).SelectMany(x => x.Episodes).FirstOrDefault(e => e.Season == t.Season && e.Index == t.Index);
+        }
+        return found is { Playable: true } ? found : null;
+    }
+
+    // ------------------------------------------------------------------ what people see
+
+    /// <summary>A party for the card that leads to it. Null when this person can't watch its title.</summary>
+    private static object? Card(ServerContext s, Account me, Party p)
+    {
+        var (title, host, here, member) = s.Parties.Read(p.Id, me.Id, x => (x.Title, x.Host, x.Members.Select(m => m.Id).ToList(), x.Member(me.Id) != null));
+        if (title == null || Find(s.Households.Get(me).Host.Library, title) is not { } item)
+        {
+            return null;
+        }
+        return new { p.Id, host = SocialApi.By(s, host), mine = host == me.Id, member, here = here.Select(x => SocialApi.By(s, x)), item = s.Households.Get(me).Map.Item(item) };
+    }
+
+    /// <summary>The whole party as this person sees it, with what was said after <paramref name="since"/>.</summary>
+    internal static object? State(ServerContext s, Account me, string id, int since)
+    {
+        // (Names, pictures and the library are looked up after the lock is let go.)
+        var got = s.Parties.Read(id, me.Id, p =>
+        {
+            var now = s.Parties.Now;
+            var waiting = p.Playing && !p.Running ? p.Waiting(now).Select(m => m.Id).ToList() : [];
+            return new
+            {
+                p.Title, p.Host, Invited = p.Invited.Where(x => p.Member(x) == null).ToList(),
+                Members = p.Members.Select(m => (m.Id, Here: p.IsHere(m, now), Ready: p.IsReady(m))).ToList(),
+                Lines = p.Lines.Where(l => l.Seq > since).ToList(),
+                p.Last, p.HostOnly, p.Rev, p.Jump, p.Playing, p.Running, p.Started, p.Ended, p.Stay, p.Position, p.At, Waiting = waiting, Now = now,
+            };
+        });
+        if (got == null)
+        {
+            return null;
+        }
+        var h = s.Households.Get(me);
+        var item = Find(h.Host.Library, got.Title);
+        var kid = me.Role == Role.Kids && item == null;
+        return new
+        {
+            id, host = got.Host, mine = got.Host == me.Id, me = me.Id, hostOnly = got.HostOnly, rev = got.Rev, jump = got.Jump,
+            playing = got.Playing, running = got.Running, started = got.Started, ended = got.Ended, stay = got.Stay,
+            position = got.Position, at = Ms(got.At), now = Ms(got.Now), waiting = got.Waiting,
+            title = kid ? "" : got.Title.Show ?? got.Title.Title,
+            item = item == null ? null : h.Map.Item(item),
+            members = got.Members.Select(m => new { who = SocialApi.By(s, m.Id), here = m.Here, ready = m.Ready }),
+            invited = got.Invited.Select(x => SocialApi.By(s, x)),
+            last = got.Last == null ? null : new { got.Last.No, who = SocialApi.By(s, got.Last.Who), got.Last.What, got.Last.Position },
+            lines = got.Lines.Select(l => new { l.Seq, who = SocialApi.By(s, l.Who), mine = l.Who == me.Id, l.Text, @event = l.Event, at = l.At }),
+        };
+    }
+}
