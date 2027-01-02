@@ -64,7 +64,8 @@
     look();
     const timer = setInterval(look, 60000);
     document.addEventListener('visibilitychange', look);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
+    const deaf = live.on('report', () => void notices.refresh());
+    return () => { clearInterval(timer); deaf(); document.removeEventListener('visibilitychange', look); };
   });
 
   $effect(() => live.keepLooking(() => void messages.refresh(), 20000));
