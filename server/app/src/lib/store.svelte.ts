@@ -1,6 +1,5 @@
 import { flushSync } from 'svelte';
 // App-wide state: route, layout size class, settings and theme, toasts.
-import { setLanguage } from './i18n.svelte';
 import { api, type Account, type AppSettings, type WebSettings } from './api';
 import { applyTheme, findTheme, withSwatch, type Theme } from './themes';
 import { sound } from './sound';
@@ -220,7 +219,6 @@ class AppState {
 
   applyLook() {
     const s = this.settings;
-    void setLanguage(s?.language);
     const base = findTheme(s?.theme);
     this.theme = withSwatch(base, s?.accents?.[base.id]);
     applyTheme(this.theme);

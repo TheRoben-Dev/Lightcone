@@ -2,7 +2,7 @@
   // One clip: the player (loop, speed, frame steps, full screen, next and previous) and its details.
   // A screenshot has the same page with the picture in the player's place.
   import { appear, fold } from '../lib/motion';
-  import { locale, t } from '../lib/i18n.svelte';
+  import { locale } from '../lib/i18n.svelte';
   import { onDestroy } from 'svelte';
   import { openPerson, social, socialApi, talk } from '../lib/social.svelte';
   import { awards } from '../lib/awards.svelte';
@@ -308,7 +308,7 @@
         <div class="medals"><AwardRow about={'clip:' + clip.id} given={clip.awards} to={clip.by.name} mine={clip.mine} size={32} /></div>
         {#if clip.description && !caption}<p transition:fold class="desc">{clip.description}</p>{/if}
         {#if clip.tags.length}<p transition:fold class="tags">{#each clip.tags as tag_}<button class="tagb" disabled={shot} onclick={() => { v.q = tag_; v.game = ''; v.by = ''; v.seen = ''; app.navigate('/clips'); }}>#{tag_}</button>{/each}</p>{/if}
-        <p class="dim small">{shot ? 'Taken' : 'Recorded'} {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · ${t(`from ${clip.via}`)}` : ''}</p>
+        <p class="dim small">{shot ? 'Taken' : 'Recorded'} {new Date(clip.captured).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })} · {facts}{clip.via ? ` · from ${clip.via}` : ''}</p>
         {#if clip.state === 'processing' && src}<p transition:fold class="dim small">Making a version for devices that can’t play this format{clip.progress ? ` (${Math.round(clip.progress * 100)}%)` : ''}.</p>{/if}
       </div>
     {/if}
