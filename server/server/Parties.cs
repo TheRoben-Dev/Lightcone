@@ -26,12 +26,14 @@ public sealed class PartyMember
 
     /// <summary>They are catching up, so nobody waits for them.</summary>
     public bool Behind { get; set; }
+    public string? Notes { get; set; }
 }
 
 /// <summary>How one player is doing.</summary>
 /// <param name="Jump">The jump its picture belongs to (<see cref="Party.Jump"/>).</param>
+/// <param name="Notes">How following the party went on that device, for the log.</param>
 /// <param name="Apart">It loads for a reason of its own, such as another sound track: the others go on.</param>
-public sealed record PartyReport(bool Ready, int Jump, double Position, bool Ended = false, bool Apart = false);
+public sealed record PartyReport(bool Ready, int Jump, double Position, bool Ended = false, bool Apart = false, string? Notes = null);
 
 /// <summary>
 /// People watching one title at the same time, each with a stream of their own. The party holds the clock:
@@ -224,6 +226,7 @@ public sealed class Parties : IDisposable
             m.Seen = now;
             m.Ready = r.Ready;
             m.Jump = r.Jump;
+            m.Notes = r.Notes ?? m.Notes;
             if (r.Apart && p.Started)
             {
                 m.Behind = true;
@@ -524,6 +527,10 @@ public sealed class Parties : IDisposable
     private void Remove(Party p, PartyMember m)
     {
         p.Members.Remove(m);
+        if (m.Notes != null)
+        {
+            Lightcone.Host.AppLog.Info($"party {p.Id}: {m.Id} left after {(_now() - m.Joined).TotalMinutes:0} min ({m.Notes})");
+        }
         Add(p, m.Id, null, "left");
         if (p.Members.Count == 0)
         {

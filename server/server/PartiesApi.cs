@@ -5,7 +5,7 @@ using Lightcone.Host.Library;
 namespace Lightcone.Web;
 
 public sealed record PartyBody(string? ItemId, List<string>? People, double? Position);
-public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, bool? Apart, int? Since);
+public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, bool? Apart, int? Since, string? Notes);
 public sealed record PartyDoBody(string? What, double? Position, string? ItemId, int? From, bool? ByItself, bool? HostOnly);
 public sealed record PartySayBody(string? Text);
 
@@ -127,7 +127,7 @@ public static class PartiesApi
         app.MapPost("/api/parties/{id}/report", (HttpContext ctx, string id, PartyReportBody b) =>
         {
             var me = Me(ctx);
-            if (!s.Parties.Report(id, me.Id, Device(ctx), new(b.Ready, b.Jump, b.Position, b.Ended == true, b.Apart == true)))
+            if (!s.Parties.Report(id, me.Id, Device(ctx), new(b.Ready, b.Jump, b.Position, b.Ended == true, b.Apart == true, Clips.Clean(b.Notes, 120))))
             {
                 var there = s.Parties.Read(id, me.Id, p => p.Member(me.Id) == null ? "out" : "moved");
                 return there == "moved" ? Error("You’re watching this party on another device now.", 409) : Error(Over, there == null ? 404 : 410);

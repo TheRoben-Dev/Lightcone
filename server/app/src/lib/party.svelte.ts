@@ -24,6 +24,7 @@ export interface PlayerStatus { ready: boolean; position: number; ended: boolean
 
 const at = (id: string) => `/api/parties/${encodeURIComponent(id)}`;
 export const partyPath = (id: string, item: string) => `/play/${encodeURIComponent(item)}?party=${encodeURIComponent(id)}`;
+const engine = /Firefox/.test(navigator.userAgent) ? 'Firefox' : /Chrom/.test(navigator.userAgent) ? 'Chromium' : 'Safari';
 /** How often the server hears from the player when nothing happens. */
 const BEAT = 4000;
 
@@ -41,8 +42,10 @@ class Room {
   moved: (() => void) | null = null;
   acted: ((who: string, what: string, position: number) => void) | null = null;
 
+  /** What following took on this device, for the server's log when someone says it didn't play well. */
+  stats = { tuned: 0, jumps: 0, stalls: 0 };
+
   private skew = 0;
-  private best = Infinity;
   private timer = 0;
   private beats = 0;
   private sent = '';
@@ -66,6 +69,7 @@ class Room {
   async enter(id: string): Promise<PartyState> {
     if (this.id === id && this.p) return this.p;
     this.drop();
+    this.stats = { tuned: 0, jumps: 0, stalls: 0 };
     const p = await post<PartyState>(`${at(id)}/join`);
     this.id = id;
     this.open = app.size !== 'medium';
@@ -79,20 +83,22 @@ class Room {
 
   /** The quickest answer of a few tells best how far this device's clock is off. */
   private async setClock(times: number) {
-    this.best = Infinity;
+    let best = Infinity, skew = 0;
     for (let i = 0; i < times; i++) {
       const t0 = Date.now();
       try {
         const { now } = await get<{ now: number }>('/api/parties/clock');
         const t1 = Date.now();
-        if (t1 - t0 < this.best) {
-          this.best = t1 - t0;
-          this.skew = now - (t0 + t1) / 2;
+        if (t1 - t0 < best) {
+          best = t1 - t0;
+          skew = now - (t0 + t1) / 2;
         }
       } catch {
-        return;
+        break;
       }
     }
+    // On an unsteady connection a new measurement can be worse than the last: only one that can't agree with it counts.
+    if (best < Infinity && (this.skew === 0 || Math.abs(skew - this.skew) > best / 2)) this.skew = skew;
   }
 
   private beat() {
@@ -112,7 +118,7 @@ class Room {
     this.asking = true;
     this.sent = `${s.ready} ${s.ended} ${s.apart} ${p.jump}`;
     try {
-      const got = await post<PartyState>(`${at(id)}/report`, { ...s, jump: p.jump, since: this.lines.at(-1)?.seq ?? 0 });
+      const got = await post<PartyState>(`${at(id)}/report`, { ...s, jump: p.jump, since: this.lines.at(-1)?.seq ?? 0, notes: `${engine}, ${this.stats.tuned} speed changes, ${this.stats.jumps} jumps, ${this.stats.stalls} stalls` });
       if (id === this.id) this.take(got);
     } catch (e) {
       if (id === this.id) await this.lost(e);
