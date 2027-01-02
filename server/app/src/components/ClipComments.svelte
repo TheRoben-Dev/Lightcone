@@ -3,7 +3,7 @@
   // keyboard. As a panel (`chat`) it reads downwards, scrolls by itself and has the box at the bottom.
   import { app } from '../lib/store.svelte';
   import type { ClipComment } from '../lib/clips.svelte';
-  import { isEpisode, isReview, social, talk as about, type Talked } from '../lib/social.svelte';
+  import { isEpisode, isReview, isScene, social, talk as about, type Talked } from '../lib/social.svelte';
   import { tv } from '../lib/tv';
   import { appear, flow } from '../lib/motion';
   import type { Snippet } from 'svelte';
@@ -40,7 +40,7 @@
     of = id;
     if (!all) load(id);
   });
-  const hid = $derived(isReview(clip) && social.covered(clip));
+  const hid = $derived((isReview(clip) || isScene(clip)) && social.covered(clip));
   /** Answers stand under the comment that started it, oldest first. One whose start is gone stands by itself. */
   const rows = $derived.by(() => {
     const all = [...(list ?? [])].reverse(), byId = new Map(all.map((x) => [x.id, x]));
@@ -78,7 +78,7 @@
 </script>
 
 {#snippet talk()}
-  {#if hid && clip.comments && isReview(clip)}
+  {#if hid && clip.comments && (isReview(clip) || isScene(clip))}
     <div in:appear class="dim note"><Icon name="eye" size={26} stroke={1.5} /><p>The comments may give something away too.</p><button class="btn" onclick={() => social.uncover(clip.id)}>Show them</button></div>
   {:else if error && !rows.length}
     <p in:appear class="dim note">{error}</p>

@@ -9,7 +9,7 @@ export interface Notice {
   kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll' | 'pollnew' | 'pollsoon' | 'wish';
   at: string;
   seen: boolean;
-  about?: 'clip' | 'screenshot' | 'review' | 'comment' | null;
+  about?: 'clip' | 'screenshot' | 'review' | 'scene' | 'comment' | null;
   /** Which award. */
   award?: string | null;
   /** Every award on it, the latest first. */

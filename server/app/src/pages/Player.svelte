@@ -27,6 +27,8 @@
   import Stepper from '../components/Stepper.svelte';
   import { session, canSetVolume, fullscreen } from '../lib/session.svelte';
   import { shufflePlayed } from '../lib/actions';
+  import { socialApi } from '../lib/social.svelte';
+  import SceneMaker from '../components/SceneMaker.svelte';
   import { room } from '../lib/party.svelte';
   import PartyPanel from '../components/PartyPanel.svelte';
   import PartyBubbles from '../components/PartyBubbles.svelte';
@@ -285,6 +287,57 @@
 
   $effect(() => sound.setFilmPlaying(!paused));
 
+  // ---------------- sharing a scene ----------------
+
+  /** While a scene is picked: where the film was, and whether it was playing. */
+  let making = $state.raw<{ at: number; on: boolean } | null>(null);
+  const scenes = $derived(!tv.on && !native && !party && !wireless && !trailer && !!res && (item?.kind === 'movie' || item?.kind === 'episode') && !id.startsWith('extra:'));
+  function makeScene() {
+    if (!scenes || making || loading || duration < 2) return;
+    sheet = '';
+    clearTimeout(upNextTimer);
+    upNext = null;
+    making = { at: now, on: !paused };
+    video.pause();
+    applyRate();
+  }
+  /** Stands still at a place in the film, also when the stream has to start over for it. */
+  async function stand(t: number) {
+    const again = remade(t);
+    // (A new stream starts playing by itself.)
+    if (again) video.muted = true;
+    await go(t);
+    if (again) {
+      video.pause();
+      video.muted = volumeOk && session.muted;
+    } else if (video.seeking) await new Promise<void>((done) => {
+      video.addEventListener('seeked', () => done(), { once: true });
+      setTimeout(done, 700);
+    });
+  }
+  /** Back to where the film was. */
+  async function sceneDone() {
+    const was = making;
+    if (!was) return;
+    await stand(was.at);
+    making = null;
+    upNext = null;
+    applyRate();
+    if (was.on) void video.play().catch(() => {});
+  }
+  async function shareScene(b: { start: number; end: number; text: string; spoiler: boolean; share: boolean; to: string[] }) {
+    if (!res || !item) return false;
+    try {
+      await socialApi.share({ ...b, itemId: item.id, session: res.session, audio: res.audio, subtitle: subIndex, subDelay, audioDelay });
+      app.notify('Making your scene. You hear when it’s ready.', 'good');
+      void sceneDone();
+      return true;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+      return false;
+    }
+  }
+
   onMount(() => {
     app.playing = true;
     if (native) {
@@ -318,6 +371,8 @@
     load();
     const onKey = (e: KeyboardEvent) => {
       session.run = 0;
+      // It has keys of its own.
+      if (making) return;
       if (e.key === 'Escape') {
         if (sheet) sheet = '';
         else if (casting) casting = false;
@@ -350,6 +405,7 @@
         f: toggleFs,
         c: toggleSubs,
         n: () => { if (nextEp) playNext(); },
+        s: makeScene,
         '<': () => stepRate(-1),
         '>': () => stepRate(1),
         PageUp: () => chapter(-1),
@@ -694,7 +750,9 @@
     }
     if (!item || !duration) return;
     const it = item;
-    void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
+    // Trying out a scene isn't watching.
+    if (making && state === 'playing') state = 'paused';
+    void api.progress(it.id, making?.at ?? offset + (video?.currentTime ?? 0), duration, state).then((r) => {
       if (r?.hint) app.notify(r.hint);
       if (r && (r.ticket || r.review)) app.review = { item: r.show ?? it, ticket: r.ticket ?? null, rate: r.review, season: r.season, whole: r.whole };
     }).catch(() => {});
@@ -948,6 +1006,7 @@
   function onTime() {
     local = video.currentTime;
     if (video.buffered.length) buffered = offset + video.buffered.end(video.buffered.length - 1);
+    if (making) return;
     // Skip intro by itself when asked to.
     if (marker?.kind === 'intro' && skipIntro && !party) seek(marker.end);
     // This show's endings too: on to what's behind them, or to the next episode.
@@ -980,12 +1039,12 @@
     paused = false;
     // Headphones or the system pressed play: for everyone, or not at all.
     if (together && holding && !loading && !room.p!.playing && !blocked) void room.act('play');
-    if (!together) poke();
+    if (!together && !making) poke();
     report('playing');
   }
   function onPause() {
     paused = true;
-    if (!together || !room.p!.playing) controls = true;
+    if (!making && (!together || !room.p!.playing)) controls = true;
     report('paused');
     // Likewise pause. A phone that was locked pauses too, and that is nobody's wish.
     if (together && !holding && room.run && !loading && !restarting && !video.ended && (!document.hidden || document.pictureInPictureElement)) void room.act('pause');
@@ -1088,6 +1147,7 @@
   }
 
   function onEnded() {
+    if (making) return;
     if (trailer) {
       void nextTrailer();
       return;
@@ -1139,8 +1199,7 @@
   function applyRate() {
     if (native || trailer) return;
     // defaultPlaybackRate too: a new source resets the rate to it.
-    video.defaultPlaybackRate = rate;
-    video.playbackRate = rate;
+    video.defaultPlaybackRate = video.playbackRate = making ? 1 : rate;
   }
   function setRate(v: number, say = false) {
     rate = v;
@@ -1238,6 +1297,7 @@
     ['C', 'Subtitles on or off'],
     ['< >', 'Slower or faster'],
     ['N', 'Next episode'],
+    ...(scenes ? ([['S', 'Share a scene']] as [string, string][]) : []),
     ...(party ? ([['Shift and 1 to 5', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
     ['Esc', 'Leave full screen, then the player'],
   ]);
@@ -1287,14 +1347,15 @@
 <div
   class="player"
   class:native
-  class:hide-ui={!controls || intro || !!count}
+  class:hide-ui={!controls || intro || !!count || !!making}
+  class:making
   bind:this={stage}
   bind:clientWidth={sw}
   bind:clientHeight={sh}
   onpointermove={onMouse}
   onpointerleave={(e) => { if (e.pointerType === 'mouse') rest(150); }}
   onpointerdowncapture={() => (session.run = 0)}
-  onwheel={(e) => { if (!sheet) changeVolume(e.deltaY < 0 ? 0.05 : -0.05); }}
+  onwheel={(e) => { if (!sheet && !making) changeVolume(e.deltaY < 0 ? 0.05 : -0.05); }}
   role="application"
   aria-label="Player"
 >
@@ -1382,6 +1443,7 @@
         <span class="t label" translate="no">{title}</span>
         {#if subtitle}<span transition:fold class="s">{subtitle}</span>{/if}
       </div>
+      {#if scenes && app.size === 'compact'}<button transition:fold class="btn round glass" onclick={makeScene} aria-label="Share a scene"><Icon name="scissors" size={20} /></button>{/if}
       {#if sleepText}<span transition:fold class="sleep">{sleepText}</span>{/if}
       {#if together}<button transition:fold class="btn glass pbtn" onclick={() => room.show(!room.open)} aria-label="Watch party" title="Watch party" aria-expanded={room.open}><Icon name="people" size={19} />{room.p!.members.filter((m) => m.here).length}{#if room.unread}<i class="new">{room.unread}</i>{/if}</button>{/if}
       {#if airplay}<button transition:fold class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
@@ -1447,6 +1509,9 @@
         {#if chapters.length && !trailer}
           <button transition:fold class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
         {/if}
+        {#if scenes && app.size !== 'compact'}
+          <button transition:fold class="btn ghost" onclick={makeScene} aria-label="Share a scene" title="Share a scene (S)"><Icon name="scissors" size={20} />{#if app.size === 'regular'}Scene{/if}</button>
+        {/if}
         <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
         {#if !trailer}
           <button transition:fold class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
@@ -1465,6 +1530,10 @@
       </div>
     </div>
   </div>
+
+  {#if making}
+    <SceneMaker {id} at={making.at} {duration} clock={() => offset + video.currentTime} far={remade} show={stand} play={(on) => { if (on) void video.play().catch(() => {}); else video.pause(); }} onshare={shareScene} onclose={sceneDone} />
+  {/if}
 
   {#if upNext != null && nextEp}
     <div class="upnext panel" out:shrinkOut>
@@ -1723,6 +1792,8 @@
   .hide-ui .ui {
     opacity: 0;
   }
+  .making { cursor: auto; }
+  .making .touch { pointer-events: none; }
   .topbar, .bottom { transition: transform 0.35s var(--ease); }
   .hide-ui .topbar { transform: translateY(-14px); }
   .hide-ui .bottom { transform: translateY(18px); }

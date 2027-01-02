@@ -249,6 +249,8 @@
           <EditPage />
         {:else if r.name === 'social' && r.params.section === 'review' && r.params.id}
           {#key r.params.id}<ReviewPage id={r.params.id} />{/key}
+        {:else if r.name === 'social' && r.params.section === 'scene' && r.params.id}
+          {#key r.params.id}<ReviewPage id={r.params.id} scene />{/key}
         {:else if r.name === 'social' && r.params.section === 'list' && r.params.id}
           <ListPage id={r.params.id} />
         {:else if r.name === 'social'}

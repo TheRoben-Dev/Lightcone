@@ -3,6 +3,7 @@
 import { del, get, post, put, type Item, type Ticket } from './api';
 import { fresh, peek } from './cache';
 import { clipView, clipsApi, type Clip, type ClipComment } from './clips.svelte';
+import { live } from './live';
 import { app } from './store.svelte';
 import type { Given } from './awards.svelte';
 
@@ -53,18 +54,56 @@ export interface Review {
   /** On your top shelf. */
   pinned: boolean;
 }
+/** A few seconds of a movie or an episode, as a message carries it. */
+export interface SceneCard {
+  id: string;
+  kind: 'movie' | 'show';
+  title: string;
+  year?: number | null;
+  season?: number | null;
+  number?: number | null;
+  /** The episode's own name. */
+  episode?: string | null;
+  /** Seconds. */
+  length: number;
+  width: number;
+  height: number;
+  spoiler: boolean;
+  /** And you haven't watched the title. */
+  cover: boolean;
+  /** Where the title's page is, if it has one here. */
+  page?: string | null;
+}
+/** One that was posted. */
+export interface Scene extends SceneCard {
+  text?: string | null;
+  added: string;
+  mine: boolean;
+  by: By;
+  likes: number;
+  liked: boolean;
+  likers: string[];
+  comments: number;
+  lately: ClipComment[];
+  awards: Given[];
+  pinned: boolean;
+}
+/** "S2 · E3 · The Episode", or the movie's year. */
+export const sceneFrom = (x: SceneCard) => (x.season != null ? [`S${x.season} · E${x.number ?? '?'}`, x.episode].filter(Boolean).join(' · ') : x.year ? String(x.year) : '');
 /** What people say about one episode. */
 export interface EpisodeTalk { episode: string; id?: string | null; comments: number; open: boolean; lately: ClipComment[] }
-export type Post = { type: 'clip'; clip: Clip } | { type: 'review'; review: Review };
+export type Post = { type: 'clip'; clip: Clip } | { type: 'review'; review: Review } | { type: 'scene'; scene: Scene };
+/** What a post is about. */
+export const postOf = (p: Post): Clip | Review | Scene => (p.type === 'clip' ? p.clip : p.type === 'scene' ? p.scene : p.review);
 export interface Favorite { itemId: string; title: string; year?: number | null; poster?: string | null; page?: string | null }
-export interface Page { person: Person; bio: string; banner?: string | null; open: boolean; followers: number; following: number; clips?: number | null; /** Screenshots. */ shots?: number | null; reviews?: number | null; favorites?: Favorite[] | null; shelf?: Post[] | null; awards?: { kind: string; count: number }[] | null; taste?: Taste | null }
+export interface Page { person: Person; bio: string; banner?: string | null; open: boolean; followers: number; following: number; clips?: number | null; /** Screenshots. */ shots?: number | null; reviews?: number | null; scenes?: number | null; favorites?: Favorite[] | null; shelf?: Post[] | null; awards?: { kind: string; count: number }[] | null; taste?: Taste | null }
 export interface TasteTitle { title: string; year?: number | null; poster?: string | null; mine: number; theirs: number; page?: string | null }
 export interface Taste { common: number; /** So many more titles in common before there is a number. */ need: number; percent?: number | null; apart: TasteTitle[]; loved: TasteTitle[] }
 export interface ListTitle { itemId: string; kind: 'movie' | 'show'; title: string; year?: number | null; poster?: string | null; by: By; at: string; item?: Item | null; page?: string | null; mayRemove: boolean }
 /** A list of movies and shows that friends follow or add to. */
 export interface SharedList { id: string; name: string; about?: string | null; by: By; mine: boolean; mayAdd: boolean; changed: string; count: number; followers: number; follows: boolean; helpers: By[]; covers: string[]; titles?: ListTitle[] | null }
 export interface MyPage { bio: string; private: boolean; hideDates: boolean; picture?: string | null; banner?: string | null; favorites: Favorite[]; savefile: boolean }
-export interface Summary { requests: Person[]; loved: Review[]; following: number; savefile: boolean; /** There are screenshots to see. */ shots: boolean }
+export interface Summary { requests: Person[]; loved: Review[]; following: number; savefile: boolean; /** There are screenshots to see. */ shots: boolean; /** There are scenes to see. */ scenes?: boolean }
 export interface Follows { following: Person[]; followers: Person[]; asked: Person[]; /** Ids of people you follow who can't see your page. */ outside: string[] }
 /** What the people you follow made of one title. */
 export interface About { stars?: number | null; rated: number; reviews: Review[] }
@@ -90,6 +129,9 @@ export const socialApi = {
   dropPicture: () => del<MyPage>('/api/social/me/picture'),
   dropBanner: () => del<MyPage>('/api/social/me/banner'),
   review: (id: string) => get<Review>(`/api/social/reviews/${id}`),
+  scene: (id: string) => get<Scene>(`/api/social/scenes/${id}`),
+  share: (b: { itemId: string; start: number; end: number; text: string; spoiler: boolean; share: boolean; to: string[]; session: string; audio?: number | null; subtitle?: number | null; subDelay: number; audioDelay: number }) => post<{ id: string }>('/api/social/scenes', b),
+  unshare: (id: string) => del(`/api/social/scenes/${id}`),
   /** What was written about a title before, and its ticket. */
   before: (id: string, number?: number, season?: number) => get<Saved>(`/api/social/review?id=${encodeURIComponent(id)}${number ? `&number=${number}` : ''}${season != null ? `&season=${season}` : ''}`),
   save: (b: { itemId: string; number?: number; season?: number; points: number; text: string; share: boolean; spoiler: boolean }) => post<Saved>('/api/social/reviews', b),
@@ -127,21 +169,23 @@ export function openPerson(p: { username?: string | null }) {
   if (p.username) app.navigate(pagePath(p.username));
 }
 
-// ---------------- likes and comments, the same under a clip and a review ----------------
+// ---------------- likes and comments, the same under a clip, a review and a scene ----------------
 
-export type Talked = Clip | Review | EpisodeTalk;
-export const isEpisode = (x: Talked): x is EpisodeTalk => 'episode' in x;
+export type Talked = Clip | Review | Scene | EpisodeTalk;
+export const isEpisode = (x: Talked): x is EpisodeTalk => !('likes' in x);
 export const isReview = (x: Talked): x is Review => 'points' in x;
-const at = (id: string) => `/api/social/reviews/${id}`;
+export const isScene = (x: Talked): x is Scene => 'length' in x;
+const at = (x: Review | Scene) => `/api/social/${isScene(x) ? 'scenes' : 'reviews'}/${x.id}`;
+const ours = (x: Talked): x is Review | Scene => isReview(x) || isScene(x);
 export const talk = {
-  like: (x: Clip | Review, on: boolean): Promise<Clip | Review> => (isReview(x) ? post<Review>(`${at(x.id)}/like`, { on }) : clipsApi.like(x.id, on)),
-  comments: (x: Talked): Promise<ClipComment[]> => (isEpisode(x) ? Promise.resolve([...x.lately].reverse()) : isReview(x) ? get<ClipComment[]>(`${at(x.id)}/comments`) : clipsApi.comments(x.id)),
-  say: (x: Talked, text: string, to?: string): Promise<Talked> => (isEpisode(x) ? post<EpisodeTalk>('/api/social/episode', { id: x.episode, text, to }) : isReview(x) ? post<Review>(`${at(x.id)}/comments`, { text, to }) : clipsApi.comment(x.id, text, to)),
-  unsay: (x: Talked, comment: string): Promise<Talked> => (isEpisode(x) ? del<EpisodeTalk>(`/api/social/episode/${comment}?id=${encodeURIComponent(x.episode)}`) : isReview(x) ? del<Review>(`${at(x.id)}/comments/${comment}`) : clipsApi.uncomment(x.id, comment)),
-  /** Everywhere this clip or review shows. */
+  like: (x: Clip | Review | Scene, on: boolean): Promise<Clip | Review | Scene> => (ours(x) ? post<Review | Scene>(`${at(x)}/like`, { on }) : clipsApi.like(x.id, on)),
+  comments: (x: Talked): Promise<ClipComment[]> => (isEpisode(x) ? Promise.resolve([...x.lately].reverse()) : ours(x) ? get<ClipComment[]>(`${at(x)}/comments`) : clipsApi.comments(x.id)),
+  say: (x: Talked, text: string, to?: string): Promise<Talked> => (isEpisode(x) ? post<EpisodeTalk>('/api/social/episode', { id: x.episode, text, to }) : ours(x) ? post<Review | Scene>(`${at(x)}/comments`, { text, to }) : clipsApi.comment(x.id, text, to)),
+  unsay: (x: Talked, comment: string): Promise<Talked> => (isEpisode(x) ? del<EpisodeTalk>(`/api/social/episode/${comment}?id=${encodeURIComponent(x.episode)}`) : ours(x) ? del<Review | Scene>(`${at(x)}/comments/${comment}`) : clipsApi.uncomment(x.id, comment)),
+  /** Everywhere this post shows. */
   put(x: Talked) {
     if (isEpisode(x)) return;
-    if (!isReview(x)) clipView.put(x);
+    if (!ours(x)) clipView.put(x);
     social.put(x);
   },
 };
@@ -149,18 +193,26 @@ export const talk = {
 // ---------------- the feed ----------------
 
 interface Part { posts: Post[]; next: string | null }
-export const postId = (p: Post) => (p.type === 'clip' ? p.clip.id : p.review.id);
+export const postId = (p: Post) => postOf(p).id;
 
 class Social {
-  /** By what it shows: "" or "clips", "screenshots" or "reviews", and for one person's page their id. */
+  constructor() {
+    // The server has cut a scene that was shared from here.
+    live.on<{ ok: boolean; shared: boolean; sent: number }>('scene', (n) => {
+      if (!n.ok) return app.notify('The scene couldn’t be made. Try sharing it again.', 'error');
+      app.notify(n.shared ? (n.sent ? 'Your scene is on Social, and sent' : 'Your scene is on Social') : 'Your scene is sent', 'good');
+      if (n.shared) this.changed();
+    });
+  }
+  /** By what it shows: "" or "clips", "screenshots", "scenes" or "reviews", and for one person's page their id. */
   lists = $state.raw<Record<string, Part>>({});
   info = $state.raw<Summary | null>(null);
   /** New posts that came while the feed was being read; they wait for a tap so nothing jumps. */
   waiting = $state(0);
-  kind = $state<'' | 'clips' | 'screenshots' | 'reviews' | 'lists'>('');
-  /** Spoilers you chose to read. */
+  kind = $state<'' | 'clips' | 'screenshots' | 'scenes' | 'reviews' | 'lists'>('');
+  /** Spoilers you chose to see. */
   private read = $state.raw<string[]>([]);
-  covered = (r: Review) => r.cover && !this.read.includes(r.id);
+  covered = (r: { id: string; cover: boolean }) => r.cover && !this.read.includes(r.id);
   uncover = (id: string) => (this.read = [...this.read, id]);
 
   key = (kind: string, who = '') => `${kind}|${who}`;
@@ -176,7 +228,7 @@ class Social {
     const news = first.posts.filter((p) => !known.has(postId(p))).length;
     if (hold && was && news) {
       this.waiting = news;
-      for (const p of first.posts) if (known.has(postId(p))) this.put(p.type === 'clip' ? p.clip : p.review);
+      for (const p of first.posts) if (known.has(postId(p))) this.put(postOf(p));
       return;
     }
     if (!who) this.waiting = 0;
@@ -205,8 +257,8 @@ class Social {
   private each(f: (p: Post) => Post | null) {
     this.lists = Object.fromEntries(Object.entries(this.lists).map(([k, l]) => [k, { ...l, posts: l.posts.map(f).filter((p) => p !== null) }]));
   }
-  put(x: Clip | Review) {
-    this.each((p) => (postId(p) !== x.id ? p : isReview(x) ? { type: 'review', review: x } : { type: 'clip', clip: x }));
+  put(x: Clip | Review | Scene) {
+    this.each((p) => (postId(p) !== x.id ? p : isReview(x) ? { type: 'review', review: x } : isScene(x) ? { type: 'scene', scene: x } : { type: 'clip', clip: x }));
   }
   drop(id: string) {
     this.each((p) => (postId(p) === id ? null : p));
@@ -235,7 +287,7 @@ class Social {
   changed() {
     app.dirty++;
     void this.refresh();
-    for (const k of ['', 'clips', 'screenshots', 'reviews']) if (this.lists[this.key(k)]) void this.load(k).catch(() => {});
+    for (const k of ['', 'clips', 'screenshots', 'scenes', 'reviews']) if (this.lists[this.key(k)]) void this.load(k).catch(() => {});
   }
   /** Someone else signed in. */
   reset() {

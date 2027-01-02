@@ -7,7 +7,7 @@
   import { fresh, peek } from '../lib/cache';
   import { app, itemPath } from '../lib/store.svelte';
   import { messages } from '../lib/messages.svelte';
-  import { social, socialPaths, type Page, type Person, type Review, type SharedList } from '../lib/social.svelte';
+  import { postId, social, socialPaths, type Page, type Person, type Review, type SharedList } from '../lib/social.svelte';
   import { appear, flow, fold, still } from '../lib/motion';
   import { whenNear } from '../lib/more';
   import { tv } from '../lib/tv';
@@ -20,6 +20,7 @@
   import ListTile from '../components/ListTile.svelte';
   import TastePanel from '../components/TastePanel.svelte';
   import { awardOf } from '../lib/awards.svelte';
+  import SceneTile from '../components/SceneTile.svelte';
   import ReviewTile from '../components/ReviewTile.svelte';
 
   let { name }: { name: string } = $props();
@@ -27,7 +28,7 @@
   const path = socialPaths.page(name);
   let page = $state.raw<Page | null>(peek<Page>(path) ?? null);
   let error = $state('');
-  let tab = $state<'' | 'clips' | 'screenshots' | 'reviews'>('');
+  let tab = $state<'' | 'clips' | 'screenshots' | 'scenes' | 'reviews'>('');
   const p = $derived(page?.person);
 
   async function load() {
@@ -36,7 +37,7 @@
       if (!got) return;
       page = got.data;
       error = '';
-      if (page.open) await Promise.all([social.load('reviews', page.person.id), ...(app.clips ? [social.load('clips', page.person.id), ...(page.shots ? [social.load('screenshots', page.person.id)] : [])] : [])]);
+      if (page.open) await Promise.all([social.load('reviews', page.person.id), ...(page.scenes ? [social.load('scenes', page.person.id)] : []), ...(app.clips ? [social.load('clips', page.person.id), ...(page.shots ? [social.load('screenshots', page.person.id)] : [])] : [])]);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -60,14 +61,18 @@
   const reviews = $derived(p && page?.open ? social.list('reviews', p.id) : undefined);
   const clips = $derived(p && page?.open && app.clips ? social.list('clips', p.id) : undefined);
   const shots = $derived(p && page?.open && app.clips && page.shots ? social.list('screenshots', p.id) : undefined);
+  const scenes = $derived(p && page?.open && page.scenes ? social.list('scenes', p.id) : undefined);
   const some = <T,>(list: T[], n: number) => (tab ? list : list.slice(0, n));
   const shownReviews = $derived(some((reviews?.posts ?? []).flatMap((x) => (x.type === 'review' ? [x.review] : [])), app.width >= 1500 ? 6 : 4));
   const shownClips = $derived(some((clips?.posts ?? []).flatMap((x) => (x.type === 'clip' ? [x.clip] : [])), app.width >= 1500 ? 10 : 8));
   const shownShots = $derived(some((shots?.posts ?? []).flatMap((x) => (x.type === 'clip' ? [x.clip] : [])), app.width >= 1500 ? 10 : 8));
-  const shownNow = $derived(tab === 'clips' ? shownClips : tab === 'screenshots' ? shownShots : shownReviews);
+  const shownScenes = $derived(some((scenes?.posts ?? []).flatMap((x) => (x.type === 'scene' ? [x.scene] : [])), app.width >= 1500 ? 10 : 8));
+  const shownNow = $derived(tab === 'scenes' ? shownScenes : tab === 'clips' ? shownClips : tab === 'screenshots' ? shownShots : shownReviews);
   // The last one taken away: back to everything.
-  $effect(() => { if (tab === 'screenshots' && page && !page.shots) tab = ''; });
-  const empty = $derived(page?.open && reviews && (!app.clips || clips) && !reviews.posts.length && !clips?.posts.length && !page.shots);
+  $effect(() => { if (page && ((tab === 'screenshots' && !page.shots) || (tab === 'scenes' && !page.scenes))) tab = ''; });
+  /** More than reviews: then there is something to pick between. */
+  const mixed = $derived(!!app.clips || !!page?.scenes);
+  const empty = $derived(page?.open && reviews && (!app.clips || clips) && !reviews.posts.length && !clips?.posts.length && !page.shots && !page.scenes);
 
   function followed(now: Person) {
     if (page) page = { ...page, person: now, followers: page.followers + (now.follows === 'yes' ? 1 : 0) - (p?.follows === 'yes' ? 1 : 0) };
@@ -115,7 +120,8 @@
         <span>{@render num(page.following, 'following', 'following')}</span>
       {/if}
       {#if page.open}
-        {#if page.reviews != null}{#if page.reviews && app.clips}<button onclick={() => show('reviews')}>{@render num(page.reviews, 'review', 'reviews')}</button>{:else}<span>{@render num(page.reviews, 'review', 'reviews')}</span>{/if}{/if}
+        {#if page.reviews != null}{#if page.reviews && mixed}<button onclick={() => show('reviews')}>{@render num(page.reviews, 'review', 'reviews')}</button>{:else}<span>{@render num(page.reviews, 'review', 'reviews')}</span>{/if}{/if}
+        {#if page.scenes}<button transition:fold onclick={() => show('scenes')}>{@render num(page.scenes, 'scene', 'scenes')}</button>{/if}
         {#if page.clips != null && app.clips}{#if page.clips}<button onclick={() => show('clips')}>{@render num(page.clips, 'clip', 'clips')}</button>{:else}<span>{@render num(page.clips, 'clip', 'clips')}</span>{/if}{/if}
         {#if page.shots && app.clips}<button transition:fold onclick={() => show('screenshots')}>{@render num(page.shots, 'screenshot', 'screenshots')}</button>{/if}
       {/if}
@@ -131,7 +137,7 @@
       {#if page.shelf?.length}
         <section in:appear>
           <h2 class="label">Top shelf</h2>
-          <div class="rgrid shelf" use:flow>{#each page.shelf as x (x.type === 'clip' ? x.clip.id : x.review.id)}{#if x.type === 'clip'}<div class="pc panel"><ClipTile clip={x.clip} /></div>{:else}<ReviewTile review={x.review} onclick={() => open(x.review)} />{/if}{/each}</div>
+          <div class="rgrid shelf" use:flow>{#each page.shelf as x (postId(x))}{#if x.type === 'clip'}<div class="pc panel"><ClipTile clip={x.clip} /></div>{:else if x.type === 'scene'}<div class="pc panel"><SceneTile scene={x.scene} /></div>{:else}<ReviewTile review={x.review} onclick={() => open(x.review)} />{/if}{/each}</div>
         </section>
       {/if}
       {#if page.taste && !p.me}<TastePanel taste={page.taste} name={p.name} />{/if}
@@ -157,9 +163,9 @@
       {#if empty}
         <p in:appear class="dim nothing">{p.me ? 'Nothing shared yet. Reviews and clips you share show up here.' : `${p.name} hasn’t shared anything yet.`}</p>
       {:else}
-        {#if app.clips}
+        {#if mixed}
           <div class="chips" use:sideways style="scroll-margin-top: calc(20px + var(--safe-top))" bind:this={chips} role="radiogroup" aria-label="What to show">
-            {#each [['', 'Everything'], ['reviews', 'Reviews'], ['clips', 'Clips'], ...(page.shots ? [['screenshots', 'Screenshots'] as const] : [])] as const as [id, label]}<button class="chip" role="radio" aria-checked={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}
+            {#each [['', 'Everything'], ['reviews', 'Reviews'], ...(page.scenes ? [['scenes', 'Scenes'] as const] : []), ...(app.clips ? [['clips', 'Clips'] as const] : []), ...(app.clips && page.shots ? [['screenshots', 'Screenshots'] as const] : [])] as const as [id, label]}<button class="chip" role="radio" aria-checked={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}
           </div>
         {/if}
         {#if (!tab || tab === 'reviews') && shownReviews.length}
@@ -167,6 +173,13 @@
             {#if !tab}<div class="sh"><h2 class="label">Reviews</h2>{#if (page.reviews ?? 0) > shownReviews.length}<button class="all" onclick={() => (tab = 'reviews')}>Show all</button>{/if}</div>{/if}
             <div class="rgrid" use:flow>{#each shownReviews as r (r.id)}<ReviewTile review={r} onclick={() => open(r)} />{/each}</div>
             {#if tab && reviews?.next}<div use:whenNear={() => void social.more('reviews', p!.id)} class="near"></div>{/if}
+          </section>
+        {/if}
+        {#if (!tab || tab === 'scenes') && shownScenes.length}
+          <section transition:fold>
+            {#if !tab}<div class="sh"><h2 class="label">Scenes</h2>{#if (page.scenes ?? 0) > shownScenes.length}<button class="all" onclick={() => (tab = 'scenes')}>Show all</button>{/if}</div>{/if}
+            <div class="cgrid" use:flow>{#each shownScenes as x (x.id)}<SceneTile scene={x} />{/each}</div>
+            {#if tab && scenes?.next}<div use:whenNear={() => void social.more('scenes', p!.id)} class="near"></div>{/if}
           </section>
         {/if}
         {#if (!tab || tab === 'clips') && shownClips.length}

@@ -13,14 +13,15 @@
   let { n, fresh }: { n: Notice; fresh: boolean } = $props();
   const many = $derived(n.people.length + n.others > 1);
   const shot = $derived(n.about === 'screenshot');
+  const scene = $derived(n.about === 'scene');
   const did = $derived(
-    n.kind === 'like' ? (n.about === 'clip' ? 'liked your clip' : shot ? 'liked your screenshot' : 'liked your review')
-    : n.kind === 'comment' ? (n.about === 'clip' ? 'commented on your clip' : shot ? 'commented on your screenshot' : 'commented on your review')
+    n.kind === 'like' ? (n.about === 'clip' ? 'liked your clip' : shot ? 'liked your screenshot' : scene ? 'liked your scene' : 'liked your review')
+    : n.kind === 'comment' ? (n.about === 'clip' ? 'commented on your clip' : shot ? 'commented on your screenshot' : scene ? 'commented on your scene' : 'commented on your review')
     : n.kind === 'follow' ? 'follows you now'
     : n.kind === 'accepted' ? 'accepted your follow request'
     : n.kind === 'reply' ? 'answered your comment'
     : n.kind === 'mention' ? 'mentioned you'
-    : n.kind === 'award' ? (n.about === 'clip' ? 'gave your clip an award' : shot ? 'gave your screenshot an award' : n.about === 'review' ? 'gave your review an award' : 'gave your comment an award')
+    : n.kind === 'award' ? (n.about === 'clip' ? 'gave your clip an award' : shot ? 'gave your screenshot an award' : scene ? 'gave your scene an award' : n.about === 'review' ? 'gave your review an award' : 'gave your comment an award')
     : n.kind === 'tagged' ? (shot ? 'tagged you in a screenshot' : 'tagged you in a clip')
     : n.kind === 'helper' ? 'asked you to add to'
     : n.kind === 'listed' ? 'added to'
@@ -66,7 +67,7 @@
     {#if n.text}<span class="quote" translate="no">{n.text}</span>{/if}
     <span class="dim s"><span>{ago(n.at)}</span>{#if n.award}<span>{awardOf(n.award)?.name}</span>{/if}{#if n.about && n.title}<span translate="no">{n.title}</span>{/if}{#if n.voted != null}<span>{n.voted ? 'You’ve voted' : 'You haven’t voted yet'}</span>{/if}{#if n.kind === 'joined'}<span>See People to let them add movies and shows</span>{/if}</span>
   </span>
-  {#if n.award}<AwardArt kind={n.award} size={46} />{:else if n.picture}<span class="pic" class:wide={n.about === 'clip' || shot}><Cover src={n.picture} /></span>{/if}
+  {#if n.award}<AwardArt kind={n.award} size={46} />{:else if n.picture}<span class="pic" class:wide={n.about === 'clip' || shot || scene}><Cover src={n.picture} /></span>{/if}
   <span class="dot" aria-label={fresh ? 'New' : undefined}></span>
 </button>
 {#if n.asks}<div transition:fold class="asks"><button class="btn primary" disabled={busy} onclick={() => answer('shown')}>Show it on my page</button><button class="btn" disabled={busy} onclick={() => answer('quiet')}>Not on my page</button></div>{/if}

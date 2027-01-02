@@ -14,6 +14,7 @@
   import { joinParty } from '../lib/party.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import SceneCard from './SceneCard.svelte';
   import TitlePicker from './TitlePicker.svelte';
 
   let { id, onmet }: { id: string; onmet: (p: By) => void } = $props();
@@ -205,6 +206,7 @@
           </button>
           {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
+        {#if m.scene}<SceneCard scene={m.scene} />{/if}
         {#if m.text}<button class="say" translate="no" aria-expanded={tapped === m.id} onclick={() => (tapped = tapped === m.id ? '' : m.id)}>{m.text}</button>{/if}
         {#if m.state === 'failed'}<span transition:fold class="dim under"><span>Not sent</span><button onclick={() => retry(m.id)}>Try again</button><button onclick={() => (pending = pending.filter((x) => x.id !== m.id))}>Delete</button></span>
         {:else if ends(i) || tapped === m.id}<span transition:fold class="dim under"><span translate="no">{clock(new Date(m.at))}</span>{#if m.mine && !m.state && (tapped === m.id || !m.text)}<button onclick={() => drop(m)}>Delete</button>{/if}</span>{/if}

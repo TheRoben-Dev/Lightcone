@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What you and the people you follow shared: clips, and reviews with their tickets. Nothing from
+  // What you and the people you follow shared: clips, scenes, and reviews with their tickets. Nothing from
   // anyone else, and nobody is suggested.
   import { sideways } from '../lib/sideways';
   import { onDestroy, untrack } from 'svelte';
@@ -24,7 +24,7 @@
   import TitlePicker from '../components/TitlePicker.svelte';
 
   const info = $derived(social.info);
-  const kinds = $derived<{ id: typeof social.kind; label: string }[]>([{ id: '', label: 'All' }, ...(app.clips ? [{ id: 'clips' as const, label: 'Clips' }] : []), ...(app.clips && (info?.shots || social.kind === 'screenshots') ? [{ id: 'screenshots' as const, label: 'Screenshots' }] : []), { id: 'reviews', label: 'Reviews' }, { id: 'lists', label: 'Lists' }]);
+  const kinds = $derived<{ id: typeof social.kind; label: string }[]>([{ id: '', label: 'All' }, ...(app.clips ? [{ id: 'clips' as const, label: 'Clips' }] : []), ...(app.clips && (info?.shots || social.kind === 'screenshots') ? [{ id: 'screenshots' as const, label: 'Screenshots' }] : []), ...(info?.scenes || social.kind === 'scenes' ? [{ id: 'scenes' as const, label: 'Scenes' }] : []), { id: 'reviews', label: 'Reviews' }, { id: 'lists', label: 'Lists' }]);
   const list = $derived(social.list(social.kind));
   const posts = $derived<Post[]>(list?.posts ?? []);
   let error = $state('');
@@ -128,9 +128,9 @@
     <div in:appear class="panel empty"><p>{error}</p><button class="btn" onclick={() => load()}>Try again</button></div>
   {:else if !posts.length}
     <div in:appear class="panel empty">
-      <Icon name={social.kind === 'clips' ? 'gamepad' : social.kind === 'screenshots' ? 'image' : social.kind === 'reviews' ? 'ticket' : 'people'} size={42} stroke={1.4} />
+      <Icon name={social.kind === 'clips' ? 'gamepad' : social.kind === 'screenshots' ? 'image' : social.kind === 'scenes' ? 'scissors' : social.kind === 'reviews' ? 'ticket' : 'people'} size={42} stroke={1.4} />
       <p><b>{info?.following ? 'Nothing shared yet.' : 'It’s quiet here.'}</b></p>
-      <p class="dim">Here you see what you and the people you follow share: game clips, and reviews with the ticket.</p>
+      <p class="dim">Here you see what you and the people you follow share: game clips, scenes from films and shows, and reviews with the ticket.</p>
       <div class="btns">
         <button class="btn primary" onclick={() => app.navigate('/social/people')}>Find people</button>
         {#if !tv.on}<button class="btn" onclick={() => (picking = true)}>Write a review</button>{/if}
