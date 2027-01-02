@@ -33,6 +33,7 @@
   import { messages } from './lib/messages.svelte';
   import { cards, joinParty } from './lib/party.svelte';
   import { swiping } from './lib/swipe.svelte';
+  import { watching } from './lib/watching.svelte';
   import SwipeSheet from './components/SwipeSheet.svelte';
   import PartyCards from './components/PartyCards.svelte';
   import PartySheet from './components/PartySheet.svelte';
@@ -149,6 +150,7 @@
     messages.reset();
     cards.reset();
     swiping.reset();
+    watching.reset();
     awards.reset();
     clipView.all = null;
     try {
@@ -231,7 +233,7 @@
   <NewPassword account={hello.account} ondone={boot} onleave={async () => { await api.logout(); dropCovers(true); boot(); }} />
 {:else if app.settings}
   {#if playing}
-    {#key app.route.params.id}
+    {#key `${app.route.params.id} ${app.route.query.get('party') ?? ''}`}
       {#await loadPlayer() then { default: Player }}
         <Player id={app.route.params.id} startAt={app.route.query.has('start') ? Number(app.route.query.get('start')) : null} shuffle={app.route.query.get('shuffle')} list={app.route.query.get('list')} party={app.route.query.get('party')} />
       {/await}

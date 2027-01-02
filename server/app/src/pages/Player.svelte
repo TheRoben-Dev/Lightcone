@@ -32,6 +32,8 @@
   import { socialApi } from '../lib/social.svelte';
   import SceneMaker from '../components/SceneMaker.svelte';
   import { room } from '../lib/party.svelte';
+  import { watching } from '../lib/watching.svelte';
+  import Company from '../components/Company.svelte';
   import PartyPanel from '../components/PartyPanel.svelte';
   import PartyBubbles from '../components/PartyBubbles.svelte';
   import HouseShow from '../components/HouseShow.svelte';
@@ -458,6 +460,11 @@
     document.addEventListener('fullscreenchange', onFs);
     document.addEventListener('webkitfullscreenchange', onFs);
     const sleeper = window.setInterval(sleepTick, 1000);
+    const where = () => offset + (video?.currentTime ?? 0);
+    watching.place = where;
+    const shut = () => void navigator.sendBeacon?.('/api/watching/closed');
+    window.addEventListener('pagehide', shut);
+    if (!watching.mine) void watching.load();
     const follower = party ? window.setInterval(follow, 200) : 0;
     if (party) {
       room.status = status;
@@ -487,6 +494,8 @@
       document.removeEventListener('webkitfullscreenchange', onFs);
       clearInterval(sleeper);
       clearInterval(follower);
+      if (watching.place === where) watching.place = null;
+      window.removeEventListener('pagehide', shut);
       clearTimeout(saidTimer);
       if (party && room.status === status) room.status = room.moved = room.acted = null;
       if (party && app.route.name !== 'play') room.leave();
@@ -515,6 +524,11 @@
         await room.enter(party);
         const have = room.p?.item?.id;
         if (left || !have) return;
+        // It was your own film a moment ago: it goes on without anyone pressing play.
+        if (watching.start === party) {
+          watching.start = '';
+          if (!room.p?.started) void room.act('play');
+        }
         if (have !== id) return app.navigate(`/play/${encodeURIComponent(have)}?party=${encodeURIComponent(party)}`, true);
       }
       const page = await api.item(id);
@@ -1590,6 +1604,8 @@
     </div>
   </div>
 
+  {#if !making && !trailer}<Company />{/if}
+
   {#if making}
     <SceneMaker {id} at={making.at} {duration} clock={() => offset + video.currentTime} far={remade} show={stand} play={(on) => { if (on) void video.play().catch(() => {}); else video.pause(); }} onshare={shareScene} onclose={sceneDone} />
   {/if}
@@ -1689,6 +1705,7 @@
     {/if}
   </div>
   {#if res}<p transition:fold class="dim small pad">{res.reason}</p>{/if}
+  {#if watching.mine?.on && item && !trailer}<div class="group panel afx"><Toggle label="Show friends you’re watching this" hint={item.kind === 'episode' ? 'Goes for the whole show.' : undefined} checked={!watching.hides(item)} onchange={(on) => void watching.hide(item!, !on)} /></div>{/if}
   {#if markable}<button transition:fold class="opt find" onclick={() => (sheet = 'marks')}><span>Friends’ reactions</span><Icon name="forward" size={16} /></button>{/if}
   {#if !tv.on}<button transition:fold class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
 </Sheet>

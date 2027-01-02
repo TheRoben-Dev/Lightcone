@@ -12,6 +12,7 @@
   import Sheet from '../components/Sheet.svelte';
   import TitlePicker from '../components/TitlePicker.svelte';
   import Toggle from '../components/Toggle.svelte';
+  import WatchingSettings from '../components/WatchingSettings.svelte';
 
   let me = $state.raw<MyPage | null>(peek<MyPage>(socialPaths.me) ?? null);
   let bio = $state('');
@@ -130,6 +131,7 @@
         <div class="group panel">
           <Toggle label="Private page" hint={me.private ? 'People ask to follow you. Only followers you accept see your clips, reviews and tickets, in Social, in Clips and here.' : 'Anyone on this Lightcone can follow you and see what you share.'} checked={me.private} onchange={(on) => void run(() => socialApi.saveMe({ private: on }))} />
           <Toggle label="Date and seat on shared tickets" hint={me.hideDates ? 'Shared tickets leave out the date and seat.' : 'Shared tickets show when you watched the movie.'} checked={!me.hideDates} onchange={(on) => void run(() => socialApi.saveMe({ hideDates: !on }))} />
+          <WatchingSettings />
         </div>
       </div>
 

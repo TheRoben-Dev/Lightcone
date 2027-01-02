@@ -21,6 +21,7 @@
   import PostFeed from '../components/PostFeed.svelte';
   import SavefileCard from '../components/SavefileCard.svelte';
   import Sheet from '../components/Sheet.svelte';
+  import WatchingNow from '../components/WatchingNow.svelte';
   import TitlePicker from '../components/TitlePicker.svelte';
 
   const info = $derived(social.info);
@@ -88,6 +89,7 @@
 </PageHeader>
 
 <FollowRow />
+<WatchingNow offer />
 
 <div class="bar">
   <div class="chips" use:sideways role="radiogroup" aria-label="What to show">
