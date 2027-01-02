@@ -15,6 +15,7 @@
   import PeoplePane from '../components/panes/PeoplePane.svelte';
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
   import CheckUpPane from '../components/panes/CheckUpPane.svelte';
+  import IntrosPane from '../components/panes/IntrosPane.svelte';
   import SpacePane from '../components/panes/SpacePane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import FilesPane from '../components/panes/FilesPane.svelte';
@@ -48,6 +49,7 @@
           { id: 'files', label: 'Files', icon: 'list', admin: true },
           { id: 'space', label: 'Free up space', icon: 'shrink', admin: true },
           { id: 'checkup', label: 'Library check-up', icon: 'checkup', admin: true },
+          { id: 'intros', label: 'Intros and credits', icon: 'skip-fwd', admin: true },
           { id: 'tasks', label: 'Background tasks', icon: 'clock', admin: true },
           { id: 'people', label: 'People', icon: 'people', admin: true },
           { id: 'logs', label: 'Logs', icon: 'log', admin: true },
@@ -284,6 +286,8 @@
           <SpacePane />
         {:else if active === 'checkup' && app.isAdmin}
           <CheckUpPane />
+        {:else if active === 'intros' && app.isAdmin}
+          <IntrosPane />
         {:else if active === 'tasks' && app.isAdmin}
           <TasksPane />
         {:else if active === 'logs' && app.isAdmin}

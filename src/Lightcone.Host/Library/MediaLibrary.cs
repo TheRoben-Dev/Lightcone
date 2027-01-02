@@ -640,8 +640,14 @@ public sealed partial class MediaLibrary
 
     public SeekPreview? PreviewOf(MediaItem item) => SourceOf(item)?.PreviewOf(item.Id);
 
-    public IReadOnlyList<Marker> MarkersOf(MediaItem item) =>
-        _sources.FirstOrDefault(s => s.Id == item.SourceId)?.MarkersOf(item.Id) ?? [];
+    /// <summary>Another place to ask for intros and credits; each kind only counts when the item's own server has none of it.</summary>
+    public Func<MediaItem, IReadOnlyList<Marker>>? MoreMarkers { get; set; }
+
+    public IReadOnlyList<Marker> MarkersOf(MediaItem item)
+    {
+        var own = _sources.FirstOrDefault(s => s.Id == item.SourceId)?.MarkersOf(item.Id) ?? [];
+        return MoreMarkers?.Invoke(item) is { Count: > 0 } more ? [.. own, .. more.Where(m => own.All(o => o.Kind != m.Kind))] : own;
+    }
 
     /// <summary>Case- and accent-insensitive search over titles, subtitles and genres; top-level and playable items.</summary>
     public IReadOnlyList<MediaItem> Search(string query, int max = 60)

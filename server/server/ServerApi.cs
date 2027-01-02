@@ -41,6 +41,7 @@ public sealed record ServerContext(
     Scenes Scenes,
     Shrinker Shrinker,
     CheckUp CheckUp,
+    Intros Intros,
     Mover Mover,
     AnimeLists AnimeLists,
     Restarter Restarter)
@@ -143,6 +144,7 @@ public static class ServerApi
         LogsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         CheckUpApi.Map(app, c);
+        IntrosApi.Map(app, c);
         StorageApi.Map(app, c);
         MoveApi.Map(app, c);
         UploadsApi.Map(app, c);

@@ -101,7 +101,7 @@ public sealed class Cinema
         lock (_gate)
         {
             var open = item.Kind == MediaKind.Episode && !_host.Library.IsWatched(item);
-            _host.Library.Report(item, position, duration, state switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing });
+            _host.Library.Report(item, Counted(item, position, duration, state), duration, state switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing });
             // An episode counts as watched a little before it ends; the question waits for the end.
             if (open && _host.Library.IsWatched(item) && (CompletedBy(item) != null || SeasonBy(item) != null))
             {
@@ -110,6 +110,11 @@ public sealed class Cinema
             return Report(device, item, position, duration, state);
         }
     }
+
+    /// <summary>Left during the end credits, an episode is seen, however long those are. In a short one they can start before 90%.</summary>
+    private double Counted(MediaItem item, double position, double? duration, string state) =>
+        state == "stopped" && item.Kind == MediaKind.Episode && duration is { } d && !ResumePolicy.IsWatched(position, d)
+            && _host.Library.MarkersOf(item).Any(m => m is { Kind: Marker.Credits, Final: true } && m.Start >= d * 0.7 && position >= m.Start) ? d : position;
 
     /// <summary>
     /// The show this episode is the last unseen one of, or null. Specials, and filler someone has

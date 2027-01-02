@@ -149,7 +149,10 @@
   const stopped = $derived(together ? !room.p!.playing : paused);
   const skipIntro = $derived(res?.choice?.skipIntro ?? !!app.settings?.autoSkipIntro);
   let left = false;
+  /** The intro that was skipped by itself. Whoever goes back to it wants to see it. */
+  let skipped = $state('');
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
+  const skips = $derived(marker?.kind === 'intro' && skipIntro && !party && skipped !== `${id} ${marker.start}`);
   // Reactions that stay in the film. Not in a party, where people throw things at each other right now.
   const markable = $derived(!party && !trailer && !!item && (item.kind === 'movie' || item.kind === 'episode') && !id.startsWith('extra:'));
   let reacting = $state(false);
@@ -440,6 +443,7 @@
         s: makeScene,
         '<': () => stepRate(-1),
         '>': () => stepRate(1),
+        ...(marker && !trailer ? { i: () => void seek(marker!.end) } : {}),
         PageUp: () => chapter(-1),
         PageDown: () => chapter(1),
         '?': () => (sheet = 'help'),
@@ -1055,7 +1059,10 @@
     if (making) return;
     if (markable && !video.seeking) marks.pass(offset + local, !intro && !document.hidden);
     // Skip intro by itself when asked to.
-    if (marker?.kind === 'intro' && skipIntro && !party) seek(marker.end);
+    if (marker && skips && !scrubbing) {
+      skipped = `${id} ${marker.start}`;
+      seek(marker.end);
+    }
     // This show's endings too: on to what's behind them, or to the next episode.
     if (marker?.kind === 'credits' && !party && res?.choice?.skipIntro && !session.sleepAtEnd && !still && !scrubbing) {
       if (!marker.final) seek(marker.end);
@@ -1345,6 +1352,7 @@
   const shortcuts = $derived<[string, string][]>([
     ['Space or K', 'Play or pause'],
     ['← → or J L', 'Skip back or forward'],
+    ['I', 'Skip the intro or credits'],
     ['Page Up, Page Down', 'Chapter back or forward'],
     ['0 to 9', 'Jump to 0% to 90%'],
     ['↑ ↓', 'Volume'],
@@ -1531,7 +1539,7 @@
     {/if}
 
     <div class="bottom">
-      {#if marker && !(marker.kind === 'intro' && skipIntro && !party)}
+      {#if marker && !skips}
         <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
       {#if together && !room.open}<div transition:fold class="throws"><HouseRow onpick={(k) => room.throw(k)} /></div>{/if}
@@ -1608,6 +1616,11 @@
 
   {#if making}
     <SceneMaker {id} at={making.at} {duration} clock={() => offset + video.currentTime} far={remade} show={stand} play={(on) => { if (on) void video.play().catch(() => {}); else video.pause(); }} onshare={shareScene} onclose={sceneDone} />
+  {/if}
+
+  <!-- Without the controls it comes up by itself for a moment; with them it's above the seek bar. -->
+  {#if marker && !skips && !controls && !intro && !making && upNext == null && !(marker.final && nextEp) && now - marker.start < 10}
+    <button transition:fold class="btn skipm alone" onclick={() => seek(marker!.end)}>{marker.label}</button>
   {/if}
 
   {#if upNext != null && nextEp}
@@ -1977,6 +1990,7 @@
     margin-bottom: 8px;
     animation: rise 0.4s var(--ease);
   }
+  .skipm.alone { position: absolute; z-index: 2; right: calc(18px + var(--safe-right)); bottom: calc(64px + var(--safe-bottom)); margin: 0; }
   .seek {
     display: flex;
     align-items: center;

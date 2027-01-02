@@ -43,6 +43,9 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
 - **Library check-up:** Settings › Library check-up finds files that won't play or stop halfway, silent or missing sound, titles that
   only have a dub (needs the movie database key), and titles without subtitles in your languages. It opens new and changed files for a
   few seconds each while nobody is watching, and only reports. *Check the files* in a title's Edit window plays all of it.
+- **Intros and credits:** the server finds them by itself, without a plugin: it compares the sound of the episodes in a season, and
+  uses chapter names where a file has them. It needs two episodes, listens while nobody is watching, and is under Settings › Intros and credits.
+  Everyone picks in Settings › Playback whether intros are skipped automatically or with a button.
 - **Existing media and NAS:** Settings › Storage connects SMB/NFS shares (mounted on the host under
   `/mnt/lightcone/<name>`); Settings › Libraries adds any folder as it is. Nothing is renamed.
 - **Accounts:** Settings › People. Kids accounts see titles up to an age rating and can't add media.

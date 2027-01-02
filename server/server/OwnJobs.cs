@@ -14,7 +14,7 @@ public sealed record OwnJob(string Id, string Name, string About, string State, 
 public static class OwnJobs
 {
     /// <summary>All of them, as they are now.</summary>
-    public static IReadOnlyList<OwnJob> Of(ServerContext s) => [CheckUp(s), Shrinking(s), Moving(s)];
+    public static IReadOnlyList<OwnJob> Of(ServerContext s) => [CheckUp(s), Intros(s), Shrinking(s), Moving(s)];
 
     private static OwnJob CheckUp(ServerContext s)
     {
@@ -27,6 +27,17 @@ public static class OwnJobs
             c.Waiting != null && (open || left) ? "waiting" : c.Now != null ? "working" : !c.Enabled ? "off" : "idle",
             c.Files == null ? null : $"{seen} of {total} files checked", total > 0 && seen < total ? 100.0 * seen / total : null,
             c.Enabled, "/settings/checkup", on => c.Set(on, null), c.Look);
+    }
+
+    private static OwnJob Intros(ServerContext s)
+    {
+        var c = s.Intros;
+        var total = c.Files?.Count ?? 0;
+        var seen = c.Files?.Count(f => c.Of(f) != null) ?? 0;
+        return new OwnJob("intros", "Intros and credits", "Listens to new episodes for the title song and the end credits, so they can be skipped.",
+            c.Waiting ? "waiting" : c.Now != null ? "working" : !c.Enabled ? "off" : "idle",
+            c.Files == null ? null : $"{seen} of {total} episodes done", total > 0 && seen < total ? 100.0 * seen / total : null,
+            c.Enabled, "/settings/intros", c.Set, () => c.Look());
     }
 
     private static OwnJob Shrinking(ServerContext s)

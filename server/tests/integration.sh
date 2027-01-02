@@ -389,6 +389,32 @@ echo "$found"
 echo "$found" | grep -q "Severed.*stops somewhere" || { api GET /api/admin/checkup; fail "the cut film wasn't found"; }
 [ "$(echo "$found" | wc -l)" = 1 ] || fail "healthy films were called broken"
 
+step "Intros and credits are found by their sound"
+python3 "$ROOT/server/tests/make_show.py" "$WORK"
+show="/srv/lightcone/media/Shows/Night Signal (2020)/Season 01"; install -d -m 755 "$show"
+for n in 1 2 3; do
+  docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=328:size=320x180:rate=6 -i "/out/$n.wav" \
+    -c:v libx264 -preset ultrafast -c:a aac -ar 48000 -shortest "/out/e$n.mkv"
+  install -m 644 "$WORK/e$n.mkv" "$show/Night Signal S01E0$n.mkv"; touch -d '1 hour ago' "$show/Night Signal S01E0$n.mkv"
+done
+[ "$(fcode "$URL/api/admin/intros")" = 403 ] || fail "a member could see the intros page"
+api POST /api/admin/scan >/dev/null
+for i in $(seq 1 90); do
+  [ $((i % 10)) = 5 ] && api POST /api/admin/intros/look >/dev/null
+  heard="$(api GET /api/admin/intros | python3 -c 'import json,sys; print(*((r["files"],r["seen"],r["intros"],r["credits"]) for r in json.load(sys.stdin)["rows"] if "Night" in r["title"]))')"
+  [ "$heard" = "(3, 3, 3, 3)" ] && break; sleep 2
+done
+[ "$heard" = "(3, 3, 3, 3)" ] || { api GET /api/admin/intros; fail "not every intro was found: $heard"; }
+api POST /api/refresh >/dev/null || true
+eps=""
+for _ in $(seq 1 30); do
+  sid="$(api GET /api/library/show | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Night" in i["title"]), ""))')"
+  [ -n "$sid" ] && eps="$(api GET "/api/item?id=$sid" | python3 -c 'import json,sys; print(json.load(sys.stdin)["next"]["id"])')" && break; sleep 2
+done
+api GET "/api/item?id=$eps" | python3 -c 'import json,sys
+m={x["kind"]: x for x in json.load(sys.stdin)["markers"]}; print(m)
+assert abs(m["intro"]["start"]-15)<2 and abs(m["intro"]["end"]-45)<2 and abs(m["credits"]["start"]-300)<2 and m["credits"]["final"]' || fail "the player gets the wrong times"
+
 step "Deleting a film from a local folder that was shared read-only"
 [ "$(stat -c %U "$LOCAL/Sintel (2010)")" = root ] || fail "the test folder should belong to someone else"
 [ "$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X DELETE "$URL/api/admin/item/${two##*:}?password=wrong")" = 403 ] || fail "deleted without the password"
