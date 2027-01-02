@@ -12,6 +12,7 @@
   import { appear, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import { joinParty } from '../lib/party.svelte';
+  import { swiping } from '../lib/swipe.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import TitlePicker from './TitlePicker.svelte';
@@ -205,6 +206,7 @@
           </button>
           {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
+        {#if m.swipe}<span class="party"><Icon name="heart" size={16} />{m.swipe.open ? 'Find something to watch together' : 'This round is over'}{#if m.swipe.open}<button class="btn primary small" onclick={() => { messages.close(); void swiping.join(m.swipe!.id); }}>Swipe</button>{/if}</span>{/if}
         {#if m.text}<button class="say" translate="no" aria-expanded={tapped === m.id} onclick={() => (tapped = tapped === m.id ? '' : m.id)}>{m.text}</button>{/if}
         {#if m.state === 'failed'}<span transition:fold class="dim under"><span>Not sent</span><button onclick={() => retry(m.id)}>Try again</button><button onclick={() => (pending = pending.filter((x) => x.id !== m.id))}>Delete</button></span>
         {:else if ends(i) || tapped === m.id}<span transition:fold class="dim under"><span translate="no">{clock(new Date(m.at))}</span>{#if m.mine && !m.state && (tapped === m.id || !m.text)}<button onclick={() => drop(m)}>Delete</button>{/if}</span>{/if}
@@ -231,7 +233,7 @@
   {/if}
 </div>
 <TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
-<TitlePicker open={partying} title="Watch together" party={[who]} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
+<TitlePicker open={partying} title="Watch together" party={[who]} onswipe={messages.close} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
 
 <style>
   .party { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; font-size: 14px; color: var(--dim); }

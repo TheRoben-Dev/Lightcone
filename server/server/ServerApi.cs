@@ -26,6 +26,7 @@ public sealed record ServerContext(
     Notices Notices,
     Messages Messages,
     Parties Parties,
+    Swipes Swipes,
     Live Live,
     Discover Discover,
     Polls Polls,
@@ -123,6 +124,7 @@ public static class ServerApi
         MessagesApi.Map(app, c);
         PartiesApi.Map(app, c);
         GroupPicksApi.Map(app, c);
+        SwipesApi.Map(app, c);
         LiveApi.Map(app, c);
         PollsApi.Map(app, c);
         ShrinkApi.Map(app, c);
@@ -690,6 +692,7 @@ public static class ServerApi
             c.Notices.ForgetAccount(id);
             c.Messages.ForgetAccount(id);
             c.Parties.ForgetAccount(id);
+            c.Swipes.ForgetAccount(id);
             c.Polls.ForgetAccount(id);
             c.Awards.ForgetAccount(id);
             c.Lists.ForgetAccount(id);

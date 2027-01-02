@@ -27,7 +27,7 @@ public static class MessagesApi
             return Results.Ok(new
             {
                 unread = chats.Sum(x => x.Unread),
-                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = x.Last.Text, title = x.Last.Title, at = x.Last.At }),
+                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = x.Last.Text, title = x.Last.Title, swipe = x.Last.Swipe != null, at = x.Last.At }),
             });
         });
 
@@ -109,17 +109,21 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, string? swipe = null)
     {
         var unread = s.Messages.Between(me.Id, to).Unread(to).Where(m => title == null || m.Sent?.Id != title.Sent.Id).ToList();
         if (unread.Count >= MaxUnread || title != null && !MayWrite(s, me.Id, to) && unread.Count(m => m.Sent != null) >= MaxUnreadTitles)
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, key, party);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, key, party, swipe);
         TellBoth(s, me.Id, to, m);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
-        if (party != null)
+        if (swipe != null)
+        {
+            SocialApi.Push(s, to, new PushMessage($"{me.Name} wants to find something to watch with you", "Swipe together in Lightcone: the first title you all like wins.", "/swipe/" + swipe, "swipe:" + swipe));
+        }
+        else if (party != null)
         {
             // An invitation is for now, so it doesn't wait to see if the chat is read.
             SocialApi.Push(s, to, new PushMessage($"{me.Name} invites you to a watch party", s.Accounts.Get(to)!.Role == Role.Kids || title == null ? "Join in Lightcone." : title.Title, "/party/" + party, "party:" + party));
@@ -183,5 +187,6 @@ public static class MessagesApi
         },
         // Whether it can still be joined.
         party = m.Party == null ? null : new { id = m.Party, open = s.Parties.Read(m.Party, me.Id, _ => true) },
+        swipe = m.Swipe == null ? null : new { id = m.Swipe, open = s.Swipes.Read(m.Swipe, me.Id, x => x.Party == null) },
     };
 }
