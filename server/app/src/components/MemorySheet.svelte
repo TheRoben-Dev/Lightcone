@@ -24,7 +24,7 @@
   const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const day = $derived(iso(new Date(ticket.when)));
 
-  async function save(b: { stars?: number; note?: string; when?: string }) {
+  async function save(b: { points?: number; note?: string; when?: string }) {
     try {
       onsaved(await api.saveMemory({ id: ticket.itemId, number: ticket.number, ...b }));
       return true;
@@ -64,7 +64,7 @@
     app.navigate(path);
   }
   function rate(n: number) {
-    void save({ stars: n });
+    void save({ points: n });
   }
   // Only films Lightcone doesn't have: their ticket is all there is to undo. Asked twice, for the note's sake.
   let sure = $state(false);
@@ -98,7 +98,7 @@
   <div class="mem">
     <TicketStub {ticket} brief={app.size === 'compact'} />
     <div class="rate">
-      <Stars value={ticket.stars} size={30} onrate={rate} />
+      <Stars value={ticket.points} size={30} onrate={rate} />
       {#if !tv.on}
         <label transition:fold class="day dim">Watched on <input type="date" class="date" value={day} max={iso(new Date())} onchange={redate} /></label>
       {/if}

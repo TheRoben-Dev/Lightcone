@@ -27,6 +27,7 @@
   import { animeChoice, animeTitlePath, nameOf, type AnimeTitle } from '../lib/anime';
   import FriendsSay from '../components/FriendsSay.svelte';
   import ListSheet from '../components/ListSheet.svelte';
+  import SeasonMenu from '../components/SeasonMenu.svelte';
   import EpisodeTalk from '../components/EpisodeTalk.svelte';
   import Avatar from '../components/Avatar.svelte';
   import { listPath, socialPaths, type About as Said } from '../lib/social.svelte';
@@ -109,6 +110,8 @@
     counts = peek<Record<string, number>>(path) ?? {};
     fresh<Record<string, number>>(path).then((r) => { if (r && item?.id === now) counts = r.data; }).catch(() => {});
   });
+  /** Someone with a review for every season is still one person. */
+  const sayers = $derived(said?.reviews.filter((r, i, all) => all.findIndex((x) => x.by.id === r.by.id) === i).map((r) => r.by) ?? []);
   let saidAt = $state<HTMLElement | null>(null);
   const title = $derived(item ? (guide ? nameOf({ title: item.title, romaji: guide.romaji, japanese: guide.japanese }) : item.title) : '');
   /** The other name, under the title: Japanese, or the library's own when that one is on top. */
@@ -362,6 +365,9 @@
         {#if (item.kind === 'movie' || item.kind === 'show') && !tv.on}
           <button transition:fold class="btn round" onclick={() => { app.sending = item!; }} aria-label="Send to a friend" title="Send to a friend"><Icon name="plane" size={19} /></button>
         {/if}
+        {#if (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode') && !item.notInLibrary && !hint}
+          <button transition:fold class="btn round" onclick={() => menu.open(item!)} aria-label="More" title="More" aria-haspopup="dialog"><Icon name="more" size={19} stroke={3} /></button>
+        {/if}
         {#if mine}
           <button transition:fold class="btn" onclick={() => { newName = title; naming = true; }}><Icon name="edit" size={18} />Rename</button>
           {#if !tv.on}<button transition:fold class="btn" onclick={() => (sharing = true)}><Icon name="people" size={18} />Share with friends</button>{/if}
@@ -375,9 +381,9 @@
       </div>
       {#if said?.reviews.length}
         <button transition:fold class="said" onclick={() => saidAt?.scrollIntoView({ behavior: app.settings?.reduceMotion ? 'auto' : 'smooth', block: 'center' })}>
-          <span class="faces">{#each said.reviews.slice(0, 3) as r (r.id)}<span><Avatar account={r.by} size={28} /></span>{/each}</span>
+          <span class="faces">{#each sayers.slice(0, 3) as a (a.id)}<span><Avatar account={a} size={28} /></span>{/each}</span>
           {#if said.stars}<b><Icon name="star" size={15} />{said.stars.toLocaleString(locale(), { minimumFractionDigits: 1 })}</b>{/if}
-          <span class="dim">{said.reviews.length === 1 ? 'from 1 person you follow' : `from ${said.reviews.length} people you follow`}</span>
+          <span class="dim">{sayers.length === 1 ? 'from 1 person you follow' : `from ${sayers.length} people you follow`}</span>
         </button>
       {/if}
       {#if asked && !asked.mine && item.source === 'tmdb'}<p transition:fold class="credit">This is already requested. Your vote moves it up the list.</p>{/if}
@@ -437,11 +443,11 @@
         {/if}
         <div class="slot"><div class="epcard panel" bind:this={card}>
         {#if page.seasons.length > 1}
-          <div transition:fold class="scroll-x seasons" use:sideways={{ at: season }}>
+          <div transition:fold class="srow"><div class="scroll-x seasons" use:sideways={{ at: season }}>
             {#each page.seasons as s (s.key)}
               <button class="chip" class:on={s.key === season} onclick={() => pickSeason(s.key)}>{s.title}</button>
             {/each}
-          </div>
+          </div>{#if current}<SeasonMenu show={item} season={current} {title} />{/if}</div>
         {/if}
         {#if current}
           {#key current.key}
@@ -461,7 +467,7 @@
                       {#if e.overview && !(spoilers && !e.watched) && app.size !== 'compact'}<span transition:fold class="epov dim" translate="no">{e.overview}</span>{/if}
                     </div>
                   </button>
-                  {#if !tv.on}<button class="talkb dim" class:some={!!counts[e.id]} onclick={() => (talking = e)} aria-label="Talk about this episode" title="Talk about this episode"><Icon name="comment" size={19} />{#if counts[e.id]}<span>{counts[e.id]}</span>{/if}</button>{/if}
+                  {#if !tv.on}<button class="epmore dim" onclick={() => menu.open(e)} aria-label="More" title="More" aria-haspopup="dialog"><Icon name="more" size={19} stroke={3} /></button><button class="talkb dim" class:some={!!counts[e.id]} onclick={() => (talking = e)} aria-label="Talk about this episode" title="Talk about this episode"><Icon name="comment" size={19} />{#if counts[e.id]}<span>{counts[e.id]}</span>{/if}</button>{/if}
                 </li>
               {/each}
             </ol>
@@ -570,7 +576,9 @@
   .eproom { min-height: 36vh; }
   .eps li { position: relative; }
   .eps li:has(> .talkb) .ep { padding-right: 58px; }
-  .talkb { position: absolute; right: 6px; top: calc(50% - 22px); display: flex; align-items: center; gap: 5px; min-width: 44px; min-height: 44px; justify-content: center; border-radius: var(--radius); font-size: 13.5px; font-weight: 650; }
+  .epmore { position: absolute; right: 6px; top: calc(50% - 44px); min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: var(--radius); }
+  @media (hover: hover) { .epmore:hover { background: rgba(var(--text-rgb), 0.08); color: var(--text); } }
+  .talkb { position: absolute; right: 6px; top: 50%; display: flex; align-items: center; gap: 5px; min-width: 44px; min-height: 44px; justify-content: center; border-radius: var(--radius); font-size: 13.5px; font-weight: 650; }
   .talkb.some { color: var(--accent-text); }
   @media (hover: hover) { .talkb:hover { background: rgba(var(--text-rgb), 0.08); color: var(--text); } }
   .plink:hover { text-decoration: underline; }
@@ -771,9 +779,12 @@
     animation: fade 0.25s var(--ease);
   }
   .epcard { scroll-margin-top: calc(70px + var(--safe-top)); padding: 12px 8px 8px; border-radius: var(--radius-lg); }
+  .srow { flex: none; display: flex; align-items: flex-start; }
+  .srow > :global(.btn) { margin: -3px 0 0 2px; }
   .seasons {
     display: flex;
-    flex: none;
+    flex: 1;
+    min-width: 0;
     gap: 8px;
     margin: 0 4px;
     padding-bottom: 10px;

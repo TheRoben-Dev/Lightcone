@@ -76,7 +76,18 @@ public sealed class Cinema
 
     /// <summary>What the player should show after a report.</summary>
     /// <param name="Show">The show to review when its last episode is what ended; null when it's about the title itself.</param>
-    public sealed record ReportResult(string? Hint, Ticket? Ticket, bool Review, MediaItem? Show = null);
+    /// <param name="Season">The season of it that ended, in a show with more than one.</param>
+    /// <param name="Whole">With a season: the show ended with it, so the question is about the show (and may be turned to the season).</param>
+    public sealed record ReportResult(string? Hint, Ticket? Ticket, bool Review, MediaItem? Show = null, SeasonOf? Season = null, bool Whole = false);
+
+    /// <summary>A numbered season of a show in the library. Specials, and episodes without a season, aren't one.</summary>
+    public sealed record SeasonOf(int Number, string Title, [property: System.Text.Json.Serialization.JsonIgnore] string? Poster = null)
+    {
+        public static List<SeasonOf> All(MediaLibrary library, MediaItem show) =>
+            library.Seasons(show).Where(x => x.Number > 0 && x.Episodes.Any(e => e.Playable)).Select(x => new SeasonOf(x.Number!.Value, x.Title, x.PosterUrl)).ToList();
+
+        public static SeasonOf? Find(MediaLibrary library, MediaItem show, int number) => All(library, show).FirstOrDefault(x => x.Number == number);
+    }
 
     /// <summary>Episodes that left nothing more to watch of their show, until the player closes on them.</summary>
     private readonly HashSet<string> _completing = [];
@@ -92,7 +103,7 @@ public sealed class Cinema
             var open = item.Kind == MediaKind.Episode && !_host.Library.IsWatched(item);
             _host.Library.Report(item, position, duration, state switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing });
             // An episode counts as watched a little before it ends; the question waits for the end.
-            if (open && _host.Library.IsWatched(item) && CompletedBy(item) != null)
+            if (open && _host.Library.IsWatched(item) && (CompletedBy(item) != null || SeasonBy(item) != null))
             {
                 _completing.Add(item.Id);
             }
@@ -117,6 +128,18 @@ public sealed class Cinema
             return null;
         }
         return all.All(e => e.Id == episode.Id || e.Season == 0 && episode.Season != 0 || !lib.Wanted(e) || lib.IsWatched(e)) ? show : null;
+    }
+
+    /// <summary>
+    /// The season this episode is the last unseen one of, or null. A show with a single season has none:
+    /// that is the show.
+    /// </summary>
+    private SeasonOf? SeasonBy(MediaItem episode)
+    {
+        var lib = _host.Library;
+        return episode is { Kind: MediaKind.Episode, Season: > 0, ParentId: not null } && lib.Find(episode.ParentId) is { Kind: MediaKind.Show } show
+            && lib.Children(show.Id).Where(e => e.Playable && e.Season == episode.Season).All(e => e.Id == episode.Id || !lib.Wanted(e) || lib.IsWatched(e))
+            && SeasonOf.All(lib, show) is { Count: > 1 } all ? all.FirstOrDefault(x => x.Number == episode.Season) : null;
     }
 
     /// <summary>A progress report from a player: drives the lights, the credits and the stubs.</summary>
@@ -187,12 +210,19 @@ public sealed class Cinema
         {
             // Seen again, an episode of a finished show asks nothing.
             var ended = _completing.Remove(item.Id) || inCredits && !_host.Library.IsWatched(item);
-            if (!ended || !S.ReviewCard || CompletedBy(item) is not { } show || _askedAbout.TryGetValue(show.Id, out var at) && DateTime.UtcNow - at < TimeSpan.FromHours(6))
+            if (!ended || !S.ReviewCard || item.ParentId == null || _host.Library.Find(item.ParentId) is not { } show)
             {
                 return new(null, null, false);
             }
-            _askedAbout[show.Id] = DateTime.UtcNow;
-            return new(null, null, true, show);
+            // One question at a time: the end of the show is asked about as the show.
+            var (whole, season) = (CompletedBy(item) != null, SeasonBy(item));
+            var about = whole ? show.Id : $"{show.Id}|{season?.Number}";
+            if (!whole && season == null || _askedAbout.TryGetValue(about, out var at) && DateTime.UtcNow - at < TimeSpan.FromHours(6))
+            {
+                return new(null, null, false);
+            }
+            _askedAbout[about] = DateTime.UtcNow;
+            return new(null, null, true, show, season, whole);
         }
         if (item.Kind != MediaKind.Movie)
         {
@@ -224,40 +254,100 @@ public sealed class Cinema
     /// <summary>
     /// The watched mark set by hand. Marking a movie watched counts like finishing it here: its stub
     /// is printed and the player's Review card is asked for. Unmarking takes that stub back.
-    /// A whole show, or the last unseen episode of one, asks for the Review card too, without a stub.
+    /// A whole show or season, or the last unseen episode of one, asks for the Review card too, without a stub.
     /// </summary>
-    public ReportResult Mark(MediaItem item, bool on)
+    /// <param name="season">Only this season of a show (<see cref="ShowSeason.Key"/>).</param>
+    public ReportResult Mark(MediaItem item, bool on, int? season = null)
     {
         lock (_gate)
         {
-            var asks = on && item.Kind == MediaKind.Movie && !_host.Library.IsWatched(item);
-            var show = !on ? null : item.Kind == MediaKind.Show && !_host.Library.IsWatched(item) ? item : _host.Library.IsWatched(item) ? null : CompletedBy(item);
+            if (!on)
+            {
+                Unmark(item, season);
+                _host.Tickets.UndoMarked(item.Id, DateTime.Now);
+                return new(null, null, false);
+            }
+            if (item.Kind == MediaKind.Show)
+            {
+                return MarkShow(item, season);
+            }
+            var fresh = !_host.Library.IsWatched(item);
+            var asks = fresh && item.Kind == MediaKind.Movie;
+            var (show, ended) = fresh ? (CompletedBy(item), SeasonBy(item)) : (null, null);
             // Older films first, so this one isn't taken for one of them.
             if (asks && S.TicketStubs && !_host.Tickets.Backfilled)
             {
                 _host.Tickets.Backfill(_host.Library);
             }
-            if (on && item.Kind == MediaKind.Show)
-            {
-                foreach (var e in _host.Library.Seasons(item).SelectMany(s => s.Episodes))
-                {
-                    _host.Library.SetWatched(e, true);
-                }
-            }
-            _host.Library.SetWatched(item, on);
-            if (on)
-            {
-                OffWatchlist(item);
-            }
-            if (!on)
-            {
-                _host.Tickets.UndoMarked(item.Id, DateTime.Now);
-            }
+            _host.Library.SetWatched(item, true);
+            OffWatchlist(item);
             if (!asks)
             {
-                return show == null ? new(null, null, false) : new(null, null, S.ReviewCard, show);
+                return show == null && ended == null ? new(null, null, false)
+                    : new(null, null, S.ReviewCard, show ?? _host.Library.Find(item.ParentId!), ended, show != null);
             }
             return new(null, S.TicketStubs ? _host.Tickets.Add(item, DateTime.Now, marked: true) : null, S.ReviewCard);
+        }
+    }
+
+    private ReportResult MarkShow(MediaItem show, int? key)
+    {
+        var lib = _host.Library;
+        var was = lib.Seen(show);
+        var part = key is { } k ? lib.Seasons(show).FirstOrDefault(x => x.Key == k) : null;
+        if (key != null && part == null)
+        {
+            return new(null, null, false);
+        }
+        // What was seen already keeps the day it was.
+        var fresh = (part?.Episodes ?? lib.Children(show.Id)).Where(e => !lib.IsWatched(e)).ToList();
+        foreach (var e in fresh)
+        {
+            lib.SetWatched(e, true);
+        }
+        if (part == null)
+        {
+            lib.SetWatched(show, true);
+        }
+        var whole = !was && lib.Seen(show);
+        if (part == null || whole)
+        {
+            OffWatchlist(show);
+        }
+        var season = part is { Number: > 0 } && fresh.Any(e => e.Playable) && SeasonOf.All(lib, show) is { Count: > 1 } all ? all.FirstOrDefault(x => x.Number == part.Number) : null;
+        return whole || season != null ? new(null, null, S.ReviewCard, show, season, whole) : new(null, null, false);
+    }
+
+    /// <summary>Not seen and not started: a title, every episode of a show, or those of one season.</summary>
+    private void Unmark(MediaItem item, int? season)
+    {
+        var lib = _host.Library;
+        var episodes = item.Kind != MediaKind.Show ? [item]
+            : season is { } k ? lib.Seasons(item).FirstOrDefault(x => x.Key == k)?.Episodes ?? [] : lib.Children(item.Id);
+        foreach (var e in episodes)
+        {
+            _completing.Remove(e.Id);
+            if (e == item || lib.IsWatched(e) || lib.PositionOf(e) != null)
+            {
+                lib.SetWatched(e, false);
+            }
+        }
+        if (item.Kind == MediaKind.Show && season == null)
+        {
+            lib.SetWatched(item, false);
+        }
+        else if ((item.Kind == MediaKind.Show ? item : item.ParentId == null ? null : lib.Find(item.ParentId)) is { Kind: MediaKind.Show } show)
+        {
+            lib.ForgetMark(show);
+        }
+    }
+
+    /// <summary>Back to the start: a movie or episode that was begun, or all of a show or season. No ticket goes with it.</summary>
+    public void Reset(MediaItem item, int? season = null)
+    {
+        lock (_gate)
+        {
+            Unmark(item, season);
         }
     }
 

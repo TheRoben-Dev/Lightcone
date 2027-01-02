@@ -164,17 +164,17 @@ public sealed class JellyfinSource : IMediaSource
         }
     }
 
-    /// <summary>Jellyfin has likes, not stars: 4–5 stars like it, 1–2 dislike it, 3 or 0 clear it.</summary>
-    public Task RateAsync(MediaItem item, int stars, CancellationToken ct = default)
+    /// <summary>Jellyfin has likes, not stars: 4 stars (8 points) and up like it, 2 and down dislike it, between or none clears it.</summary>
+    public Task RateAsync(MediaItem item, int points, CancellationToken ct = default)
     {
         var path = $"/Users/{_entry.UserId}/Items/{ServerKey(item.Id)}/Rating";
-        if (stars is 0 or 3)
+        if (points is 0 or > 4 and < 8)
         {
             Fire(HttpMethod.Delete, path, null, "rating cleared");
         }
         else
         {
-            Fire(HttpMethod.Post, path + (stars >= 4 ? "?Likes=true" : "?Likes=false"), null, $"rated {stars}");
+            Fire(HttpMethod.Post, path + (points >= 8 ? "?Likes=true" : "?Likes=false"), null, $"rated {points}/10");
         }
         return Task.CompletedTask;
     }

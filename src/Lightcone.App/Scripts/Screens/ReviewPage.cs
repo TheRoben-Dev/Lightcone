@@ -152,7 +152,7 @@ public partial class ReviewPage : Screen
         _shown = stars;
         AppLog.Info($"review: {_item.Id} {stars}/5");
         Host.Tickets.Rate(_item.Id, stars);
-        _ = Host.Library.RateAsync(_item, stars);
+        _ = Host.Library.RateAsync(_item, stars * 2);
         Feedback.Play(Cue.Success);
         App.Toast(stars == 1 ? "Rated 1 star" : $"Rated {stars} stars");
         if (_stub == null)

@@ -29,8 +29,8 @@
     strip.scrollTo({ left: i * strip.clientWidth, behavior: 'smooth' });
   }
   const total = $derived(tickets?.length ?? 0);
-  const rated = $derived(tickets?.filter((t) => t.stars > 0) ?? []);
-  const avg = $derived(rated.length ? rated.reduce((a, t) => a + t.stars, 0) / rated.length : 0);
+  const rated = $derived(tickets?.filter((t) => t.points > 0) ?? []);
+  const avg = $derived(rated.length ? rated.reduce((a, t) => a + t.points, 0) / rated.length / 2 : 0);
 </script>
 
 <PageHeader title="Ticket box" back="/memories" />

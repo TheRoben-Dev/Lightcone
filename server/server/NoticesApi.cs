@@ -58,7 +58,7 @@ public static class NoticesApi
                     {
                         return null;
                     }
-                    (likes, comments, title, picture, url) = (r.Likes, r.Comments, r.Title, SocialApi.Poster(s, r.PosterUrl), "/social/review/" + id);
+                    (likes, comments, title, picture, url) = (r.Likes, r.Comments, r.Name, SocialApi.Poster(s, r.PosterUrl), "/social/review/" + id);
                 }
                 people = people.Where(a => n.Kind == "like" ? likes.Contains(a.Id) : comments.Any(x => x.AccountId == a.Id)).ToList();
                 text = n.Kind == "comment" && people.Count > 0 ? comments.Last(x => x.AccountId == people[0].Id).Text : null;

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Memories: a scrapbook of every movie you've watched. One film from the past in the lamplight, the
   // ones you loved, then an album page for each month with its tickets taped in, and the numbers.
+  import { wholeOf } from '../lib/stars';
   import { sideways } from '../lib/sideways';
   import { appear, flow, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
@@ -42,7 +43,7 @@
   const open = $derived(tickets.find((t) => key(t) === openKey) ?? null);
   const years = $derived([...new Set(tickets.map((t) => at(t).getFullYear()))]);
   const shown = $derived(year === null ? tickets : tickets.filter((t) => at(t).getFullYear() === year));
-  const loved = $derived(shown.filter((t) => t.stars === 5));
+  const loved = $derived(shown.filter((t) => t.points >= 9));
   const hours = $derived(shown.reduce((s, t) => s + (t.runtime ?? 0), 0) / 3600);
 
   /** What to look back at: this week in earlier years, then loved or noted films, then the rest. */
@@ -60,7 +61,7 @@
     const seed = Math.floor(+now / DAY);
     const mix = (t: Ticket) => ((t.number * 2654435761 + seed * 40503) >>> 0) % 1000;
     const rest = tickets.filter((t) => !anniversary(t)).sort((a, b) => mix(a) - mix(b));
-    const warm = rest.filter((t) => t.stars >= 4 || t.note);
+    const warm = rest.filter((t) => t.points >= 8 || t.note);
     const list = [...special, ...warm, ...rest.filter((t) => !warm.includes(t))];
     return list.map((t) => ({ t, years: anniversary(t) }));
   });
@@ -109,7 +110,7 @@
       const first = at(t).getFullYear() !== y;
       y = at(t).getFullYear();
       if (seen.has(film)) said.set(key(t), 'again!');
-      else if (t.stars === 5) said.set(key(t), 'loved it');
+      else if (t.points >= 9) said.set(key(t), 'loved it');
       else if (first && years.length > 1 && y !== years.at(-1)) said.set(key(t), `first of ${y}`);
       seen.add(film);
     }
@@ -126,10 +127,10 @@
   }
   const genres = $derived(top((t) => t.genre));
   const directors = $derived(top((t) => t.director, 2));
-  const rated = $derived(shown.filter((t) => t.stars > 0));
+  const rated = $derived(shown.filter((t) => t.points > 0));
   const facts = $derived.by(() => {
     const f: [string, string][] = [];
-    if (rated.length) f.push([`${(rated.reduce((s, t) => s + t.stars, 0) / rated.length).toFixed(1)} stars`, 'your average rating']);
+    if (rated.length) f.push([`${(rated.reduce((s, t) => s + t.points, 0) / rated.length / 2).toFixed(1)} stars`, 'your average rating']);
     const long = shown.filter((t) => t.runtime).sort((a, b) => b.runtime! - a.runtime!)[0];
     if (long && shown.length > 1) f.push([long.title, `the longest sitting, ${length(long.runtime!)}`]);
     const days = new Map<number, number>();
@@ -149,7 +150,7 @@
     return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
   }
   /** A ticket for a film nobody knows the date of. */
-  const blank = (i: Item): Ticket => ({ itemId: i.id, title: i.title, year: i.year, poster: i.poster, when: '', runtime: i.duration, seat: '', number: 0, stars: 0, inLibrary: true });
+  const blank = (i: Item): Ticket => ({ itemId: i.id, title: i.title, year: i.year, poster: i.poster, when: '', runtime: i.duration, seat: '', number: 0, points: 0, inLibrary: true });
 
   // Tickets share the page's width in one to four columns, so months line up with each other.
   let room = $state(0);
@@ -195,7 +196,7 @@
           {#if memory.t.note}
             <p in:appear class="said hand" translate="no">{memory.t.note}</p>
           {:else}
-            <p in:appear class="dim">{lines[memory.t.stars] || 'You haven’t rated this one yet. How was it?'}</p>
+            <p in:appear class="dim">{lines[wholeOf(memory.t.points)] || 'You haven’t rated this one yet. How was it?'}</p>
           {/if}
           <div class="actions">
             <button class="btn" onclick={() => look(memory.t)}>{memory.t.note ? 'Open' : 'Add a note'}</button>

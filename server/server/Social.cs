@@ -46,7 +46,25 @@ public sealed record Review
     public required string Title { get; init; }
     public int? Year { get; init; }
     public string? PosterUrl { get; init; }
+
+    /// <summary>A review of one season of a show: its number and name. Null for the whole show, and for movies.</summary>
+    public int? Season { get; init; }
+    public string? SeasonTitle { get; init; }
+
+    /// <summary>"The Show · Season 2".</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Name => Season == null ? Title : $"{Title} · {SeasonTitle ?? $"Season {Season}"}";
+
+    /// <summary>The rating in whole stars, for versions from before half stars. Read <see cref="Score"/>.</summary>
     public int Stars { get; init; }
+
+    /// <summary>The rating out of ten, half a star each. 0 for what was rated before there were halves.</summary>
+    public int Points { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Score => Rating.Of(Points, Stars);
+
+    public Review Rated(int points) => this with { Points = Rating.Clamp(points), Stars = Rating.Stars(points) };
     public string? Text { get; init; }
 
     /// <summary>It gives something away: covered until it is tapped, or for whoever has seen the title.</summary>
@@ -234,15 +252,15 @@ public sealed class Social
     public Review? Review(string id) => Reviews.FirstOrDefault(r => r.Id == id);
 
     /// <summary>Someone's review of a title. Seen twice, a movie has a ticket and a review for each time.</summary>
-    public Review? ReviewOf(string accountId, string itemId, int number) =>
-        Reviews.FirstOrDefault(r => r.AccountId == accountId && r.ItemId == itemId && r.Number == number);
+    public Review? ReviewOf(string accountId, string itemId, int number, int? season = null) =>
+        Reviews.FirstOrDefault(r => r.AccountId == accountId && r.ItemId == itemId && r.Number == number && r.Season == season);
 
     /// <summary>A new review, or a new version of the one for the same ticket or show: that keeps its place, likes and comments.</summary>
     public Review Put(Review r)
     {
         lock (_gate)
         {
-            var old = ReviewOf(r.AccountId, r.ItemId, r.Number);
+            var old = ReviewOf(r.AccountId, r.ItemId, r.Number, r.Season);
             if (old != null)
             {
                 // Shared for the first time, it is news; changed later, it isn't.
@@ -279,9 +297,9 @@ public sealed class Social
     /// <summary>A ticket got other stars or another day in Memories: its shared review shows the same.</summary>
     public void Follow(string accountId, Ticket t)
     {
-        if (ReviewOf(accountId, t.ItemId, t.Number) is { } r && (r.Stars != t.Stars || r.When != t.When))
+        if (ReviewOf(accountId, t.ItemId, t.Number) is { } r && (r.Score != t.Score || r.When != t.When))
         {
-            Update(r.Id, x => x with { Stars = t.Stars, When = t.When });
+            Update(r.Id, x => x.Rated(t.Score) with { When = t.When });
         }
     }
 

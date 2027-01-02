@@ -465,6 +465,78 @@ public sealed partial class MediaLibrary
 
     public bool IsWatched(string id) => Find(id) is { } item ? IsWatched(item) : Progress.IsWatched(id);
 
+    /// <summary>
+    /// Whether there is nothing left to see: a show by its episodes, whatever its own mark says (an episode
+    /// unmarked or added since counts). Specials and filler someone passes over don't hold it open.
+    /// </summary>
+    public bool Seen(MediaItem item)
+    {
+        if (item.Kind != MediaKind.Show || Children(item.Id) is not { Count: > 0 } all)
+        {
+            return IsWatched(item);
+        }
+        var any = false;
+        foreach (var e in all)
+        {
+            if (!e.Playable || e.Season == 0)
+            {
+                continue;
+            }
+            if (!IsWatched(e))
+            {
+                if (Wanted(e))
+                {
+                    return false;
+                }
+                continue;
+            }
+            any = true;
+        }
+        return any || all.All(e => !e.Playable || e.Season == 0) && all.Any(e => e.Playable) && all.All(e => !e.Playable || IsWatched(e));
+    }
+
+    /// <summary>Whether any of it was watched or begun.</summary>
+    public bool Started(MediaItem item) =>
+        item.Kind == MediaKind.Show ? Children(item.Id).Any(e => e.Playable && (IsWatched(e) || PositionOf(e) != null)) : IsWatched(item) || PositionOf(item) != null;
+
+    /// <summary>
+    /// Takes the mark off a show kept on this device. Its server works its own out from the episodes, and
+    /// telling it would unmark every one of them.
+    /// </summary>
+    public void ForgetMark(MediaItem show)
+    {
+        if (Progress.IsWatched(show.Id))
+        {
+            Progress.SetWatched(show.Id, false);
+            Touch();
+        }
+    }
+
+    private static string ContinueKey(MediaItem item) => item.Kind == MediaKind.Episode && item.ParentId is { } show ? show : item.Id;
+
+    /// <summary>
+    /// Takes a title (an episode's whole show) out of Continue watching, or puts it back. Nothing about what was
+    /// watched changes, and it returns by itself once more of it is watched, on any device.
+    /// </summary>
+    public void SetContinue(MediaItem item, bool on)
+    {
+        Lists.SetPutAway(ContinueKey(item), on ? null : DateTime.UtcNow);
+        Touch();
+    }
+
+    /// <summary>False for what was taken out of Continue watching and not watched since.</summary>
+    public bool OnContinue(MediaItem item)
+    {
+        var key = ContinueKey(item);
+        if (Lists.PutAway(key) is not { } at)
+        {
+            return true;
+        }
+        var parts = item.Kind is MediaKind.Episode or MediaKind.Show ? Children(key) : [item];
+        return parts.Any(i => Progress.Get(i.Id)?.At > at || Progress.WatchedAt(i.Id) > at
+            || SourceOf(i) is { } s && (s.ServerProgress(i.Id)?.At > at || s.ServerWatched(i.Id) == true && s.ServerLastViewed(i.Id) > at));
+    }
+
     /// <summary>Something a Home row shows changed outside the library (a new ticket stub): remembered rows are worked out again.</summary>
     public void Touch() => Interlocked.Increment(ref _version);
 
@@ -560,8 +632,8 @@ public sealed partial class MediaLibrary
     }
 
     /// <summary>Seek bar thumbnails for an item, when its server has them (after <see cref="PrepareAsync"/>).</summary>
-    /// <summary>Saves a 1–5 star rating on the item's server (Plex user rating, Jellyfin like / dislike).</summary>
-    public Task RateAsync(MediaItem item, int stars, CancellationToken ct = default) => SourceOf(item)?.RateAsync(item, stars, ct) ?? Task.CompletedTask;
+    /// <summary>Saves a rating of 1 to 10 points on the item's server (Plex user rating, Jellyfin like / dislike).</summary>
+    public Task RateAsync(MediaItem item, int points, CancellationToken ct = default) => SourceOf(item)?.RateAsync(item, points, ct) ?? Task.CompletedTask;
 
     public SeekPreview? PreviewOf(MediaItem item) => SourceOf(item)?.PreviewOf(item.Id);
 
@@ -604,7 +676,7 @@ public sealed partial class MediaLibrary
     {
         var rows = new List<HomeRow>();
         // In progress first, then the next episode of shows being watched.
-        var resume = InProgress().Concat(UpNext()).DistinctBy(i => i.Id).Take(perRow).ToList();
+        var resume = InProgress().Concat(UpNext()).DistinctBy(i => i.Id).Where(OnContinue).Take(perRow).ToList();
         if (resume.Count > 0)
         {
             rows.Add(new HomeRow("continue", "Continue watching", resume, Wide: true));

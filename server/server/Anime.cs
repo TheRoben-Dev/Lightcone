@@ -417,12 +417,12 @@ public sealed class Anime(AnimeLists lists, Tmdb tmdb, Discover discover, string
         }).ToList();
         var mine = view.Titles.Select(i => i.Id).ToHashSet();
         bool Mine(MediaItem i) => mine.Contains(i.Kind == MediaKind.Episode ? i.ParentId ?? "" : i.Id);
-        var started = library.InProgress().Where(Mine).ToList();
+        var started = library.InProgress().Where(Mine).Where(library.OnContinue).ToList();
         return new
         {
             items,
-            resume = Cur.Map.Items(started.Take(1)),
-            upNext = Cur.Map.Items(started.Skip(1).Concat(library.UpNext().Where(Mine)).DistinctBy(i => i.Id).Take(20)),
+            resume = Cur.Map.Continue(started.Take(1)),
+            upNext = Cur.Map.Continue(started.Skip(1).Concat(library.UpNext().Where(Mine).Where(library.OnContinue)).DistinctBy(i => i.Id).Take(20)),
             collections = Cur.Map.Items(library.AnimeCollections()),
             // Still being looked up: the page asks again in a moment.
             filling = !lists.Ready && items.Count == 0 || !_asking.IsEmpty || Volatile.Read(ref _asked) != asked,

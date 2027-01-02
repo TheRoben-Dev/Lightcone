@@ -501,7 +501,7 @@
     const it = item;
     void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
       if (r?.hint) app.notify(r.hint);
-      if (r && (r.ticket || r.review)) app.review = { item: r.show ?? it, ticket: r.ticket ?? null, rate: r.review };
+      if (r && (r.ticket || r.review)) app.review = { item: r.show ?? it, ticket: r.ticket ?? null, rate: r.review, season: r.season, whole: r.whole };
     }).catch(() => {});
   }
 

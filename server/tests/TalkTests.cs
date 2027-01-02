@@ -77,7 +77,7 @@ public sealed class TalkTests : IDisposable
     [Fact]
     public void Taste_needs_three_titles_and_names_what_you_disagree_on()
     {
-        static Rated R(string title, int stars) => new("movie", title, 2000, stars, title, null);
+        static Rated R(string title, int stars) => new("movie", title, 2000, stars * 2, title, null);
         Assert.Null(Taste.Match([R("A", 5), R("B", 5)], [R("a", 5), R("B", 1)]).Percent);
         var t = Taste.Match([R("A", 5), R("B", 4), R("C", 1), R("D", 3), R("E", 0)], [R("A", 5), R("B", 4), R("C", 5), R("E", 5)]);
         Assert.Equal((3, 67), (t.Common, t.Percent));

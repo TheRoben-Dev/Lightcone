@@ -4,7 +4,7 @@
   import { app, itemPath } from '../lib/store.svelte';
   import type { Item } from '../lib/api';
   import { play, toggleWatchlist } from '../lib/actions';
-  import { social, socialApi, talk, type Review } from '../lib/social.svelte';
+  import { reviewName, social, socialApi, talk, type Review } from '../lib/social.svelte';
   import { fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import ClipComments from './ClipComments.svelte';
@@ -32,7 +32,7 @@
   }
   function edit() {
     menu = false;
-    app.review = { item: review.item ?? ({ id: review.ticket?.itemId ?? '', title: review.title, kind: review.kind } as Item), ticket: review.ticket ?? null, rate: true, again: true };
+    app.review = { item: review.item ?? ({ id: review.ticket?.itemId ?? '', title: review.title, kind: review.kind } as Item), ticket: review.ticket ?? null, rate: true, again: true, season: review.season != null ? { number: review.season, title: review.seasonTitle ?? `Season ${review.season}` } : null };
   }
   async function pin() {
     menu = false;
@@ -47,7 +47,7 @@
   }
   async function remove() {
     menu = false;
-    if (!confirm(`Delete the review of ${review.title}? Its likes and comments go too.`)) return;
+    if (!confirm(`Delete the review of ${reviewName(review)}? Its likes and comments go too.`)) return;
     try {
       await socialApi.remove(review.id);
       social.drop(review.id);
@@ -61,7 +61,7 @@
 
 {#snippet head()}
   <PostHead by={review.by} at={review.added}>
-    {#snippet about()}<span>{review.kind === 'movie' ? 'reviewed a movie' : 'reviewed a show'}</span>{#if review.edited}<span class="ed">edited</span>{/if}{/snippet}
+    {#snippet about()}<span>{review.kind === 'movie' ? 'reviewed a movie' : review.season != null ? 'reviewed a season' : 'reviewed a show'}</span>{#if review.edited}<span class="ed">edited</span>{/if}{/snippet}
     {#snippet end()}
       {#if !review.shared}<span class="only" title="Only you see this review"><Icon name="lock" size={14} /></span>{/if}
       {#if may}<button class="btn ghost round" onclick={() => (menu = true)} aria-label="More" aria-haspopup="dialog"><Icon name="more" stroke={3} /></button>{/if}
@@ -80,8 +80,9 @@
     <div class="say">
       {#if !review.ticket}
         <button class="title" onclick={open} disabled={!review.page} translate="no">{review.title}</button>
+        {#if review.season != null}<span class="se">{review.seasonTitle}</span>{/if}
         <span class="meta" translate="no">{[review.year, review.genre].filter(Boolean).join(' · ')}</span>
-        {#if review.stars}<Stars value={review.stars} size={22} />{/if}
+        {#if review.points}<Stars value={review.points} size={22} />{/if}
       {/if}
       {#if review.text}<Covered {review}><p class:cut={long && !all} translate="no">{review.text}</p></Covered>{/if}
       {#if long && !all && !social.covered(review)}<button transition:fold class="lnk" onclick={() => (all = true)}>Read all of it</button>{/if}
@@ -113,7 +114,7 @@
   {/if}
 </article>
 
-<Sheet raw open={menu} onclose={() => (menu = false)} title={review.title}>
+<Sheet raw open={menu} onclose={() => (menu = false)} title={reviewName(review)}>
   <div class="menu">
     {#if review.mine}<button class="row" onclick={edit}><Icon name="edit" /><span>Change the review</span></button>{#if review.shared}<button class="row" onclick={pin}><Icon name="pin" /><span>{review.pinned ? 'Take it off your top shelf' : 'Pin to your top shelf'}</span></button>{/if}{/if}
     <button class="row bad" onclick={remove}><Icon name="trash" /><span>Delete the review</span></button>
@@ -143,7 +144,8 @@
   .show .btns { margin-top: 6px; }
   .title { font-size: 21px; font-weight: 800; line-height: 1.2; text-align: left; overflow-wrap: anywhere; }
   .meta { font-size: 14px; opacity: 0.75; }
-  .show :global(.stars svg:not(.on)) { fill: rgba(255, 255, 255, 0.25); }
+  .show :global(.stars) { --star-off: rgba(255, 255, 255, 0.25); }
+  .se { font-size: 17px; font-weight: 650; margin-top: -4px; }
   .words { padding: 0 15px 15px; }
   .wide { display: grid; grid-template-columns: minmax(0, 1fr) clamp(310px, 30%, 420px); }
   .wide .body { min-height: 430px; gap: 24px; padding: 34px 40px 30px; }

@@ -38,6 +38,10 @@ export interface Item {
   /** A title the library doesn't have that someone asked for: "open", "declined" or "available". */
   request?: string | null;
   anime?: boolean | null;
+  /** A show with episodes seen or begun. */
+  started?: boolean | null;
+  /** In Continue watching. */
+  continuing?: boolean | null;
 }
 
 export interface Row { id: string; title: string; wide: boolean; items: Item[] }
@@ -126,7 +130,7 @@ export interface CastState {
   reason?: string | null;
   stillWatching: boolean;
   error?: string | null;
-  ending?: { item: Item; ticket?: Ticket | null; review: boolean } | null;
+  ending?: { item: Item; ticket?: Ticket | null; review: boolean; season?: SeasonOf | null; whole?: boolean } | null;
 }
 export interface CastTarget { key: string; name: string; product: string; address?: string; manual?: boolean }
 export interface CastPlayBody { id: string; target: string; position: number; audio?: number | null; subtitle?: number | null; subtitlesOff?: boolean; subDelay?: number; audioDelay?: number; quality?: string | null; shuffle?: string | null; list?: string | null }
@@ -282,7 +286,10 @@ export const api = {
   withdrawRequest: (id: string) => del(`/api/requests?id=${encodeURIComponent(id)}`),
   closeRequest: (id: string, status: 'declined' | 'available' | 'removed') => post('/api/admin/requests', { id, status }),
   collections: (kind?: string) => get<Item[]>(`/api/collections${kind ? `?kind=${kind}` : ''}`),
-  setWatched: (id: string, on: boolean, when?: string) => post<WatchedResult>('/api/watched', { id, on, when }),
+  /** `season`: only that season of a show (its key). */
+  setWatched: (id: string, on: boolean, when?: string, season?: number) => post<WatchedResult>('/api/watched', { id, on, when, season }),
+  resetProgress: (id: string, season?: number) => post<Item>('/api/progress/reset', { id, season }),
+  setContinue: (id: string, on: boolean) => post<Item>('/api/continue', { id, on }),
   removeMemory: (t: Ticket) => del(`/api/memories?id=${encodeURIComponent(t.itemId)}&number=${t.number}`),
   setWatchlist: (id: string, on: boolean) => post<Item>('/api/watchlist', { id, on }),
   progress: (id: string, position: number, duration: number | null, state: 'playing' | 'paused' | 'stopped', preShow = false) =>
@@ -300,9 +307,9 @@ export const api = {
   gcastForget: (key: string) => del<void>(`/api/admin/gcast/devices/${encodeURIComponent(key)}`),
   castControl: (target: string, command: string) => post<void>('/api/cast/control', { target, command }),
   preshow: (id: string) => get<Item[]>(`/api/preshow?id=${encodeURIComponent(id)}`),
-  saveMemory: (b: { id: string; number: number; stars?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
+  saveMemory: (b: { id: string; number: number; points?: number; note?: string; when?: string }) => put<Ticket>('/api/memories', b),
   tickets: () => get<Ticket[]>('/api/tickets'),
-  rate: (id: string, stars: number) => post<Ticket | null>('/api/rate', { id, stars }),
+  rate: (id: string, points: number, season?: number) => post<Ticket | null>('/api/rate', { id, points, season }),
   /** `by`: when the film has to be over (ISO), "any" for no limit, null for the usual. */
   usher: (by: string | null = null, another: '' | 'pick' | 'lineup' = '') =>
     get<UsherPick | null>(`/api/usher?offset=${-new Date().getTimezoneOffset()}${by ? `&by=${encodeURIComponent(by)}` : ''}${another === 'pick' ? '&another=true' : another ? '&anotherLineup=true' : ''}`),
@@ -336,7 +343,7 @@ export const api = {
   applyUpdate: () => post<{ restarting: boolean }>('/api/update'),
 };
 
-export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean; /** Shared without its date and seat. */ hidden?: boolean }
+export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; /** The rating out of ten, half a star each; 0 is none. */ points: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean; /** Shared without its date and seat. */ hidden?: boolean }
 /** A film Lightcone doesn't have, seen somewhere else. */
 export const elsewhere = (t: Ticket) => t.itemId.startsWith('tmdb:');
 /** Every movie watched, for the Memories page. */
@@ -347,9 +354,11 @@ export interface Memories {
   week: { hours: number; streak: number; longestStreak: number };
 }
 /** Marking a movie watched asks for its rating, like finishing it in the player. */
-/** `show`: what to review when the last episode of a show ended or was marked. */
-export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean; show?: Item | null }
-export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; show?: Item | null; lights: string }
+/** A season of a show, where it is what a review is about. */
+export interface SeasonOf { number: number; title: string }
+/** `show`: what to review when the last episode of a show or season ended or was marked. `whole`: the show itself, which ended with `season`. */
+export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean; show?: Item | null; season?: SeasonOf | null; whole?: boolean }
+export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; show?: Item | null; season?: SeasonOf | null; whole?: boolean; lights: string }
 export interface UsherPick { item: Item | null; endsAt: string | null; by: string | null; lateShow: boolean; evening: boolean; times: string[]; shortestEndsAt: string | null; lineup: UsherLineup | null }
 export interface UsherLineup { id: string; title: string; why: string; endsAt: string; films: { item: Item; startsAt: string; endsAt: string }[] }
 export interface LightTarget { id: string; name: string; kind: string }

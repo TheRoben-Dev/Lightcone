@@ -51,7 +51,7 @@ class AppState {
   settings = $state<AppSettings | null>(null);
   web = $state<WebSettings | null>(null);
   theme = $state<Theme>(findTheme('lightcone'));
-  toast = $state<{ text: string; kind: 'info' | 'error' | 'good'; id: number } | null>(null);
+  toast = $state<{ text: string; kind: 'info' | 'error' | 'good'; id: number; undo?: () => void } | null>(null);
   version = $state('');
   /** Who's signed in on this device. */
   account = $state<Account | null>(null);
@@ -78,7 +78,7 @@ class AppState {
   /** One remembered film, opened from outside Memories. */
   memory = $state<import('./api').Ticket | null>(null);
   /** How was it? After a finished movie or show (once the player has closed), or asked for. `again`: changing what was said before. */
-  review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean; again?: boolean } | null>(null);
+  review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean; again?: boolean; /** One season of the show, or with `whole` the show that ended with it. */ season?: import('./api').SeasonOf | null; whole?: boolean } | null>(null);
 
   /** Compact: phones in portrait. Medium: phones in landscape, small tablets. Regular: iPad and up. */
   get size(): 'compact' | 'medium' | 'regular' {
@@ -239,12 +239,12 @@ class AppState {
     return this.account?.role === 'owner' || this.account?.role === 'admin';
   }
 
-  notify(text: string, kind: 'info' | 'error' | 'good' = 'info') {
+  notify(text: string, kind: 'info' | 'error' | 'good' = 'info', undo?: () => void) {
     const id = Date.now();
-    this.toast = { text, kind, id };
+    this.toast = { text, kind, id, undo };
     setTimeout(() => {
       if (this.toast?.id === id) this.toast = null;
-    }, 3200);
+    }, undo ? 7000 : 3200);
   }
 }
 
