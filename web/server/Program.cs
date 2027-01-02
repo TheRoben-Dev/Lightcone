@@ -454,7 +454,9 @@ app.MapGet("/api/usher", (bool? another) =>
         return Results.NoContent();
     }
     var pick = cinema.Usher(another == true);
-    return pick == null ? Results.NoContent() : Results.Ok(new { item = map.Item(pick.Film), endsAt = pick.EndsAt, minutesFree = pick.MinutesFree, lateShow = pick.LateShow, endBy = host.Settings.UsherEndBy });
+    return pick is not { Film: { } film, EndsAt: { } endsAt }
+        ? Results.NoContent()
+        : Results.Ok(new { item = map.Item(film), endsAt, minutesFree = pick.By is { } by ? (int)(by - DateTime.Now).TotalMinutes : 0, lateShow = pick.LateShow, endBy = host.Settings.UsherEndBy });
 });
 
 // Room lights: link systems once here; the server dims them for every device.
