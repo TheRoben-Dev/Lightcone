@@ -378,8 +378,7 @@ public class PlexTests : IDisposable
         Assert.Equal("2 movies", favorites.Subtitle);
         Assert.Equal("Roben's picks.", favorites.Overview);
         Assert.Contains("/photo/:/transcode", favorites.PosterUrl);
-        var smart = Assert.Single(lib.Collections(), c => c.Title == "Long ones");  // smart: no tags on the titles
-        Assert.Equal(["Heat"], lib.Children(smart.Id).Select(i => i.Title));
+        Assert.DoesNotContain(lib.Collections(), c => c.Title == "Long ones");  // a smart one with a single film: nothing to collect
 
         // Titles on the Plex watchlist that no server has show up too (Dune), and can be taken off.
         Assert.Equal(["Severance", "Dune"], lib.Watchlist(notInLibrary: true).Select(i => i.Title));

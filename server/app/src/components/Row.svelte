@@ -1,6 +1,7 @@
 <script lang="ts">
   // A titled horizontal shelf: swipe on touch, arrows with a mouse. Only what's near is drawn.
   import { flow } from '../lib/motion';
+  import { casesOf } from '../lib/actions';
   import type { Item } from '../lib/api';
   import Icon from './Icon.svelte';
   import Poster from './Poster.svelte';
@@ -14,7 +15,7 @@
     return s === 'compact' ? 118 : s === 'medium' ? 132 : 158;
   });
   /** Shelves of categories: cases side by side need more room than one poster. */
-  const bundles = $derived(!wide && items.some((i) => (i.covers?.length ?? 0) > 1));
+  const bundles = $derived(!wide && items.some((i) => casesOf(i)));
   let scroller = $state<HTMLDivElement>(null!);
   let atStart = $state(true);
   let atEnd = $state(true);

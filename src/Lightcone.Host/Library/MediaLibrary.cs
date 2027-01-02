@@ -882,6 +882,10 @@ public sealed partial class MediaLibrary
             }
             var sources = fromTags.Select(t => t.SourceName).Concat(info.Select(m => m.Source.Name)).Distinct().ToList();
             var list = members.ToList();
+            if (list.DistinctBy(m => (m.Kind, Fold(m.Title), m.Year)).Count() < 2)
+            {
+                continue;  // one title (also when two libraries have it) is no collection; it's back once there's another
+            }
             serverSets.Add(list.Select(m => m.Id).ToHashSet());
             Add(ServerPrefix + Slug(name), name, list, string.Join(", ", sources), first?.Summary, keepOrder: keepOrder,
                 posterUrl: info.Select(m => m.Meta.PosterUrl).FirstOrDefault(p => p != null));
@@ -1020,19 +1024,16 @@ public sealed partial class MediaLibrary
     }
 
     /// <summary>
-    /// The collections holding <paramref name="of"/> titles as rows, one per kind: yours, the
-    /// servers', franchises, directors, genres, decades (empty ones left out).
+    /// The collections holding <paramref name="of"/> titles as rows: yours, series (the servers'
+    /// and the franchises Lightcone finds), directors, genres, decades (empty ones left out).
     /// </summary>
     public IReadOnlyList<HomeRow> CollectionShelves(MediaKind of)
     {
         var all = Collections(of).Where(c => !AllAnime(c.Id)).ToList();
-        var server = all.Where(c => ShelfOf(c.Id) == "server").ToList();
-        var servers = server.SelectMany(c => c.SourceName.Split(", ")).Distinct().ToList();
         var shelves = new (string Id, string Title)[]
         {
             ("yours", "Your collections"),
-            ("server", servers.Count == 1 ? $"From {servers[0]}" : "From your servers"),
-            ("franchise", "Franchises"),
+            ("series", "Collections"),
             ("director", "Directors"),
             ("genre", "Genres"),
             ("decade", "Decades"),
@@ -1040,7 +1041,9 @@ public sealed partial class MediaLibrary
         var rows = new List<HomeRow>();
         foreach (var (id, title) in shelves)
         {
-            var items = all.Where(c => ShelfOf(c.Id) == id).ToList();
+            var items = id == "series"
+                ? OnePerSeries(all.Where(c => ShelfOf(c.Id) is "server" or "franchise")).OrderBy(c => SortTitle(c.Title), StringComparer.CurrentCultureIgnoreCase).ToList()
+                : all.Where(c => ShelfOf(c.Id) == id).ToList();
             if (items.Count > 0)
             {
                 rows.Add(new HomeRow("collections:" + id, title, items));
@@ -1049,10 +1052,22 @@ public sealed partial class MediaLibrary
         return rows;
     }
 
+    /// <summary>
+    /// A server's "Dune Collection" and the franchise "Dune" are the same series: the one with the
+    /// most titles stays, the server's when they have as many.
+    /// </summary>
+    private IEnumerable<MediaItem> OnePerSeries(IEnumerable<MediaItem> collections) =>
+        collections.GroupBy(c => ShelfOf(c.Id) is "server" or "franchise" ? SeriesTail.Replace(Fold(c.Title), "") : c.Id)
+            .Select(g => g.OrderByDescending(c => CollectionItems(c.Id).Count).ThenBy(c => ShelfOf(c.Id) == "server" ? 0 : 1).First());
+
+    /// <summary>What the movie databases end a series' name with (English and Swedish).</summary>
+    private static readonly System.Text.RegularExpressions.Regex SeriesTail = new(
+        @"[\s:–—-]+(collection|samling|samlingen)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     private bool AllAnime(string collectionId) => Anime != null && CollectionItems(collectionId) is { Count: > 0 } items && items.All(IsAnime);
 
     /// <summary>Collections with nothing but anime in them (they're left out of the Movies and Shows shelves).</summary>
-    public IReadOnlyList<MediaItem> AnimeCollections() => Collections().Where(c => !IsFestival(c.Id) && AllAnime(c.Id)).ToList();
+    public IReadOnlyList<MediaItem> AnimeCollections() => OnePerSeries(Collections().Where(c => !IsFestival(c.Id) && AllAnime(c.Id))).ToList();
 
     /// <summary>Server collections and franchises a title is in (what its page shows as "In …").</summary>
     public IReadOnlyList<MediaItem> SeriesWith(MediaItem item)

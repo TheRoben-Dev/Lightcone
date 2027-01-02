@@ -98,9 +98,11 @@ public class CollectionsWatchlistTests : IDisposable
     {
         var lib = Make();
         var shelves = lib.CollectionShelves(MediaKind.Movie);
-        Assert.Equal(new[] { "From Sample library", "Franchises", "Directors", "Decades" }, shelves.Select(r => r.Title));
-        var franchises = shelves.Single(r => r.Id == "collections:franchise").Items.Select(c => c.Title).ToList();
-        Assert.Equal(["Glass Orbit", "Paper Tigers"], franchises.Order());
+        Assert.Equal(new[] { "Collections", "Directors", "Decades" }, shelves.Select(r => r.Title));
+        var series = shelves.Single(r => r.Id == "collections:series").Items.Select(c => c.Title).ToList();
+        Assert.Contains("Glass Orbit", series);
+        Assert.Contains("Paper Tigers", series);
+        Assert.Equal(series.Count, series.Distinct().Count());
         var orbit = lib.Collections().Single(c => c.Title == "Glass Orbit");
         Assert.Equal([2025, 2026], lib.Children(orbit.Id).Select(m => m.Year));
         var directors = shelves.Single(r => r.Id == "collections:director").Items.Select(c => c.Title).ToList();
@@ -116,7 +118,7 @@ public class CollectionsWatchlistTests : IDisposable
         lib.Lists.CreateCollection("Sunday night", [two.Id]);
         Assert.Equal("Your collections", lib.CollectionShelves(MediaKind.Movie)[0].Title);
         lib.AutoCollections = false;
-        Assert.Equal(["collections:yours", "collections:server"], lib.CollectionShelves(MediaKind.Movie).Select(r => r.Id));
+        Assert.Equal(["collections:yours", "collections:series"], lib.CollectionShelves(MediaKind.Movie).Select(r => r.Id));
     }
 
     [Fact]
@@ -161,13 +163,44 @@ public class CollectionsWatchlistTests : IDisposable
         Assert.Equal(["Prometheus", "Alien", "Aliens"], lib.Children(alien.Id).Select(m => m.Title));  // custom order
         var mann = lib.Collections().Single(c => c.Title == "Michael Mann");
         Assert.Equal(["Heat", "Collateral"], lib.Children(mann.Id).Select(m => m.Title));  // release order
-        Assert.Equal("From Test server", lib.CollectionShelves(MediaKind.Movie).Single(r => r.Id == "collections:server").Title);
+        // The servers' and the franchises share one shelf, by name. Pixar has one film here, so it isn't shown.
+        Assert.Equal(["Alien", "Michael Mann", "Toy Story"], lib.CollectionShelves(MediaKind.Movie).Single(r => r.Id == "collections:series").Items.Select(c => c.Title));
         // The automatic Toy Story franchise isn't hidden by a server collection holding only half of it…
         Assert.Contains(lib.Collections(), c => c.Title == "Toy Story");
         // …but is when the server has the whole series.
         var lib2 = Make(new ListSource(films.Select(f => f.Title.StartsWith("Toy") ? f with { Collections = ["Toy Story Collection"] } : f).ToList(), meta));
         Assert.DoesNotContain(lib2.Collections(), c => c.Title == "Toy Story");
         Assert.Contains(lib2.Collections(), c => c.Title == "Toy Story Collection");
+    }
+
+    [Fact]
+    public void ACollectionShowsOnlyWhileItHasTwoTitles()
+    {
+        var one = Movie("1", "Top Gun", 1986, collections: ["Top Gun Collection"]);
+        var two = Movie("2", "Top Gun: Maverick", 2022, collections: ["Top Gun Collection"]);
+        IReadOnlyList<string> Shown(MediaLibrary l) => l.CollectionShelves(MediaKind.Movie).SelectMany(r => r.Items).Select(c => c.Title).ToList();
+        var lib = Make(new ListSource([one, two]));
+        Assert.Equal(["Top Gun Collection"], Shown(lib));
+        lib.Add(new ListSource([one]));  // the same source, after the second film was deleted
+        Assert.Empty(Shown(lib));
+        Assert.DoesNotContain(lib.HomeRows(), r => r.Id == "collections");
+        Assert.Empty(lib.SeriesWith(one));
+        lib.Add(new ListSource([one, one with { Id = "t:1b" }]));  // the same film twice is still one
+        Assert.Empty(Shown(lib));
+        lib.Add(new ListSource([one, two]));
+        Assert.Equal(["Top Gun Collection"], Shown(lib));
+        // One you made yourself stays, whatever is in it.
+        lib.Add(new ListSource([one]));
+        lib.Lists.CreateCollection("Jets", [one.Id]);
+        Assert.Equal(["Jets"], Shown(lib));
+    }
+
+    [Fact]
+    public void ASeriesTheServerKnowsHalfOfIsShownOnce()
+    {
+        var films = Enumerable.Range(1, 4).Select(n => Movie($"{n}", n == 1 ? "Rocky" : $"Rocky {n}", 1970 + n, collections: n <= 2 ? ["Rocky Collection"] : null)).ToList();
+        var shelf = Make(new ListSource(films)).CollectionShelves(MediaKind.Movie).Single(r => r.Id == "collections:series");
+        Assert.Equal("4 movies", Assert.Single(shelf.Items).Subtitle);
     }
 
     [Fact]

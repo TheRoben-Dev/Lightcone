@@ -25,6 +25,9 @@ export async function shuffleShow(show: Item) {
 /** Episodes this shuffle already played. */
 export const shufflePlayed = new Set<string>();
 
+/** A collection is always drawn as DVD cases, so a shelf of them has one size: a few of its titles, or one case with the artwork it has (or none). */
+export const casesOf = (i: Item) => (i.kind !== 'collection' ? null : i.covers?.length ? i.covers : [i.poster ?? '']);
+
 /** A collection or festival night: its films back to back, starting with `first`. */
 export function playList(list: Item, first: Item, fromStart = false) {
   app.navigate(`/play/${encodeURIComponent(first.id)}?list=${encodeURIComponent(list.id)}${fromStart ? '&start=0' : ''}`);

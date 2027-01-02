@@ -74,7 +74,7 @@
 <PageHeader title={titles[kind]} />
 
 {#if filter === 'All' && sort === 'Title'}
-  {#each shelves.slice(0, 4) as r (r.id)}
+  {#each shelves as r (r.id)}
     <Row title={r.title} items={r.items} />
   {/each}
 {/if}
