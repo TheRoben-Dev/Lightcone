@@ -1,6 +1,6 @@
 namespace Lightcone.Web;
 
-/// <param name="About">What it was given to: "clip:…", "review:…", or a comment: "clip:…:comment", "review:…:comment", "episode:…:comment".</param>
+/// <param name="About">What it was given to: "clip:…", "review:…", "scene:…", or a comment: "clip:…:comment", "review:…:comment", "scene:…:comment", "episode:…:comment".</param>
 public sealed record Award(string Id, string Kind, string From, string To, string About, DateTime At);
 
 /// <summary>

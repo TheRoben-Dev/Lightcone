@@ -50,13 +50,17 @@ public static partial class Talk
             case "review" when s.Social.Review(p[1]) is { } r && (r.AccountId == me || r.Shared && s.Social.MaySee(me, r.AccountId)):
                 spot = new Spot(about, r.AccountId, r.Name, SocialApi.Poster(s, r.PosterUrl), "/social/review/" + r.Id, r.AccountId != me && SocialApi.Covered(r), r.Comments, null);
                 break;
+            case "scene" when s.Scenes.Get(p[1]) is { } x && s.Accounts.Get(me) is { } viewer && ScenesApi.Posted(s, viewer, x):
+                var covered = ScenesApi.Covered(viewer, x);
+                spot = new Spot(about, x.AccountId, x.Name, covered ? SocialApi.Poster(s, x.PosterUrl) : $"/api/social/scenes/{x.Id}/thumb", "/social/scene/" + x.Id, covered, x.Comments, null);
+                break;
             case "episode" when p.Length == 3 && s.Episodes.Get(p[1]) is { } t:
                 var here = Episode(t);
                 spot = new Spot(about, "", $"{t.Show} · S{t.Season} E{t.Number}", SocialApi.Poster(s, t.Poster), "/item/" + Uri.EscapeDataString(here?.Id ?? t.ItemId), here == null || !Cur.Host.Library.IsWatched(here),
                     t.Comments.Where(c => s.Social.MaySee(me, c.AccountId)).ToList(), null);
                 break;
         }
-        return p.Length == 2 || spot == null ? spot : spot.Comments.FirstOrDefault(c => c.Id == p[2]) is { } x ? spot with { Comment = x } : null;
+        return p.Length == 2 || spot == null ? spot : spot.Comments.FirstOrDefault(c => c.Id == p[2]) is { } said ? spot with { Comment = said } : null;
     }
 
     /// <summary>The episode in the library of the person looking.</summary>

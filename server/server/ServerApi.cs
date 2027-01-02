@@ -33,6 +33,7 @@ public sealed record ServerContext(
     Awards Awards,
     Episodes Episodes,
     SharedLists Lists,
+    Scenes Scenes,
     Shrinker Shrinker)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
@@ -127,6 +128,7 @@ public static class ServerApi
         PollsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         Talk.Map(app, c);
+        ScenesApi.Map(app, c);
         ListsApi.Map(app, c);
     }
 
@@ -688,7 +690,9 @@ public static class ServerApi
             c.Clips.ForgetAccount(id, everything: c.Social.Of(id).Private);
             c.Social.ForgetAccount(id);
             c.Notices.ForgetAccount(id);
+            c.Scenes.ForgetAccount(id);
             c.Messages.ForgetAccount(id);
+            MessagesApi.TidyScenes(c);
             c.Parties.ForgetAccount(id);
             c.Polls.ForgetAccount(id);
             c.Awards.ForgetAccount(id);

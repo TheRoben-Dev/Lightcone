@@ -82,8 +82,10 @@ var googleCast = new GoogleCast(opts, hostHelper, http) { Settle = discover.Sett
 ServerContext? ctxs = null;
 ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Live(), discover,
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Space(jellyfin, accounts),
-    new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")),
+    new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")), new Scenes(opts.DataDir),
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)));
+
+MessagesApi.TidyScenes(ctxs);
 
 if (!accounts.Any)
 {
@@ -176,7 +178,7 @@ if (hostHelper.Available)
         }
     };
 }
-_ = Task.Run(() => updater.LoopAsync(() => clips.Busy || households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
+_ = Task.Run(() => updater.LoopAsync(() => clips.Busy || ctxs.Scenes.Busy || households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
 
 app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/stream") && !ctx.Request.Path.StartsWithSegments("/jellyfin"), b => b.UseResponseCompression());
 

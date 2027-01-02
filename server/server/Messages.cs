@@ -17,6 +17,9 @@ public sealed record Message
 
     /// <summary>An invitation to this watch party, which watches the title.</summary>
     public string? Party { get; init; }
+
+    /// <summary>A scene from the title (<see cref="Lightcone.Web.Scene"/>). This is what lets the other one see it.</summary>
+    public string? Scene { get; init; }
     public DateTime At { get; init; } = DateTime.UtcNow;
 
     /// <summary>The sender's own name for it: sent again because the answer got lost on the way, it is still one message.</summary>
@@ -89,7 +92,7 @@ public sealed class Messages
     /// Adds a message. The same title again, while the first is still unread, is one message with the new words:
     /// False in <c>News</c> then, as there is nothing more to tell.
     /// </summary>
-    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null)
+    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null, string? scene = null)
     {
         lock (_gate)
         {
@@ -105,7 +108,7 @@ public sealed class Messages
             {
                 at = c.Messages[^1].At.AddTicks(1);
             }
-            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, Party = party, At = at, Key = key };
+            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, Party = party, Scene = scene, At = at, Key = key };
             Save(c with { Messages = [.. c.Messages.Where(x => x != again).TakeLast(Most - 1), m] });
             return (m, again == null);
         }
@@ -158,6 +161,29 @@ public sealed class Messages
             }
             Save(c with { Messages = c.Messages.Where(m => m.Id != id).ToList() });
             return true;
+        }
+    }
+
+    /// <summary>Whether a scene was sent to anyone, and not taken back.</summary>
+    public bool HasScene(string scene)
+    {
+        lock (_gate)
+        {
+            return _all.Values.Any(c => c.Messages.Any(m => m.Scene == scene));
+        }
+    }
+
+    /// <summary>A scene is gone, and so are the messages it was sent with. Answers with the chats they were in.</summary>
+    public IReadOnlyList<Chat> DropScene(string scene)
+    {
+        lock (_gate)
+        {
+            var had = _all.Values.Where(c => c.Messages.Any(m => m.Scene == scene)).ToList();
+            foreach (var c in had)
+            {
+                Save(c with { Messages = c.Messages.Where(m => m.Scene != scene).ToList() });
+            }
+            return had;
         }
     }
 
