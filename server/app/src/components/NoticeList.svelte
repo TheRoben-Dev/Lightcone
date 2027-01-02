@@ -10,7 +10,8 @@
   import Notifications from './Notifications.svelte';
   import Requests from './Requests.svelte';
 
-  const items = $derived(notices.got?.items ?? []);
+  // What admins have to fix stays on top until it is done.
+  const items = $derived([...(notices.got?.items ?? [])].sort((a, b) => Number(!!b.report) - Number(!!a.report)));
   // New ones keep their dot while this is open.
   let news = $state<string[]>([]);
   $effect(() => {
