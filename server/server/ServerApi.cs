@@ -734,19 +734,21 @@ public static class ServerApi
         {
             var libs = await c.Jellyfin.LibrariesAsync(ct);
             // A music library stays as it is in Jellyfin; the site just doesn't deal with it. Collections are Jellyfin's own folder.
-            return Results.Ok(libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() is "music" or "boxsets" or "playlists")).Select(l => new
+            var shown = libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() is "music" or "boxsets" or "playlists")).ToList();
+            static IEnumerable<string?> Paths(JsonElement l) => l.TryGetProperty("Locations", out var p) ? p.EnumerateArray().Select(x => x.GetString()) : [];
+            var looked = (await Task.WhenAll(shown.SelectMany(Paths).OfType<string>().Distinct().Select(async path => (path, look: await Drives.SoonAsync(path, () => new
+            {
+                exists = Directory.Exists(path), readable = Readable(path), writable = Ingest.Writable(path), free = Ingest.FreeBytes(path), network = IsNetwork(path),
+            }))))).ToDictionary(x => x.path, x => x.look);
+            return Results.Ok(shown.Select(l => new
             {
                 name = l.GetProperty("Name").GetString(),
                 type = l.TryGetProperty("CollectionType", out var t) ? t.GetString() : null,
                 id = l.TryGetProperty("ItemId", out var i) ? i.GetString() : null,
-                paths = l.TryGetProperty("Locations", out var p) ? p.EnumerateArray().Select(x => new
+                paths = l.TryGetProperty("Locations", out _) ? Paths(l).Select(path =>
                 {
-                    path = x.GetString(),
-                    exists = Drives.Folder(x.GetString()),
-                    readable = Readable(x.GetString()),
-                    writable = Ingest.Writable(x.GetString() ?? ""),
-                    free = Ingest.FreeBytes(x.GetString() ?? "/"),
-                    network = IsNetwork(x.GetString() ?? ""),
+                    var look = looked.GetValueOrDefault(path ?? "");
+                    return new { path, exists = look?.exists ?? false, readable = look?.readable ?? false, writable = look?.writable ?? false, free = look?.free, network = look?.network ?? true };
                 }).ToList() : null,
             }));
         });
@@ -827,7 +829,7 @@ public static class ServerApi
         });
 
         // ---- folder picker (only inside the folders the installer shared with both containers)
-        app.MapGet("/api/admin/fs", (string? path) =>
+        app.MapGet("/api/admin/fs", async (string? path) => await Drives.SoonAsync(path ?? "", () =>
         {
             if (string.IsNullOrEmpty(path))
             {
@@ -835,7 +837,7 @@ public static class ServerApi
                 {
                     path = "",
                     parent = (string?)null,
-                    dirs = c.Server.BrowseRoots.Where(Drives.Folder).Select(r => new { name = r, path = r, free = Ingest.FreeBytes(r) }),
+                    dirs = c.Server.BrowseRoots.Where(Drives.Folder).Select(r => new { name = r, path = r, free = Ingest.FreeBytes(r) }).ToList(),
                 });
             }
             var full = Path.GetFullPath(path);
@@ -843,14 +845,16 @@ public static class ServerApi
             {
                 return Results.NotFound();
             }
-            var dirs = new DirectoryInfo(full).EnumerateDirectories("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden })
+            // Names only: looking at each folder itself would wait for a NAS that hangs in one of them.
+            var dirs = Directory.EnumerateDirectories(full, "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 })
+                .Select(d => (Path: d, Name: Path.GetFileName(d)))
                 .Where(d => !d.Name.StartsWith('.'))
                 .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
                 .Take(500)
-                .Select(d => new { name = d.Name, path = d.FullName, free = (long?)null });
+                .Select(d => new { name = d.Name, path = d.Path, free = (long?)null });
             var parent = c.Server.BrowseRoots.Contains(full) ? "" : Path.GetDirectoryName(full);
-            return Results.Ok(new { path = full, parent, dirs });
-        });
+            return Results.Ok(new { path = full, parent, dirs = dirs.ToList() });
+        }) ?? Error("That folder isn’t answering. Its NAS or disk may be off.", 503));
 
         app.MapPost("/api/admin/fs/mkdir", (PathBody b) =>
         {

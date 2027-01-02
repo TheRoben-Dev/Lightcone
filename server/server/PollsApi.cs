@@ -30,7 +30,19 @@ public static class PollsApi
             }
             try
             {
-                var titles = await s.Space.TitlesAsync(ct);
+                IReadOnlyDictionary<string, SpaceTitle> titles;
+                try
+                {
+                    titles = await Drives.AnswerAsync(s.Space.TitlesAsync, ct);
+                }
+                catch (TimeoutException e)
+                {
+                    if (s.Space.Known is not { } known)
+                    {
+                        return Error(e.Message, 503);
+                    }
+                    titles = known;   // as it was before the NAS went quiet
+                }
                 var here = Library();
                 return Results.Ok(new { scanning = await s.Space.ScanningAsync(ct), titles = titles.Values.Where(t => t.Size > 0 || t.Folders != null).OrderByDescending(t => t.Size).Select(t => TitleDto(s, here, t)), disks = await StorageApi.DisksAsync(s, ct) });
             }

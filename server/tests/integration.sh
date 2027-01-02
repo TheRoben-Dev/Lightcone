@@ -617,7 +617,7 @@ mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,hard,nfsvers=3,timeo=600 || fail
 iptables -I INPUT -i lo -p tcp --dport 2049 -j DROP   # the NAS is off, and "hard" waits for it
 ( cd "$NFS" && ls >/dev/null ) & waits=$!
 sleep 25
-for u in health libraries storage/shares storage/files moves space uploads "fs?path=$NFS/Movies"; do
+for u in health libraries storage/shares storage/files moves space uploads scan "fs?path=$NFS/Movies" "fs?path=/mnt"; do
   for _ in 1 2 3; do t="$(curl -s -m 30 -b "$JAR" -o /dev/null -w '%{time_total}' "$URL/api/admin/$u")" || { iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; fail "/api/admin/$u hangs along with the NAS"; }; done; echo "$u: $t s"
 done
 curl -sf -m 10 -b "$JAR" -o /dev/null "$URL/api/media/destinations" && curl -sf -m 10 -b "$JAR" -o /dev/null "$URL/api/library/movie" || { iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; fail "the site hangs along with the NAS"; }
