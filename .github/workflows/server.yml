@@ -80,9 +80,11 @@ jobs:
           dotnet test tests/Lightcone.Core.Tests --filter 'FullyQualifiedName~LightconeServerTests' -c Release
       - name: Install files
         run: |
-          bash -n server/install.sh server/deploy/lightcone-server server/tests/integration.sh
+          bash -n server/install.sh server/deploy/lightcone-server server/tests/integration.sh server/tests/images.sh
           python3 -m py_compile server/deploy/lightcone-host.py server/deploy/versions.py
-          bash server/tests/versions.sh
+          bash server/tests/versions.sh & versions=$!
+          bash server/tests/images.sh
+          wait "$versions"
           for f in server/deploy/compose.yml server/deploy/compose.gpu.yml server/deploy/compose.nvidia.yml; do
             docker compose -f server/deploy/compose.yml $( [ "$f" = server/deploy/compose.yml ] || echo "-f $f" ) config -q
           done
