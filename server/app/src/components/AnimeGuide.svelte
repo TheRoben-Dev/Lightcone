@@ -1,6 +1,7 @@
 <script lang="ts">
   // What an anime's page has on top of a show's or a movie's: its story arcs with every episode by its
   // number, and its seasons and movies in one watch order.
+  import { sideways } from '../lib/sideways';
   import { appear, fold } from '../lib/motion';
   import { tick } from 'svelte';
   import { api } from '../lib/api';
@@ -72,7 +73,7 @@
         </button>
       {/if}
     </div>
-    <div class="scroll-x strip" bind:this={strip}>
+    <div class="scroll-x strip" use:sideways bind:this={strip}>
       {#each arcs as a (a.first)}
         <button class="arc" class:on={a === arc} aria-pressed={a === arc} onclick={() => (picked = a.first)}>
           {#if a.name}<span in:appear translate="no">{a.name}</span>{:else}<span in:appear>Episodes</span>{/if}
