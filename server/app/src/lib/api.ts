@@ -180,6 +180,8 @@ export interface Account {
   needsPassword?: boolean;
   picture?: string | null;
   maxRating?: number | null;
+  /** The best streaming quality an admin lets them have. */
+  maxQuality?: string | null;
   mayUpload: boolean;
   created?: string | null;
 }

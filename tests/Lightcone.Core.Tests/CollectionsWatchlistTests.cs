@@ -174,6 +174,23 @@ public class CollectionsWatchlistTests : IDisposable
     }
 
     [Fact]
+    public void AnOrderPickedHereWinsFromTheServers()
+    {
+        var films = new[] { Movie("1", "Alien", 1979), Movie("2", "Aliens", 1986), Movie("3", "Covenant", 2017), Movie("4", "Prometheus", 2012) };
+        var lib = Make(new ListSource(films, [new ServerCollection("Aliens", null, null, CollectionOrder.Title, false, ["t:1", "t:2", "t:3", "t:4"]) { Key = "set" }]));
+        string[] In()
+        {
+            lib.NotifyChanged();
+            return lib.Children(lib.Collections().Single(c => c.Title == "Aliens").Id).Select(m => m.Title).ToArray();
+        }
+        Assert.Equal(["Alien", "Aliens", "Covenant", "Prometheus"], In());
+        lib.Arranged = id => id == "set" ? (CollectionOrder.Custom, ["4", "1"]) : null;
+        Assert.Equal(["Prometheus", "Alien", "Aliens", "Covenant"], In());   // what was never sorted comes after, by year
+        lib.Arranged = _ => (CollectionOrder.Release, []);
+        Assert.Equal(["Alien", "Aliens", "Prometheus", "Covenant"], In());
+    }
+
+    [Fact]
     public void ACollectionShowsOnlyWhileItHasTwoTitles()
     {
         var one = Movie("1", "Top Gun", 1986, collections: ["Top Gun Collection"]);

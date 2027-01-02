@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Lightcone.Host;
+using Lightcone.Playback;
 
 namespace Lightcone.Web;
 
@@ -45,6 +46,30 @@ public sealed partial class JellyfinProxy
     [GeneratedRegex("Token=\"([^\"]+)\"", RegexOptions.IgnoreCase)]
     private static partial Regex TokenInHeader();
 
+    [GeneratedRegex("^/Items/[^/]+/(Download|File)$", RegexOptions.IgnoreCase)]
+    private static partial Regex WholeFile();
+
+    [GeneratedRegex("^/Videos/([^/]+)/(stream|stream\\.[^/]+|main\\.m3u8|master\\.m3u8|live\\.m3u8|hls1/.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Video();
+
+    /// <summary>What an app asks of Jellyfin, with the person's quality limit on it: a whole file becomes a conversion.</summary>
+    internal static string Within(IQueryCollection asked, string id, Quality most)
+    {
+        var q = asked.ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        void Cap(string name, long limit) => q[name] = (q.TryGetValue(name, out var v) && long.TryParse(v, out var n) && n > 0 && n < limit ? n : limit).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        q.Remove("static");
+        q.TryAdd("MediaSourceId", id);
+        q["VideoCodec"] = "h264";
+        q.TryAdd("AudioCodec", "aac");
+        q.TryAdd("SegmentContainer", "ts");
+        Cap("MaxStreamingBitrate", most.Kbps * 1000L);
+        Cap("VideoBitrate", (most.Kbps - 192) * 1000L);
+        Cap("AudioBitrate", 192000);
+        Cap("MaxWidth", most.Width);
+        Cap("MaxHeight", most.Height);
+        return QueryString.Create(q.Select(x => KeyValuePair.Create(x.Key, (string?)x.Value))).Value ?? "";
+    }
+
     public static string? TokenOf(HttpRequest req)
     {
         foreach (var h in new[] { "X-Emby-Token", "X-MediaBrowser-Token" })
@@ -89,16 +114,34 @@ public sealed partial class JellyfinProxy
             ctx.Response.StatusCode = 403;
             return;
         }
+        var query = ctx.Request.QueryString.Value ?? "";
         if (!Anonymous.Contains(path))
         {
             var device = _pairing.ByJellyfinToken(TokenOf(ctx.Request));
-            if (device == null || _accounts.Get(device.AccountId) == null)
+            if (device == null || _accounts.Get(device.AccountId) is not { } account)
             {
                 ctx.Response.StatusCode = 401;
                 return;
             }
+            if (QualityPolicy.Find(account.MaxQuality) is { Original: false } most)
+            {
+                if (WholeFile().Match(path) is { Success: true })
+                {
+                    ctx.Response.StatusCode = 403;
+                    return;
+                }
+                if (Video().Match(path) is { Success: true } video)
+                {
+                    query = Within(ctx.Request.Query, video.Groups[1].Value, most);
+                    if (video.Groups[2].Value.StartsWith("stream", StringComparison.OrdinalIgnoreCase) && ctx.Request.Query["static"].ToString().Equals("true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ctx.Response.Redirect($"/jellyfin/Videos/{video.Groups[1].Value}/main.m3u8{query}");
+                        return;
+                    }
+                }
+            }
         }
-        using var req = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), _jellyfin.Url + path + ctx.Request.QueryString.Value);
+        using var req = new HttpRequestMessage(new HttpMethod(ctx.Request.Method), _jellyfin.Url + path + query);
         var hasBody = ctx.Request.ContentLength > 0 || ctx.Request.Headers.TransferEncoding.Count > 0;
         if (hasBody)
         {

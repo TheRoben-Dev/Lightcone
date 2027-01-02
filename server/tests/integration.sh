@@ -126,6 +126,35 @@ for how in asked stuck; do
   [ "$(docker logs lightcone-jellyfin 2>&1 | grep -c 'Startup complete')" -gt "$before" ] || fail "Jellyfin never restarted ($how)"
 done
 
+step "Library options, transcoding, limits per person and collections"
+api GET /api/admin/libraries/Movies/options >"$WORK/options.json" || fail "no library options"
+api PUT /api/admin/libraries/Movies/options -d '{"previews":false,"refreshDays":30,"sources":[{"name":"The Open Movie Database","on":true},{"name":"TheMovieDb","on":false}]}' >/dev/null || fail "library options weren't taken"
+api GET /api/admin/libraries/Movies/options | python3 -c 'import json,sys; o=json.load(sys.stdin); assert not o["previews"] and o["refreshDays"]==30 and o["watch"] and [(s["name"],s["on"]) for s in o["sources"]]==[("The Open Movie Database",True),("TheMovieDb",False)], o' || fail "library options weren't kept"
+api PUT /api/admin/libraries/Movies/options -d @"$WORK/options.json" >/dev/null || fail "library options didn't go back"
+api GET /api/admin/libraries | python3 -c 'import json,sys; assert any(l["name"]=="Movies" and l["paths"] for l in json.load(sys.stdin))' || fail "the library lost its folders"
+api GET /api/admin/transcoding >"$WORK/transcoding.json" || fail "no transcoding settings"
+api PUT /api/admin/transcoding -d '{"toneMapping":true,"toneMethod":"hable","decode":["h264","hevc10"],"threads":2,"tidy":true}' | python3 -c 'import json,sys; t=json.load(sys.stdin); assert t["toneMapping"] and t["toneMethod"]=="hable" and t["decode"]==["h264","hevc10"] and t["threads"]==2 and t["tidy"], t' || fail "transcoding settings weren't kept"
+api PUT /api/admin/transcoding -d @"$WORK/transcoding.json" >/dev/null || fail "transcoding settings didn't go back"
+shows="$(api GET /api/admin/libraries | python3 -c 'import json,sys; print(next(l["id"] for l in json.load(sys.stdin) if l["type"]=="tvshows"))')"
+lim="$(api POST /api/admin/accounts -d "{\"username\":\"limited\",\"password\":\"first-pass-1\",\"role\":\"member\",\"maxQuality\":\"2000\",\"allLibraries\":false,\"libraries\":[\"$shows\"]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "no account with limits"
+as() { curl -s -b "$WORK/limited.jar" -c "$WORK/limited.jar" -H 'Content-Type: application/json' -X "$1" "$URL$2" "${@:3}"; }
+as POST /api/login -d '{"username":"limited","password":"first-pass-1","deviceName":"CI"}' >/dev/null
+as POST /api/me/password -d '{"current":"first-pass-1","password":"second-pass-1"}' >/dev/null
+seen() { as GET /api/library/movie | python3 -c 'import json,sys; print(sum(i["sourceName"]=="Lightcone Server" for i in json.load(sys.stdin)["items"]))' 2>/dev/null; }
+as GET /api/home >/dev/null; sleep 8
+[ "$(seen)" = 0 ] || fail "someone sees movies from a library they don't have"
+api PUT "/api/admin/accounts/$lim" -d '{"allLibraries":true}' >/dev/null || fail "the limit didn't come off"
+for _ in $(seq 1 20); do [ "$(seen)" -gt 0 ] && break; sleep 1; done
+[ "$(seen)" -gt 0 ] || fail "the library didn't come back"
+api DELETE "/api/admin/accounts/$lim" >/dev/null
+film="$(api GET /api/library/movie | python3 -c 'import json,sys; print(next(i["id"] for i in json.load(sys.stdin)["items"] if i["sourceName"]=="Lightcone Server"))')"
+set="$(api POST /api/admin/collections -d "{\"name\":\"CI picks\",\"about\":\"For CI\",\"order\":\"custom\",\"titles\":[\"$film\"]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "no collection"
+api GET "/api/admin/collections/$set" | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["name"]=="CI picks" and c["order"]=="custom" and len(c["titles"])==1, c' || fail "the collection isn't right"
+code="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X DELETE "$URL/api/admin/collections/${film##*:}")"
+[ "$code" = 404 ] || fail "deleting a collection took a film's id ($code)"
+api DELETE "/api/admin/collections/$set" >/dev/null || fail "the collection didn't go"
+api GET /api/library/movie | grep -q "$film" || fail "a film went along with its collection"
+
 step "Stats API and monitor tokens"
 st="$(api GET /api/stats)"
 echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \

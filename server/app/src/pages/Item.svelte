@@ -367,6 +367,9 @@
           {#if !tv.on}<button transition:fold class="btn" onclick={() => (sharing = true)}><Icon name="people" size={18} />Share with friends</button>{/if}
           <button transition:fold class="btn" onclick={removeCollection}><Icon name="x" size={18} />Delete</button>
         {/if}
+        {#if app.isAdmin && item.id.startsWith('collection:server:') && item.sourceName.includes('Lightcone Server')}
+          <button transition:fold class="btn" onclick={() => app.navigate(`/settings/collections?edit=${encodeURIComponent(item!.id)}`)}><Icon name="edit" size={18} />Edit</button>
+        {/if}
         {#if app.isAdmin && item.sourceName === 'Lightcone Server' && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
           <button transition:fold class="btn round" onclick={() => { fixing = true; }} aria-label="Edit" title="Fix match, details, artwork">
             <Icon name="edit" size={19} />

@@ -130,6 +130,8 @@ public sealed class Streams : IDisposable
         public required string Mode { get; init; }
         public required string Dir { get; init; }
         public required string Input { get; init; }
+        /// <summary>The film's own file when <see cref="Input"/> is a conversion of it: that one has no subtitles.</summary>
+        public string? File { get; init; }
         public string? RemoteBase { get; init; }
         public Process? Ffmpeg { get; set; }
         public DateTime LastUsed { get; set; } = DateTime.UtcNow;
@@ -422,6 +424,9 @@ public sealed class Streams : IDisposable
     /// <summary>Items the library doesn't know (trailers and other extras).</summary>
     public Func<string, MediaItem?>? Fallback { get; set; }
 
+    /// <summary>The best quality this person may have (a QualityPolicy id), or null.</summary>
+    public Func<string?>? Limit { get; set; }
+
     public async Task<PlayResponse?> StartAsync(PlayRequest req, string device, CancellationToken ct)
     {
         var item = _host.Library.Find(req.Id) ?? Fallback?.Invoke(req.Id);
@@ -460,7 +465,17 @@ public sealed class Streams : IDisposable
     }
 
     private Quality QualityFor(PlayRequest req, MediaItem item) =>
-        QualityPolicy.Find(req.Quality ?? (_host.Library.IsRemote(item) ? _host.Settings.QualityAway : _host.Settings.Quality));
+        Within(QualityPolicy.Find(req.Quality ?? (_host.Library.IsRemote(item) ? _host.Settings.QualityAway : _host.Settings.Quality)), Limit?.Invoke(), ProbeOf(item.Id)?.Bitrate ?? 0);
+
+    /// <summary>A quality with someone's limit on it. A file that is smaller than the limit still plays as it is.</summary>
+    /// <param name="bitrate">The file's bits per second; 0 when that isn't known.</param>
+    internal static Quality Within(Quality q, string? limit, long bitrate)
+    {
+        var most = QualityPolicy.Find(limit);
+        return most.Original ? q
+            : q.Original ? bitrate > 0 && bitrate <= most.Kbps * 1000L ? q : most
+            : q.Kbps <= most.Kbps ? q : most;
+    }
 
     private async Task<PlayResponse?> StartAsync(PlayRequest req, MediaItem item, string url, TrackChoice? choice, double delay, string device, CancellationToken ct)
     {
@@ -487,7 +502,7 @@ public sealed class Streams : IDisposable
         // Probe failures: let the server convert, or play the file as is.
         if (probe == null)
         {
-            var conv = source?.StreamUrl(item, QualityPolicy.Find("20000"));
+            var conv = source?.StreamUrl(item, Within(QualityPolicy.Find("20000"), Limit?.Invoke(), 0));
             return conv == null
                 ? null
                 : Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = conv, RemoteBase = BaseOf(conv) },
@@ -510,8 +525,8 @@ public sealed class Streams : IDisposable
         // A lower quality was asked for (away from home): the media server converts when it can.
         if (lavfi == null && !quality.Original && source != null && await source.StreamUrlAsync(item, quality, audio?.Index, ct) is { } q)
         {
-            return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = q, RemoteBase = BaseOf(q) },
-                $"/stream/{id}/p?u={B64(q)}", 0, duration, audio?.Index, probe.Audio, [], markers, $"Converted by {source.Name} to {quality.Label}.");
+            return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = q, File = url, Subtitles = probe.Subtitles, RemoteBase = BaseOf(q) },
+                $"/stream/{id}/p?u={B64(q)}", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, $"Converted by {source.Name} to {quality.Label}.");
         }
 
         if (lavfi == null && af == "" && videoOk && !req.Hls && DirectOk(probe, audio, caps) is { } contentType)
@@ -520,10 +535,10 @@ public sealed class Streams : IDisposable
             return Register(s, $"/stream/{id}/direct", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers, "Direct play: the file as it is.");
         }
 
-        if (lavfi == null && !videoOk && source != null && await source.StreamUrlAsync(item, QualityPolicy.Find("20000"), audio?.Index, ct) is { } conv2)
+        if (lavfi == null && !videoOk && source != null && await source.StreamUrlAsync(item, Within(QualityPolicy.Find("20000"), Limit?.Invoke(), 0), audio?.Index, ct) is { } conv2)
         {
-            return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = conv2, RemoteBase = BaseOf(conv2) },
-                $"/stream/{id}/p?u={B64(conv2)}", 0, duration, audio?.Index, probe.Audio, [], markers,
+            return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "server", Dir = dir, Input = conv2, File = url, Subtitles = probe.Subtitles, RemoteBase = BaseOf(conv2) },
+                $"/stream/{id}/p?u={B64(conv2)}", 0, duration, audio?.Index, probe.Audio, probe.Subtitles, markers,
                 $"This device can't decode {probe.VideoCodec.ToUpperInvariant()}, so {source.Name} converts it to H.264.");
         }
 
@@ -958,7 +973,7 @@ public sealed class Streams : IDisposable
         if (!File.Exists(file))
         {
             var psi = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardError = true };
-            foreach (var x in new[] { "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", s.Input, "-map", $"0:{index}", "-c:s", track.Image ? "copy" : "ass", "-f", track.Image ? "sup" : "ass", file + ".tmp" })
+            foreach (var x in new[] { "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", s.File ?? s.Input, "-map", $"0:{index}", "-c:s", track.Image ? "copy" : "ass", "-f", track.Image ? "sup" : "ass", file + ".tmp" })
             {
                 psi.ArgumentList.Add(x);
             }

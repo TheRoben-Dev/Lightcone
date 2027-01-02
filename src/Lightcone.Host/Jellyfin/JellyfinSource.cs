@@ -20,6 +20,7 @@ public sealed class JellyfinSource : IMediaSource
     private readonly object _gate = new();
     private readonly JellyfinServerEntry _entry;
     private IReadOnlyList<MediaItem> _items = [];
+    private IReadOnlyList<ServerCollection> _sets = [];
     private Dictionary<string, PlexState> _state = new();
     private readonly Dictionary<string, IReadOnlyList<Marker>> _markers = new();
     private readonly Dictionary<string, SeekPreview> _previews = new();
@@ -397,6 +398,17 @@ public sealed class JellyfinSource : IMediaSource
         return list;
     }
 
+    public IReadOnlyList<ServerCollection> ServerCollections
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _sets;
+            }
+        }
+    }
+
     public bool Remote => !Lightcone.Playback.QualityPolicy.IsLocal(Url);
 
     /// <summary>Jellyfin's transcoder: HLS (streaming) or one MP4 file (downloads), H.264 + AAC.</summary>
@@ -626,10 +638,11 @@ public sealed class JellyfinSource : IMediaSource
     {
         try
         {
-            var (items, state) = await FetchAsync(ct);
+            var (items, state, boxSets) = await FetchAsync(ct);
             lock (_gate)
             {
                 _items = items;
+                _sets = boxSets;
                 _state = state;
             }
             Online = true;
@@ -653,7 +666,7 @@ public sealed class JellyfinSource : IMediaSource
 
     private const string Fields = "Overview,Genres,DateCreated,OfficialRating,CommunityRating,ProviderIds,RecursiveItemCount,ProductionLocations";
 
-    private async Task<(IReadOnlyList<MediaItem>, Dictionary<string, PlexState>)> FetchAsync(CancellationToken ct)
+    private async Task<(IReadOnlyList<MediaItem>, Dictionary<string, PlexState>, IReadOnlyList<ServerCollection>)> FetchAsync(CancellationToken ct)
     {
         var user = _entry.UserId;
         var raw = new List<JsonElement>();
@@ -694,7 +707,8 @@ public sealed class JellyfinSource : IMediaSource
             }
             // Box sets → each title's collections.
             var collections = new Dictionary<string, List<string>>();
-            var sets = await _client.GetJsonAsync($"{Url}/Users/{user}/Items?IncludeItemTypes=BoxSet&Recursive=true", _entry.Token, ct, TimeSpan.FromSeconds(30));
+            var boxSets = new List<ServerCollection>();
+            var sets = await _client.GetJsonAsync($"{Url}/Users/{user}/Items?IncludeItemTypes=BoxSet&Recursive=true&Fields=Overview,DisplayOrder", _entry.Token, ct, TimeSpan.FromSeconds(30));
             docs.Add(sets);
             foreach (var set in Array(sets.RootElement, "Items").Take(300))
             {
@@ -703,13 +717,17 @@ public sealed class JellyfinSource : IMediaSource
                     continue;
                 }
                 using var members = await _client.GetJsonAsync($"{Url}/Users/{user}/Items?ParentId={setId}", _entry.Token, ct, TimeSpan.FromSeconds(20));
+                var inside = new List<string>();
                 foreach (var m in Array(members.RootElement, "Items"))
                 {
                     if (JellyfinClient.Str(m, "Id") is { } mid)
                     {
+                        inside.Add($"{Id}:{mid}");
                         (collections.TryGetValue(mid, out var l) ? l : collections[mid] = []).Add(setName);
                     }
                 }
+                boxSets.Add(new ServerCollection(setName, JellyfinClient.Str(set, "Overview"), null,
+                    JellyfinClient.Str(set, "DisplayOrder") == "SortName" ? CollectionOrder.Title : CollectionOrder.Release, false, inside) { Key = setId });
             }
             var items = new List<MediaItem>();
             var state = new Dictionary<string, PlexState>();
@@ -731,7 +749,7 @@ public sealed class JellyfinSource : IMediaSource
                 items.Add(item);
                 state[item.Id] = StateOf(m);
             }
-            return (items, state);
+            return (items, state, boxSets);
         }
         finally
         {
@@ -887,7 +905,7 @@ public sealed class JellyfinSource : IMediaSource
 
     // ---- cache ----
 
-    private sealed record CacheModel(List<MediaItem> Items, Dictionary<string, PlexState> State);
+    private sealed record CacheModel(List<MediaItem> Items, Dictionary<string, PlexState> State, List<ServerCollection>? Sets = null);
 
     private void LoadCache()
     {
@@ -896,6 +914,7 @@ public sealed class JellyfinSource : IMediaSource
             if (File.Exists(_cacheFile) && JsonSerializer.Deserialize<CacheModel>(File.ReadAllText(_cacheFile)) is { } c)
             {
                 _items = c.Items;
+                _sets = c.Sets ?? [];
                 _state = c.State;
                 Status = "Offline, showing what was saved";
             }
@@ -913,7 +932,7 @@ public sealed class JellyfinSource : IMediaSource
             CacheModel model;
             lock (_gate)
             {
-                model = new CacheModel(_items.ToList(), new Dictionary<string, PlexState>(_state));
+                model = new CacheModel(_items.ToList(), new Dictionary<string, PlexState>(_state), _sets.ToList());
             }
             Directory.CreateDirectory(Path.GetDirectoryName(_cacheFile)!);
             var tmp = _cacheFile + ".tmp";

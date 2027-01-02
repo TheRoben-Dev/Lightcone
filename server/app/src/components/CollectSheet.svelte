@@ -1,7 +1,7 @@
 <script lang="ts">
   // Collections of your own: tick the ones a title belongs in, or start a new one with it.
   import { fold } from '../lib/motion';
-  import { api, type MyCollection } from '../lib/api';
+  import { api, post, type MyCollection } from '../lib/api';
   import { get } from '../lib/api';
   import { listsApi, socialPaths, type SharedList } from '../lib/social.svelte';
   import { tv } from '../lib/tv';
@@ -30,8 +30,26 @@
       busy = false;
     }
   }
+  // Admins: the ones everyone sees.
+  type Common = { id: string; name: string; count: number; has: boolean };
+  let common = $state.raw<Common[]>([]);
+  async function put(c: Common) {
+    if (!item || busy) return;
+    busy = true;
+    try {
+      await post(`/api/admin/collections/${c.id}/titles`, { id: item.id, on: !c.has });
+      common = common.map((x) => (x.id === c.id ? { ...x, has: !c.has, count: x.count + (c.has ? -1 : 1) } : x));
+      app.dirty++;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      busy = false;
+    }
+  }
   $effect(() => {
     if (!item) return;
+    common = [];
+    if (app.isAdmin && item.sourceName === 'Lightcone Server') get<Common[]>(`/api/admin/collections?item=${encodeURIComponent(item.id)}`).then((l) => (common = l)).catch(() => {});
     inList = {};
     if (!tv.on) get<SharedList[]>(socialPaths.lists()).then((l) => (shared = l.filter((x) => x.mayAdd))).catch(() => {});
     mine = null;
@@ -79,6 +97,12 @@
     {/each}
     {#if mine && !mine.length}<p transition:fold class="dim">No collections yet. Give your first one a name.</p>{/if}
   </div>
+  {#if common.length}
+    <h3 class="dim">For everyone</h3>
+    <div class="list">
+      {#each common as c (c.id)}<button class="opt" role="checkbox" aria-checked={c.has} disabled={busy} onclick={() => put(c)}><span class="box" class:on={c.has}>{#if c.has}<Icon name="check" size={16} />{/if}</span><span class="n" translate="no">{c.name}</span><span class="dim small">{c.count}</span></button>{/each}
+    </div>
+  {/if}
   {#if shared.length}
     <h3 class="dim">Shared lists</h3>
     <div class="list">

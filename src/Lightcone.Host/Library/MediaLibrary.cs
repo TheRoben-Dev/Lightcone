@@ -162,6 +162,9 @@ public sealed partial class MediaLibrary
     /// <summary>The id a title has now, for one from before it was moved (an old link, say). Null when it wasn't.</summary>
     public Func<string, string?>? Moved { get; set; }
 
+    /// <summary>The order someone picked for a server's collection, by its id there: by hand, with its titles' ids on that server, or by year or name. For servers that don't keep one.</summary>
+    public Func<string, (CollectionOrder Order, IReadOnlyList<string> Titles)?>? Arranged { get; set; }
+
     // Every item by id, first source wins (rebuilt when sources change): Find is called per item
     // in loops (an episode's show), which was a scan of the whole library each time.
     private volatile Dictionary<string, MediaItem>? _byId;
@@ -970,11 +973,18 @@ public sealed partial class MediaLibrary
             var first = info.Select(m => m.Meta).FirstOrDefault();
             IEnumerable<MediaItem> members = fromInfo.Concat(fromTags);
             var keepOrder = false;
-            if (first?.Order == CollectionOrder.Custom && fromInfo.Count > 0)
+            var picked = info.Select(m => m.Meta.Key is { } key ? Arranged?.Invoke(key) : null).FirstOrDefault(a => a != null);
+            if (picked is { Order: CollectionOrder.Custom } arranged)
+            {
+                var place = arranged.Titles.Select((id, n) => (id, n)).DistinctBy(x => x.id).ToDictionary(x => x.id, x => x.n);
+                members = members.OrderBy(m => place.GetValueOrDefault(m.Id[(m.Id.LastIndexOf(':') + 1)..], int.MaxValue)).ThenBy(m => m.Year ?? int.MaxValue);
+                keepOrder = true;
+            }
+            else if (picked == null && first?.Order == CollectionOrder.Custom && fromInfo.Count > 0)
             {
                 keepOrder = true;  // the server's order, then any tagged title it didn't list
             }
-            else if (first?.Order == CollectionOrder.Title)
+            else if ((picked?.Order ?? first?.Order) == CollectionOrder.Title)
             {
                 members = members.OrderBy(m => SortTitle(m.Title), StringComparer.CurrentCultureIgnoreCase);
                 keepOrder = true;
@@ -1181,6 +1191,9 @@ public sealed partial class MediaLibrary
             .ThenBy(c => c.Members.Count)
             .Select(c => c.Item).ToList();
     }
+
+    /// <summary>Where a server's collection with this name is found here.</summary>
+    public static string ServerCollectionId(string name) => ServerPrefix + Slug(name);
 
     private static string Slug(string s) =>
         new string(s.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');

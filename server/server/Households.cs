@@ -113,13 +113,14 @@ public sealed class Households
         host.Library.Moved = id => id.LastIndexOf(':') is var at and > 0 && Moved?.Invoke(id[(at + 1)..]) is { } now ? id[..(at + 1)] + now : null;
         Opened?.Invoke(host.Library);
         var extras = new Extras();
-        var h = new Household
+        Household? h = null;
+        h = new Household
         {
             Account = account,
             Host = host,
             Map = new Mapper(host, _images),
             Extras = extras,
-            Streams = new Streams(host, opts, _http) { Fallback = extras.Find },
+            Streams = new Streams(host, opts, _http) { Fallback = extras.Find, Limit = () => h?.Account.MaxQuality },
             Cinema = new Cinema(host),
             Options = opts,
         };

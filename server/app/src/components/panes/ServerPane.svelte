@@ -9,6 +9,7 @@
   import { fmtBytes } from '../../lib/uploads.svelte';
   import Icon from '../Icon.svelte';
   import Choice from '../Choice.svelte';
+  import Transcoding from '../Transcoding.svelte';
   import Sheet from '../Sheet.svelte';
   import SubtitleSetup from '../SubtitleSetup.svelte';
   import GifSetup from '../GifSetup.svelte';
@@ -267,6 +268,7 @@
         options={hwOptions}
         onchange={setHw}
       />
+      <Transcoding hardware={info.hwAccel} />
     </div>
     <p transition:fold class="dim small note">Metadata comes from TMDB in {info.language.toUpperCase()}-{info.country}. Change it by running the installer again on the server.</p>
   {/if}
