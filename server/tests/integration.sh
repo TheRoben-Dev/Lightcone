@@ -375,6 +375,7 @@ api DELETE "/api/admin/item/${two##*:}?password=ci-password-1" || fail "the film
 
 step "Storage access: a NAS share connected read-only, then closed by the NAS itself"
 # A real SMB share on this machine plays the NAS.
+sed -i '/[[:space:]]\/mnt[[:space:]]/d' /etc/fstab; systemctl daemon-reload   # the runner lists a disk for /mnt that it doesn't have
 apt-get update -qq >/dev/null 2>&1 || true
 apt-get install -y -qq samba >"$WORK/apt.log" 2>&1 || { tail -5 "$WORK/apt.log"; fail "samba didn't install"; }
 modprobe cifs 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >"$WORK/apt.log" 2>&1 && modprobe cifs; } || { tail -5 "$WORK/apt.log"; fail "this kernel has no cifs"; }
