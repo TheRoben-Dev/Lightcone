@@ -100,7 +100,8 @@ lightcone-server restart | update | backup [file] | restore <file> | uninstall [
 
 Updates also run from Settings › Updates; a version that doesn't start is rolled back. Updates are
 found through `versions.json` on the `server-install` release, which each release refreshes; GitHub's API, with its
-60 requests an hour per network, is only used when that file can't be read.
+60 requests an hour per network, is only used when that file can't be read. Once the new version answers, older `lightcone-server` images are removed,
+except the version before it and any image a container still uses.
 
 ## How it fits together
 

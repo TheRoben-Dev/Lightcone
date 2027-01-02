@@ -271,6 +271,7 @@ systemctl restart lightcone-host
 # ---------------------------------------------------------------- 7. start
 say "Starting Lightcone Server"
 cd "$INSTALL"
+BEFORE="$(docker inspect -f '{{.Config.Image}}' lightcone-server 2>/dev/null | sed -n 's/.*:\([^:/]*\)$/\1/p' || true)"
 if [ -z "$IMAGE" ] || [ "$IMAGE" = ghcr.io/theroben-dev/lightcone-server ]; then
   docker compose pull -q || die "Couldn't download the Lightcone Server image."
 fi
@@ -286,6 +287,7 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 curl -fs "http://127.0.0.1:$PORT/api/hello" >/dev/null 2>&1 || die "Lightcone Server didn't start. See: lightcone-server logs"
+"$INSTALL/lightcone-server" clean-images "$BEFORE" || true   # older images; the version before this one stays
 
 echo
 printf '\033[1;35m  Lightcone Server %s is running.\033[0m\n' "$VERSION"
