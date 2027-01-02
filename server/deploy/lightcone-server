@@ -20,6 +20,39 @@ clean_leftovers() {
 }
 running() { docker inspect -f '{{.Config.Image}}' lightcone-server 2>/dev/null | sed -n 's/.*:\([^:/]*\)$/\1/p'; }
 
+# answers: waits up to two minutes for the site itself, not just its container, to be up.
+answers() {
+  local port; port="$(envval LIGHTCONE_PORT)"
+  for _ in $(seq 60); do
+    curl -fs --noproxy 127.0.0.1 -m 5 "http://127.0.0.1:${port:-8650}/api/hello" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# clean_images <version before the update>: removes Lightcone Server's older images. Stays: the version that runs now,
+# the one before it (to go back to), every image a container uses, stopped ones too, and anything that isn't a
+# version of IMAGE_REPO. In doubt it removes nothing; the next update tries again.
+IMAGE_REPO="ghcr.io/theroben-dev/lightcone-server"
+clean_images() {
+  local before="${1:-}" now ids="" used="" list ref id tag
+  now="$(running)"
+  [ "$(envval LIGHTCONE_IMAGE)" = "$IMAGE_REPO" ] && [ -n "$now" ] && [ -n "$before" ] && [ "$before" != "$now" ] || return 0
+  ids="$(docker ps -aq --no-trunc)" && [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086 # one argument per container
+  used="$(docker inspect -f '{{.Image}} {{.Config.Image}}' $ids)" || return 0
+  list="$(docker image ls -a --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' "$IMAGE_REPO")" || return 0
+  while read -r ref id; do
+    case "$ref" in "$IMAGE_REPO":*) tag="${ref##*:}" ;; *) continue ;; esac
+    [ "$tag" != "$now" ] && [ "$tag" != "$before" ] || continue
+    if [ "$tag" = "<none>" ]; then ref="$id"
+    elif ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-test\.[0-9]+)?$ ]]; then continue; fi
+    case " ${used//$'\n'/ } " in *" $id "*|*" $ref "*) continue ;; esac
+    # Never with --force: Docker then refuses an image that came into use in the meantime.
+    if docker image rm "$ref" >/dev/null 2>&1; then echo "Removed the old image ${tag/<none>/without a version}."; fi
+  done <<< "$list"
+}
+
 # newest_version <stable|test> <installed version>: prints the version to run, never an older one than installed.
 # Asks versions.json on the rolling server-install release, which isn't under GitHub's API limit (60 requests an
 # hour for a whole network); the API is only the way out when that file can't be read. GitHub lists releases in no
@@ -155,6 +188,7 @@ r = json.loads(s.makefile().readline()); print(r.get("error") or "Installing " +
     need_root "$cmd"
     install -m 755 "$INSTALL/lightcone-server" /usr/local/bin/lightcone-server 2>/dev/null || true
     clean_leftovers
+    before="$(running)" || true   # no container yet: nothing to go back to
     if ! dc pull --quiet || ! dc up -d --remove-orphans; then
       echo "Update failed; going back to the previous stack." >&2
       for f in .env compose.yml lightcone-host.py lightcone-server; do
@@ -173,7 +207,13 @@ r = json.loads(s.makefile().readline()); print(r.get("error") or "Installing " +
     fi
     say "Lightcone Server is on $(envval LIGHTCONE_TAG)."
     systemctl restart lightcone-host || true
-    docker image prune -f >/dev/null 2>&1 || true
+    if answers; then clean_images "$before" || true
+    else echo "The site doesn't answer yet, so the older images stay." >&2; fi
+    ;;
+  clean-images)
+    # Run by install.sh once the new version answers, with the version that ran before it.
+    need_root "$cmd"
+    clean_images "${1:-}" || true
     ;;
   apply-compose)
     # After a folder is added or removed: recreate the containers with the new mounts.
