@@ -227,6 +227,8 @@ export const table: Record<string, string> = {
   "Top rated movies": "Filmer med högst betyg",
   "Top rated shows": "Serier med högst betyg",
   "See who gave them": "Se vem som gav dem",
+  "Your awards": "Dina utmärkelser",
+  "from": "från",
   "The clip is on your page too": "Klippet finns på din sida också",
   "It stays off your page": "Det hålls utanför din sida",
   "You’re off the clip": "Du är borttagen från klippet",
@@ -1707,6 +1709,8 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
+  "{0} of them": "{0} stycken",
+  "and {0} more": "och {0} till",
   "{0} new awards": "{0} nya utmärkelser",
   // Watch parties
   "went to {0}": "gick till {0}",

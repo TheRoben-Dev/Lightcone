@@ -119,6 +119,13 @@ public static partial class Talk
 
         app.MapGet("/api/awards", (HttpContext ctx) => Results.Ok(Mine(ctx)));
 
+        // The ones you were given, for your Scrapbook. Only your own.
+        app.MapGet("/api/awards/got", (HttpContext ctx) =>
+        {
+            var me = Me(ctx).Id;
+            return Results.Ok(s.Awards.All.Where(a => a.To == me).OrderByDescending(a => a.At).Select(a => new { a.Id, a.Kind, a.At, by = s.Accounts.Get(a.From)?.Name }));
+        });
+
         app.MapPost("/api/awards", (HttpContext ctx, AwardBody b) =>
         {
             var me = Me(ctx);
