@@ -46,7 +46,7 @@
       <span class="star"><Star fill={fillOf(shown, n)} />
         {#each [2 * n - 1, 2 * n] as p (p)}
           <!-- A pointer is handled by the row: a click with a detail is its echo. -->
-          <button class="h" role="radio" aria-checked={p === value} aria-label={p === 2 ? '1 star' : `${starsOf(p)} stars`} {disabled} onclick={(e) => { if (!e.detail) onrate(p); }}></button>
+          <button type="button" class="h" role="radio" aria-checked={p === value} aria-label={p === 2 ? '1 star' : `${starsOf(p)} stars`} {disabled} onclick={(e) => { if (!e.detail) onrate(p); }}></button>
         {/each}
       </span>
     {/each}

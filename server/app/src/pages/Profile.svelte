@@ -18,6 +18,7 @@
   import Icon from '../components/Icon.svelte';
   import AwardArt from '../components/AwardArt.svelte';
   import ListTile from '../components/ListTile.svelte';
+  import GuessPanel from '../components/GuessPanel.svelte';
   import TastePanel from '../components/TastePanel.svelte';
   import { awardOf } from '../lib/awards.svelte';
   import SceneTile from '../components/SceneTile.svelte';
@@ -141,6 +142,7 @@
         </section>
       {/if}
       {#if page.taste && !p.me}<TastePanel taste={page.taste} name={p.name} />{/if}
+      {#if page.guesses}<GuessPanel rate={page.guesses} />{/if}
       {#if page.awards?.length}
         <section in:appear>
           <h2 class="label">Awards</h2>

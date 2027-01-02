@@ -160,6 +160,13 @@ public static class NoticesApi
                 picture = SocialApi.Poster(s, n.Poster);
                 url = "/item/" + Uri.EscapeDataString(n.About);
                 break;
+            case "guess":
+                if (s.Guesses.Get(n.About) is not { Rating: > 0 } guess || guess.From != me.Id)
+                {
+                    return null;
+                }
+                (title, picture, text, url) = (guess.Title, SocialApi.Poster(s, guess.Poster), GuessesApi.Words(guess), "/messages/" + guess.To);
+                break;
             case "ready" or "declined":
                 url = "/item/" + Uri.EscapeDataString(n.About);
                 break;

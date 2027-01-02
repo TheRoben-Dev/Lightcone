@@ -16,6 +16,9 @@
   import { joinParty } from '../lib/party.svelte';
   import { swiping } from '../lib/swipe.svelte';
   import Cover from './Cover.svelte';
+  import { guessApi, type Ahead } from '../lib/guesses';
+  import GuessCard from './GuessCard.svelte';
+  import GuessRow from './GuessRow.svelte';
   import GifPicker from './GifPicker.svelte';
   import HouseArt from './HouseArt.svelte';
   import HouseRow from './HouseRow.svelte';
@@ -57,6 +60,7 @@
       loaded = true;
       error = '';
       onmet(now.with);
+      name = now.with.name;
       see();
       if (end || first) await tick().then(toEnd);
     } catch (e) {
@@ -158,7 +162,16 @@
   const draft = messages.drafts[who];
   let text = $state(draft?.text ?? '');
   let item = $state.raw(draft?.item ?? null);
-  $effect(() => { messages.drafts[who] = { text, item }; });
+  let guess = $state(draft?.guess ?? 0);
+  let name = $state(had?.with.name ?? '');
+  /** Whether a guess goes with the title that is picked. */
+  let ahead = $state.raw<Ahead[string] | null>(null);
+  $effect(() => {
+    const id = item?.id;
+    ahead = null;
+    if (id) guessApi.ahead(id).then((a) => { if (item?.id === id) ahead = a[who] ?? null; }).catch(() => {});
+  });
+  $effect(() => { messages.drafts[who] = { text, item, guess }; });
   let picking = $state(false);
   let partying = $state(false);
   let field = $state<HTMLTextAreaElement | null>(null);
@@ -177,9 +190,11 @@
     const p: Sending = {
       id: `mine-${opened}-${++count}`, mine: true, at: new Date().toISOString(), text: text.trim(), item, state: 'sending',
       title: item && { name: item.title, kind: item.kind, year: item.year, poster: item.poster, url: '' },
+      guess: item && guess ? { id: '', state: 'open', points: guess, rating: 0, had: false } : null,
     };
     text = '';
     item = null;
+    guess = 0;
     put(p);
     field?.focus({ preventScroll: true });
   }
@@ -196,7 +211,7 @@
   }
   async function deliver(p: Sending) {
     try {
-      const m = await messagesApi.send(who, { text: p.text ?? '', itemId: p.item?.id, gif: p.gif ?? undefined, key: p.id });
+      const m = await messagesApi.send(who, { text: p.text ?? '', itemId: p.item?.id, guess: p.guess?.points, gif: p.gif ?? undefined, key: p.id });
       const end = atEnd();
       list = [...list.filter((x) => x.id !== m.id), m];
       pending = pending.filter((x) => x.id !== p.id);
@@ -208,7 +223,7 @@
       pending = pending.map((x) => (x.id === p.id ? { ...x, state: 'failed' } : x));
       // Nobody is looking any more: it waits in the box for next time.
       const d = messages.drafts[who];
-      if (gone && !p.gif && !d?.text && !d?.item) messages.drafts[who] = { text: p.text ?? '', item: p.item };
+      if (gone && !p.gif && !d?.text && !d?.item) messages.drafts[who] = { text: p.text ?? '', item: p.item, guess: p.guess?.points };
     }
     if (!loading && !pending.some((x) => x.state === 'sending')) catchUp();
   }
@@ -276,6 +291,7 @@
           </button>
           {#if !m.text}{@render react(m)}{/if}
           </div>
+          {#if m.guess}<GuessCard guess={m.guess} mine={m.mine} {name} title={m.title} />{/if}
           {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
         {#if m.swipe}<span class="party"><Icon name="heart" size={16} />{m.swipe.open ? 'Find something to watch together' : 'This round is over'}{#if m.swipe.open}<button class="btn primary small" onclick={() => { messages.close(); void swiping.join(m.swipe!.id); }}>Swipe</button>{/if}</span>{/if}
@@ -302,7 +318,8 @@
   {#if may}
     <form onsubmit={send}>
       {#if item}
-        <div transition:fold class="picked"><span class="pic">{#if item.poster}<Cover src={item.poster} />{/if}</span><b translate="no">{item.title}</b><button type="button" class="btn round ghost" onclick={() => (item = null)} aria-label="Remove"><Icon name="x" size={17} /></button></div>
+        <div transition:fold class="picked"><span class="pic">{#if item.poster}<Cover src={item.poster} />{/if}</span><b translate="no">{item.title}</b><button type="button" class="btn round ghost" onclick={() => { item = null; guess = 0; }} aria-label="Remove"><Icon name="x" size={17} /></button></div>
+        {#if ahead}<div transition:fold class="guessing"><GuessRow {name} {ahead} ask bind:value={guess} /></div>{/if}
       {/if}
       <div class="row">
         <button type="button" class="btn round ghost" onclick={() => (picking = true)} aria-label="Add a movie or show" title="Add a movie or show"><Icon name="film" size={20} /></button>
@@ -319,7 +336,7 @@
   {/if}
   {#await show then Show}{#if Show}<div class="air"><Show bus={air} shaken={() => box} /></div>{/if}{/await}
 </div>
-<TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
+<TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; guess = 0; picking = false; field?.focus({ preventScroll: true }); }} />
 <TitlePicker open={partying} title="Watch together" party={[who]} onswipe={messages.close} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
 
 <style>
@@ -369,6 +386,7 @@
   .under button { min-height: 30px; padding: 0 2px; color: var(--accent-text); font-weight: 600; font-size: 13px; }
   form { flex: none; padding-top: 8px; border-top: 1px solid var(--line); }
   .picked { display: flex; align-items: center; gap: 10px; padding-bottom: 8px; }
+  .guessing { padding-bottom: 6px; }
   .picked .pic { width: 30px; border-radius: 4px; }
   .picked b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 600; }
   .row { display: flex; align-items: flex-end; gap: 6px; }
