@@ -2,10 +2,11 @@
   // What you and one person wrote, with the box to write in under it. Movies and shows are cards that open.
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/store.svelte';
-  import { get } from '../lib/api';
+  import { ApiError, get } from '../lib/api';
   import { fit } from '../lib/actions';
   import { fresh, peek } from '../lib/cache';
   import { clock, locale } from '../lib/i18n.svelte';
+  import { live } from '../lib/live';
   import { messages, messagesApi, type Chat, type Draft, type Message, type News } from '../lib/messages.svelte';
   import type { By } from '../lib/social.svelte';
   import { appear, fold } from '../lib/motion';
@@ -37,7 +38,7 @@
     loading = true;
     again = false;
     try {
-      const got = await fresh<Chat>(path);
+      const got = await fresh<Chat>(path, 10_000);
       if (!got || gone || again) return;
       const now = got.data, end = atEnd(), first = !loaded;
       // What was read further back stays, as long as it joins up with the latest part.
@@ -59,7 +60,7 @@
   }
   const catchUp = () => { if (again && !gone) void load(); };
   function hear(n: News) {
-    if (n.with !== null && n.with !== who) return;
+    if (n.with !== who) return;
     const m = n.message;
     // A title sent again takes the place of the first, so that one is looked up.
     if (!m || m.mine || m.title || !loaded) return void load();
@@ -79,7 +80,7 @@
   }
   $effect(() => {
     untrack(() => { if (had) onmet(had.with); toEnd(); });
-    const deaf = messages.listen(hear), stop = untrack(() => messages.keepLooking(() => void load(), 3000));
+    const deaf = live.on('chat', hear), stop = untrack(() => live.keepLooking(() => void load(), 3000));
     return () => { gone = true; deaf(); stop(); };
   });
 
@@ -114,12 +115,13 @@
   let pending = $state.raw<Sending[]>([]);
   const all = $derived<(Message & { state?: Sending['state'] })[]>([...list, ...pending]);
   let line = Promise.resolve();
+  const opened = Math.random().toString(36).slice(2, 12);
   let count = 0;
   function send(e: Event) {
     e.preventDefault();
     if (!text.trim() && !item) return;
     const p: Sending = {
-      id: `mine-${++count}`, mine: true, at: new Date().toISOString(), text: text.trim(), item, state: 'sending',
+      id: `mine-${opened}-${++count}`, mine: true, at: new Date().toISOString(), text: text.trim(), item, state: 'sending',
       title: item && { name: item.title, kind: item.kind, year: item.year, poster: item.poster, url: '' },
     };
     pending = [...pending, p];
@@ -131,7 +133,7 @@
   }
   async function deliver(p: Sending) {
     try {
-      const m = await messagesApi.send(who, { text: p.text ?? '', itemId: p.item?.id });
+      const m = await messagesApi.send(who, { text: p.text ?? '', itemId: p.item?.id, key: p.id });
       const end = atEnd();
       list = [...list.filter((x) => x.id !== m.id), m];
       pending = pending.filter((x) => x.id !== p.id);
@@ -139,7 +141,7 @@
       if (m.title || loading) again = true;
       if (end) void tick().then(toEnd);
     } catch (err) {
-      app.notify((err as Error).message, 'error');
+      app.notify(err instanceof ApiError ? err.message : 'Your message wasn’t sent. The server can’t be reached.', 'error');
       pending = pending.map((x) => (x.id === p.id ? { ...x, state: 'failed' } : x));
       // Nobody is looking any more: it waits in the box for next time.
       const d = messages.drafts[who];

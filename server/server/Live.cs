@@ -6,13 +6,13 @@ using Microsoft.Extensions.Options;
 
 namespace Lightcone.Web;
 
-/// <param name="With">The other person in the chat.</param>
-/// <param name="New">The message that was written; null when something else about the chat changed (read, deleted).</param>
-public sealed record LiveNews(string With, Message? New);
+/// <param name="Name">What the page listens for.</param>
+/// <param name="Data">Made for whoever gets it, in their own library. Null: not for them.</param>
+public sealed record LiveNews(string Name, Func<Account, object?> Data);
 
 /// <summary>
-/// Open windows of the site, by account. Each holds one connection (server-sent events) over which messages reach it
-/// the moment they are written.
+/// Open windows of the site, by account. Each holds one connection (server-sent events) over which news, such
+/// as a message, reaches it the moment it happens.
 /// </summary>
 public sealed class Live
 {
@@ -28,8 +28,10 @@ public sealed class Live
 
     public void Leave(Channel<LiveNews> c) => _open.TryRemove(c, out _);
 
-    public void Tell(string accountId, LiveNews news)
+    /// <summary>Sends it to all of someone's open windows.</summary>
+    public void Send(string accountId, string name, Func<Account, object?> data)
     {
+        var news = new LiveNews(name, data);
         foreach (var (c, who) in _open)
         {
             if (who == accountId)
@@ -37,13 +39,6 @@ public sealed class Live
                 c.Writer.TryWrite(news);
             }
         }
-    }
-
-    /// <summary>Something in the chat changed, for both of them.</summary>
-    public void TellBoth(string a, string b, Message? m = null)
-    {
-        Tell(a, new LiveNews(b, m));
-        Tell(b, new LiveNews(a, m));
     }
 }
 
@@ -90,10 +85,9 @@ public static class LiveApi
                 {
                     await Write("beat", "{}");
                 }
-                else if (n.New == null || MessagesApi.Shows(account, n.New))
+                else if (n.Data(account) is { } data)
                 {
-                    var data = new { with = n.With, message = n.New == null ? null : MessagesApi.Dto(s, account, n.New) };
-                    await Write("chat", JsonSerializer.Serialize(data, json.Value.SerializerOptions));
+                    await Write(n.Name, JsonSerializer.Serialize(data, json.Value.SerializerOptions));
                 }
             }
         }

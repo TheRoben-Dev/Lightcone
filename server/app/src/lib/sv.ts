@@ -296,6 +296,7 @@ export const table: Record<string, string> = {
   "Nothing here yet. Say hi, or send a movie or show.": "Inget här än. Säg hej, eller skicka en film eller serie.",
   "Show earlier": "Visa tidigare",
   "Not sent": "Inte skickat",
+  "Your message wasn’t sent. The server can’t be reached.": "Meddelandet skickades inte. Servern går inte att nå.",
   "Write a message": "Skriv ett meddelande",
   "Add a movie or show": "Lägg till en film eller serie",
   "Send a movie or show": "Skicka en film eller serie",

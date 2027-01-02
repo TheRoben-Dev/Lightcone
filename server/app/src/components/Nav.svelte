@@ -8,6 +8,7 @@
   import { app } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
   import { notices } from '../lib/notices.svelte';
+  import { live } from '../lib/live';
   import { messages } from '../lib/messages.svelte';
   import { openPerson, social } from '../lib/social.svelte';
   import { appear, still } from '../lib/motion';
@@ -70,9 +71,7 @@
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); };
   });
 
-  // Messages come over a line of their own.
-  $effect(() => messages.connect());
-  $effect(() => messages.keepLooking(() => void messages.refresh(), 20000));
+  $effect(() => live.keepLooking(() => void messages.refresh(), 20000));
 
   // The marker glides to the page that is open; the menu itself never moves.
   let side = $state<HTMLElement>();

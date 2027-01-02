@@ -27,11 +27,11 @@ export function peekParts<T>(path: (page: number) => string): T[] {
  * Asks the server and returns the newest answer. An unchanged answer is the same object as before, so
  * assigning it draws nothing again. Null when someone else signed in meanwhile.
  */
-export async function fresh<T>(path: string): Promise<{ data: T } | null> {
+export async function fresh<T>(path: string, within?: number): Promise<{ data: T } | null> {
   const now = flying.get(path);
   // Something changed since that one was asked: it may hold the old state.
   if (now && now.dirty === app.dirty) return (await now.answer) as { data: T } | null;
-  const answer = ask(path);
+  const answer = ask(path, within);
   const mine = { dirty: app.dirty, answer };
   flying.set(path, mine);
   try {
@@ -41,9 +41,9 @@ export async function fresh<T>(path: string): Promise<{ data: T } | null> {
   }
 }
 
-async function ask(path: string): Promise<Page | null> {
+async function ask(path: string, within?: number): Promise<Page | null> {
   const asked = ++asks, mine = visit;
-  const text = await getText(path);
+  const text = await getText(path, within);
   if (mine !== visit) return null;
   let page = pages.get(path);
   if (page && page.asked > asked) return page;

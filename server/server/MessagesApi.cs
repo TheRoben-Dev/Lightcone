@@ -1,6 +1,6 @@
 namespace Lightcone.Web;
 
-public sealed record MessageBody(string? Text, string? ItemId);
+public sealed record MessageBody(string? Text, string? ItemId, string? Key = null);
 
 /// <summary>Messages between people who follow each other. Nobody else, admins included, can open them here.</summary>
 public static class MessagesApi
@@ -71,7 +71,7 @@ public static class MessagesApi
             {
                 return Error("Write something first.");
             }
-            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
+            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
         });
 
         app.MapPost("/api/messages/{id}/seen", (HttpContext ctx, string id, SeenBody b) =>
@@ -79,7 +79,7 @@ public static class MessagesApi
             var me = Me(ctx).Id;
             if (s.Messages.See(me, id, b.Until.ToUniversalTime()))
             {
-                s.Live.Tell(me, new LiveNews(id, null));
+                Tell(s, me, id);
             }
             return Results.Ok();
         });
@@ -90,7 +90,7 @@ public static class MessagesApi
             {
                 return Error("That message isn't here any more.", 404);
             }
-            s.Live.TellBoth(Me(ctx).Id, id);
+            TellBoth(s, Me(ctx).Id, id);
             return Results.Ok();
         });
     }
@@ -109,15 +109,15 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null)
     {
         var unread = s.Messages.Between(me.Id, to).Unread(to).Where(m => title == null || m.Sent?.Id != title.Sent.Id).ToList();
         if (unread.Count >= MaxUnread || title != null && !MayWrite(s, me.Id, to) && unread.Count(m => m.Sent != null) >= MaxUnreadTitles)
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster);
-        s.Live.TellBoth(me.Id, to, m);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, key);
+        TellBoth(s, me.Id, to, m);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
         if (news && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
         {
@@ -125,6 +125,16 @@ public static class MessagesApi
             _ = Task.Run(() => PushUnreadAsync(s, me.Id, to, m.Id, push));
         }
         return m;
+    }
+
+    /// <summary>To someone's open windows: what was written in a chat, or without a message that something else in it changed (read, deleted).</summary>
+    private static void Tell(ServerContext s, string to, string with, Message? m = null) =>
+        s.Live.Send(to, "chat", me => m != null && !Shows(me, m) ? null : new { with, message = m == null ? null : Dto(s, me, m) });
+
+    private static void TellBoth(ServerContext s, string a, string b, Message? m = null)
+    {
+        Tell(s, a, b, m);
+        Tell(s, b, a, m);
     }
 
     /// <summary>Someone who has the chat open reads it at once, and needs no notification.</summary>
@@ -138,10 +148,10 @@ public static class MessagesApi
     }
 
     /// <summary>A kids account only sees titles it has in its own library.</summary>
-    internal static bool Shows(Account me, Message m) =>
+    private static bool Shows(Account me, Message m) =>
         m.Sent is not { } t || me.Role != Role.Kids || SocialApi.Here(t.Id, t.Kind, m.Title ?? "", t.Year) != null;
 
-    internal static object Dto(ServerContext s, Account me, Message m) => new
+    private static object Dto(ServerContext s, Account me, Message m) => new
     {
         m.Id, mine = m.From == me.Id, m.Text, m.At,
         title = m.Sent is not { } t ? null : new

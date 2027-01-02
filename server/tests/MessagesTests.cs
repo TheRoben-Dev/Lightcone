@@ -50,6 +50,18 @@ public sealed class MessagesTests : IDisposable
     }
 
     [Fact]
+    public void The_same_message_tried_again_is_still_one()
+    {
+        var m = Make();
+        var first = m.Add("ann", "bo", "Hi", key: "k1");
+        var again = m.Add("ann", "bo", "Hi", key: "k1");
+        Assert.Equal((first.Message.Id, true, false), (again.Message.Id, first.News, again.News));
+        m.Add("bo", "ann", "Hi", key: "k1");
+        m.Add("ann", "bo", "Hi", key: "k2");
+        Assert.Equal(3, Make().Between("ann", "bo").Messages.Count);
+    }
+
+    [Fact]
     public void Only_your_own_messages_can_be_taken_back()
     {
         var m = Make();

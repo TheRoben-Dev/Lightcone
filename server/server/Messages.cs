@@ -15,6 +15,9 @@ public sealed record Message
     public string? Title { get; init; }
     public string? Poster { get; init; }
     public DateTime At { get; init; } = DateTime.UtcNow;
+
+    /// <summary>The sender's own name for it: sent again because the answer got lost on the way, it is still one message.</summary>
+    public string? Key { get; init; }
 }
 
 /// <summary>What two people wrote each other, oldest first, and up to when each of them has read it.</summary>
@@ -83,11 +86,15 @@ public sealed class Messages
     /// Adds a message. The same title again, while the first is still unread, is one message with the new words:
     /// False in <c>News</c> then, as there is nothing more to tell.
     /// </summary>
-    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null)
+    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null)
     {
         lock (_gate)
         {
             var c = Between(from, to);
+            if (key != null && c.Messages.LastOrDefault(x => x.From == from && x.Key == key) is { } had)
+            {
+                return (had, false);
+            }
             var again = sent == null ? null : c.Unread(to).FirstOrDefault(m => m.Sent?.Id == sent.Id);
             // Never at the same moment as the one before: reading up to one must not take in the next.
             var at = DateTime.UtcNow;
@@ -95,7 +102,7 @@ public sealed class Messages
             {
                 at = c.Messages[^1].At.AddTicks(1);
             }
-            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, At = at };
+            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, At = at, Key = key };
             Save(c with { Messages = [.. c.Messages.Where(x => x != again).TakeLast(Most - 1), m] });
             return (m, again == null);
         }
