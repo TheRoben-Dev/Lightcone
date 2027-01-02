@@ -63,6 +63,9 @@ public sealed class Party
     /// <summary>What was thrown in the last seconds, and when the whole house last joined in.</summary>
     public List<(DateTime At, string Who, string Kind)> Air { get; } = [];
     public DateTime House { get; set; }
+
+    /// <summary>When someone last blew up the screen.</summary>
+    public DateTime Boom { get; set; }
     public DateTime Made { get; init; }
     public DateTime Empty { get; set; }
 
@@ -105,8 +108,11 @@ public sealed class Parties : IDisposable
     public const int Most = 12, MaxText = 500;
     private const int MostLines = 300;
 
-    /// <summary>What the audience can throw or do (lib/houseArt.ts draws them).</summary>
-    public static readonly string[] Kinds = ["popcorn", "tomato", "laugh", "gasp", "tears", "bravo", "hush"];
+    /// <summary>How long the screen stays whole after it was blown up.</summary>
+    public static readonly TimeSpan Smoke = TimeSpan.FromSeconds(20);
+
+    /// <summary>What the audience can throw or do (lib/houseFx.ts draws them).</summary>
+    public static readonly string[] Kinds = ["popcorn", "tomato", "laugh", "gasp", "tears", "bravo", "hush", "boom"];
     private static readonly TimeSpan Together = TimeSpan.FromSeconds(6), Rest = TimeSpan.FromSeconds(12);
     public static readonly TimeSpan AwayAfter = TimeSpan.FromSeconds(12), GoneAfter = TimeSpan.FromSeconds(90), Patience = TimeSpan.FromSeconds(15);
 
@@ -380,6 +386,17 @@ public sealed class Parties : IDisposable
             if (m.Threw.Count >= 10)
             {
                 return null;
+            }
+            if (kind == "boom")
+            {
+                // It hides the film for a moment, so the smoke has to clear first. It's as big as it gets on its own.
+                if (now - p.Boom < Smoke)
+                {
+                    return null;
+                }
+                p.Boom = now;
+                m.Threw.Enqueue(now);
+                return new(p.Members.Select(x => x.Id).ToList(), false);
             }
             m.Threw.Enqueue(now);
             p.Air.RemoveAll(a => now - a.At > Together);

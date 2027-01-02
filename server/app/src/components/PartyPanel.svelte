@@ -7,7 +7,7 @@
   import { appear, flow, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import { gifs, type Gif } from '../lib/gifs.svelte';
-  import type { Throw } from '../lib/houseArt';
+  import type { Throw } from '../lib/house';
   import GifPicker from './GifPicker.svelte';
   import HouseArt from './HouseArt.svelte';
   import HouseRow from './HouseRow.svelte';

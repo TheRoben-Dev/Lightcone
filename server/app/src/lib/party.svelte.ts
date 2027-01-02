@@ -6,7 +6,7 @@ import { app } from './store.svelte';
 import { live } from './live';
 import type { By } from './social.svelte';
 import type { Gif } from './gifs.svelte';
-import type { Throw } from './houseArt';
+import type { Throw } from './house';
 
 export interface PartyLine { seq: number; who: By; mine: boolean; text?: string | null; gif?: Gif | null; event?: 'joined' | 'left' | 'next' | null; at: string }
 export interface PartyState {
@@ -209,14 +209,25 @@ class Room {
   /** Yours flies at once; the others' pictures get it from the server. */
   throw(kind: Throw) {
     const now = performance.now();
-    if (!this.p || now - this.last < 320) return;
+    if (!this.p || now - this.last < 320 || (kind === 'boom' && this.smoke)) return;
     this.last = now;
+    if (kind === 'boom') this.blown();
     const seed = Math.floor(Math.random() * 2 ** 32);
     if (this.air) this.thrown?.(kind, '', seed, false);
     void post(`${at(this.id)}/throw`, { kind, seed }).catch(() => {});
   }
+  /** The screen was just blown up: it can't be again for a while. */
+  smoke = $state(false);
+  private clears: ReturnType<typeof setTimeout> | undefined;
+  private blown() {
+    this.smoke = true;
+    clearTimeout(this.clears);
+    this.clears = setTimeout(() => (this.smoke = false), 20_500);
+  }
   hear(t: Thrown) {
-    if (t.id !== this.id || !this.air) return;
+    if (t.id !== this.id) return;
+    if (t.kind === 'boom' && t.who !== this.p?.me) this.blown();
+    if (!this.air) return;
     if (t.who !== this.p?.me) this.thrown?.(t.kind, t.name, t.seed, false);
     if (t.house) this.thrown?.(t.kind, '', t.seed ^ 0x5bd1e995, true);
   }

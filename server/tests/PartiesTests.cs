@@ -213,6 +213,17 @@ public sealed class PartiesTests
     }
 
     [Fact]
+    public void TheScreenBlowsUpOnceInAWhile()
+    {
+        _all.Join(_id, "bo", "tv");
+        Assert.False(_all.Throw(_id, "ann", "boom")!.House);
+        Assert.Null(_all.Throw(_id, "bo", "boom"));
+        Assert.NotNull(_all.Throw(_id, "bo", "popcorn"));
+        _now += Parties.Smoke;
+        Assert.Contains("ann", _all.Throw(_id, "bo", "boom")!.To);
+    }
+
+    [Fact]
     public void ReactionsStayOnALineOnce()
     {
         _all.Say(_id, "ann", "Look out!");
