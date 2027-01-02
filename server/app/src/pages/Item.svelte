@@ -5,7 +5,7 @@
   import { appear, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
   import Cover from '../components/Cover.svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { fresh, peek } from '../lib/cache';
   import { api, fmtTime, type ItemPage, type Item, type Person, type About } from '../lib/api';
   import Icon from '../components/Icon.svelte';
@@ -132,6 +132,35 @@
   }
   const spoilers = $derived(!!app.settings?.hideSpoilers);
   const current = $derived(page?.seasons?.find((s) => s.key === season) ?? null);
+  const nextAt = $derived(current?.episodes.findIndex((e) => e.id === page?.next?.id) ?? -1);
+  const split = $derived(app.size === 'regular' && (!!page?.seasons?.length || (hint && item?.kind === 'show' && !item.notInLibrary)));
+  // Beside the details the episodes scroll in a card of their own. Where the page is one column, a list
+  // that scrolls would catch the finger, so it is short: from the next episode on, and all of them on request.
+  const SHORT = 4;
+  const inner = $derived(split && !tv.on);
+  let allEpisodes = $state(false);
+  const long = $derived(!inner && (current?.episodes.length ?? 0) > SHORT + 2);
+  const from = $derived(long && !allEpisodes ? Math.max(0, Math.min(nextAt, current!.episodes.length - SHORT)) : 0);
+  const listed = $derived(current ? (long && !allEpisodes ? current.episodes.slice(from, from + SHORT) : current.episodes) : []);
+  /** The card opens at the next episode to watch. */
+  function atNext(list: HTMLElement) {
+    const li = list.children[nextAt] as HTMLElement | undefined;
+    if (li && nextAt > 0) list.scrollTop = li.offsetTop - 8;
+    // The last one fades out while there is more below: not every system shows a scrollbar.
+    const look = () => list.classList.toggle('more', list.scrollTop + list.clientHeight < list.scrollHeight - 4);
+    const size = new ResizeObserver(look);
+    size.observe(list);
+    list.addEventListener('scroll', look, { passive: true });
+    look();
+    return { destroy: () => size.disconnect() };
+  }
+  let card = $state<HTMLElement | null>(null);
+  async function toggleAll() {
+    allEpisodes = !allEpisodes;
+    await tick();
+    // A long list that closes would leave the page somewhere below it.
+    if (!allEpisodes && !tv.on && card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' });
+  }
   const target = $derived<Item | null>(item ? (item.playable ? item : page?.next ?? null) : null);
   const resumable = $derived(!!target?.position && !target.watched);
   const left = $derived(target?.position && target.duration ? target.duration - target.position : 0);
@@ -247,7 +276,7 @@
     <div class="skeleton bk"></div>
   </div>
 {:else}
-  <article in:appear class="page" class:split={app.size === 'regular' && (!!page?.seasons?.length || (hint && item.kind === 'show' && !item.notInLibrary))} style="--tile: {tileColor(title, app.theme)}">
+  <article in:appear class="page" class:split class:inner style="--tile: {tileColor(title, app.theme)}">
     <div class="backdrop" aria-hidden="true">
       {#if item.source === 'tmdb' && about?.backdrop}<div in:appear class="bimg sharp" style="background-image: url({about.backdrop})"></div>
       {:else if item.poster}<div in:appear class="bimg"><Cover src={item.poster} /></div>{/if}
@@ -409,6 +438,7 @@
           <AnimeGuide id={item.id} {title} {guide} nextId={page.next?.id} onseason={toSeason} />
           <h2 transition:fold class="label epshead" bind:this={episodesAt}>Episodes</h2>
         {/if}
+        <div class="slot"><div class="epcard panel" bind:this={card}>
         {#if page.seasons.length > 1}
           <div transition:fold class="scroll-x seasons" use:sideways={{ at: season }}>
             {#each page.seasons as s (s.key)}
@@ -418,8 +448,8 @@
         {/if}
         {#if current}
           {#key current.key}
-            <ol in:appear class="eps">
-              {#each current.episodes as e, i (e.id)}
+            <ol in:appear class="eps" use:atNext>
+              {#each listed as e, i (e.id)}
                 {@const prog = e.position && e.duration ? e.position / e.duration : 0}
                 <li>
                   <button class="ep" onclick={() => episodeTap(e)} use:longpress={() => menu.open(e)}>
@@ -429,7 +459,7 @@
                       {#if prog > 0.01 && !e.watched}<span transition:fold class="bar"><span style="width: {prog * 100}%"></span></span>{/if}
                     </div>
                     <div class="eptext">
-                      <span class="eptitle" translate="no"><span class="num">{e.index ?? i + 1}</span>{e.title}</span>
+                      <span class="eptitle" translate="no"><span class="num">{e.index ?? from + i + 1}</span>{e.title}</span>
                       <span class="dim epmeta">{e.durationText ?? ''}{#if e.watched} · <span transition:fold class="tick">✓ Watched</span>{/if}</span>
                       {#if e.overview && !(spoilers && !e.watched) && app.size !== 'compact'}<span transition:fold class="epov dim" translate="no">{e.overview}</span>{/if}
                     </div>
@@ -439,7 +469,9 @@
               {/each}
             </ol>
           {/key}
+          {#if long}<button transition:fold class="btn ghost every" aria-expanded={allEpisodes} onclick={toggleAll}>{allEpisodes ? 'Show fewer episodes' : `Show all ${current.episodes.length} episodes`}</button>{/if}
         {/if}
+        </div></div>
       </section>
     {/if}
 
@@ -741,11 +773,15 @@
     padding: 22px var(--gutter) 0;
     animation: fade 0.25s var(--ease);
   }
+  .epcard { scroll-margin-top: calc(70px + var(--safe-top)); padding: 12px 8px 8px; border-radius: var(--radius-lg); }
   .seasons {
     display: flex;
+    flex: none;
     gap: 8px;
-    padding-bottom: 12px;
+    margin: 0 4px;
+    padding-bottom: 10px;
   }
+  .every { width: 100%; min-height: 44px; margin-top: 6px; }
   .chip {
     flex: none;
     min-height: 38px;
@@ -861,4 +897,10 @@
   .split .head { flex-direction: column; align-items: flex-start; }
   .split .episodes { grid-area: eps; padding-top: 8px; }
   .split .rows { grid-area: rows; }
+  /* The episode card is as tall as the details beside it, never taller than the window, and scrolls inside. */
+  .inner .episodes { display: flex; flex-direction: column; }
+  .inner .slot { flex: 1 1 0; display: flex; flex-direction: column; min-height: min(460px, 100dvh - 150px); max-height: max(300px, 100dvh - 150px); }
+  .inner .epcard { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .inner .eps:global(.more) { -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent); mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
+  .inner .eps { position: relative; flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 </style>
