@@ -240,6 +240,7 @@ export const table: Record<string, string> = {
   "Top rated anime": "Anime med högst betyg",
   "Top rated movies": "Filmer med högst betyg",
   "Top rated shows": "Serier med högst betyg",
+  "See who gave them": "Se vem som gav dem",
   "The clip is on your page too": "Klippet finns på din sida också",
   "It stays off your page": "Det hålls utanför din sida",
   "You’re off the clip": "Du är borttagen från klippet",
@@ -1728,6 +1729,7 @@ export const patterns: Record<string, string> = {
   "Ends around {0}": "Slutar omkring {0}",
   "Requested, {0} votes": "Önskad, {0} röster",
   "Arrived {0} days ago": "Kom för {0} dagar sedan",
+  "{0} new awards": "{0} nya utmärkelser",
   // Watch parties
   "went to {0}": "gick till {0}",
   "Only {0} controls this party": "Bara {0} styr den här träffen",

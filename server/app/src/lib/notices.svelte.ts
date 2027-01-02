@@ -12,6 +12,8 @@ export interface Notice {
   about?: 'clip' | 'screenshot' | 'review' | 'comment' | null;
   /** Which award. */
   award?: string | null;
+  /** Every award on it, the latest first. */
+  gifts?: { kind: string; at: string; by: string }[] | null;
   /** The clip you were tagged in, while it waits for your answer. */
   asks?: string | null;
   title?: string | null;
