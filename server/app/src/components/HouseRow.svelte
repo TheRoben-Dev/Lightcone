@@ -1,6 +1,6 @@
 <script lang="ts">
   // The audience's reactions to pick from.
-  import { KINDS, names, type Throw } from '../lib/house';
+  import { KINDS, names, type Throw } from '../lib/houseKinds';
   import { still } from '../lib/motion';
   import { room } from '../lib/party.svelte';
   import HouseArt from './HouseArt.svelte';

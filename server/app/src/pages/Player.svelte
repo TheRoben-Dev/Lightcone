@@ -1409,7 +1409,7 @@
   {/if}
 
   {#if markable}
-    {#if marks.ready}<HouseShow from={marks} />{/if}
+    {#if marks.ready}<HouseShow bus={marks} />{/if}
     <MarkBubbles high={controls && !intro} />
   {/if}
 

@@ -3,7 +3,10 @@ using Lightcone.Host;
 
 namespace Lightcone.Web;
 
-/// <summary>One message: words, a movie or show, or both.</summary>
+/// <summary>A reaction one of the two put on a message.</summary>
+public sealed record MessageMark(string Who, string Kind);
+
+/// <summary>One message: words, a movie or show, or both. Or a GIF.</summary>
 public sealed record Message
 {
     public required string Id { get; init; }
@@ -11,6 +14,10 @@ public sealed record Message
     /// <summary>Who wrote it.</summary>
     public required string From { get; init; }
     public string? Text { get; init; }
+    public Gif? Gif { get; init; }
+
+    /// <summary>In the order they were put there.</summary>
+    public List<MessageMark>? Marks { get; init; }
     public SentTitle? Sent { get; init; }
     public string? Title { get; init; }
     public string? Poster { get; init; }
@@ -89,7 +96,7 @@ public sealed class Messages
     /// Adds a message. The same title again, while the first is still unread, is one message with the new words:
     /// False in <c>News</c> then, as there is nothing more to tell.
     /// </summary>
-    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null)
+    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null, Gif? gif = null)
     {
         lock (_gate)
         {
@@ -105,7 +112,7 @@ public sealed class Messages
             {
                 at = c.Messages[^1].At.AddTicks(1);
             }
-            var m = new Message { Id = Social.NewId(), From = from, Text = text, Sent = sent, Title = title, Poster = poster, Party = party, At = at, Key = key };
+            var m = new Message { Id = Social.NewId(), From = from, Text = text, Gif = gif, Sent = sent, Title = title, Poster = poster, Party = party, At = at, Key = key };
             Save(c with { Messages = [.. c.Messages.Where(x => x != again).TakeLast(Most - 1), m] });
             return (m, again == null);
         }
@@ -143,6 +150,30 @@ public sealed class Messages
             }
             Save(c with { Read = new(c.Read) { [accountId] = until } });
             return true;
+        }
+    }
+
+    /// <summary>Puts a reaction on a message of either, or takes it off. Null when the message is gone; <c>Changed</c> is false when it already was that way.</summary>
+    public (Message Message, bool Changed)? Mark(string accountId, string with, string id, string kind, bool on)
+    {
+        lock (_gate)
+        {
+            var c = Between(accountId, with);
+            var i = c.Messages.FindIndex(m => m.Id == id);
+            if (i < 0)
+            {
+                return null;
+            }
+            var mark = new MessageMark(accountId, kind);
+            var marks = c.Messages[i].Marks ?? [];
+            if (marks.Contains(mark) == on)
+            {
+                return (c.Messages[i], false);
+            }
+            marks = on ? [.. marks, mark] : marks.Where(m => m != mark).ToList();
+            var now = c.Messages[i] with { Marks = marks.Count == 0 ? null : marks };
+            Save(c with { Messages = [.. c.Messages.Take(i), now, .. c.Messages.Skip(i + 1)] });
+            return (now, true);
         }
     }
 

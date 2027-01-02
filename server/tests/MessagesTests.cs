@@ -62,6 +62,25 @@ public sealed class MessagesTests : IDisposable
     }
 
     [Fact]
+    public void Reactions_go_on_and_off_and_stay()
+    {
+        var m = Make();
+        var first = m.Add("ann", "bo", "Hi").Message;
+        m.Add("ann", "bo", null, gif: new Gif("https://static.klipy.com/a.webp", 200, 100, "Wow"));
+        Assert.True(m.Mark("bo", "ann", first.Id, "tomato", true)!.Value.Changed);
+        Assert.False(m.Mark("bo", "ann", first.Id, "tomato", true)!.Value.Changed);
+        m.Mark("ann", "bo", first.Id, "tomato", true);
+        m.Mark("ann", "bo", first.Id, "boom", true);
+        m.Mark("bo", "ann", first.Id, "tomato", false);
+        Assert.Null(m.Mark("cy", "ann", first.Id, "boom", true));
+
+        var got = Make().Between("ann", "bo").Messages;
+        Assert.Equal([new("ann", "tomato"), new("ann", "boom")], got[0].Marks!);
+        Assert.Equal((first.At, "Wow"), (got[0].At, got[1].Gif!.Title));
+        Assert.Null(got[1].Marks);
+    }
+
+    [Fact]
     public void Only_your_own_messages_can_be_taken_back()
     {
         var m = Make();
