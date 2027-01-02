@@ -4,6 +4,7 @@ using Lightcone.Host.Library;
 namespace Lightcone.Web;
 
 public sealed record PollBody(List<string>? Ids, string? Message, int? Days);
+public sealed record MoreTimeBody(int Days);
 public sealed record VoteBody(List<string>? Ids);
 
 /// <summary>Admins ask what can go to make room; everyone else votes. Deleting stays a step an admin takes on the title's page.</summary>
@@ -74,7 +75,7 @@ public static class PollsApi
             }
             var me = Me(ctx);
             var message = b.Message?.Trim() is { Length: > 0 } m ? m[..Math.Min(m.Length, 300)] : null;
-            if (s.Polls.Ask(me.Id, message, b.Days is > 0 and <= 60 ? DateTime.UtcNow.AddDays(b.Days.Value) : null, options) is not { } poll)
+            if (s.Polls.Ask(me.Id, message, DateTime.UtcNow.AddDays(b.Days is > 0 and <= 60 ? b.Days.Value : Polls.UsualDays), options) is not { } poll)
             {
                 return Error("There is a poll open already. Close it before asking again.", 409);
             }
@@ -82,7 +83,7 @@ public static class PollsApi
             var text = options.Count == 1 ? $"Can “{options[0].Title}” go, to make room?" : $"{options.Count} titles could go to make room. Pick the ones you can do without.";
             foreach (var a in Voters(s).Where(a => a.Id != me.Id))
             {
-                SocialApi.Push(s, a.Id, new PushMessage("Vote on what to remove", message ?? text, "/notifications", "poll:" + poll.Id));
+                SocialApi.Tell(s, a.Id, "pollnew", poll.Id, me.Id, new PushMessage("Vote on what to remove", message ?? text, "/ballot", "poll:" + poll.Id));
             }
             return Results.Ok(Dto(s, me, Library(), poll));
         });
@@ -93,10 +94,14 @@ public static class PollsApi
         app.MapPost("/api/admin/polls/{id}/close", (HttpContext ctx, string id) =>
             s.Polls.Close(id) is { } p ? Results.Ok(Dto(s, Me(ctx), Library(), p)) : Error("This poll is closed.", 409));
 
+        app.MapPost("/api/admin/polls/{id}/extend", (HttpContext ctx, string id, MoreTimeBody b) =>
+            b.Days is not (> 0 and <= 30) ? Error("Add between 1 and 30 days.")
+            : s.Polls.Extend(id, b.Days) is { } p ? Results.Ok(Dto(s, Me(ctx), Library(), p)) : Error("This poll is closed.", 409));
+
         app.MapDelete("/api/admin/polls/{id}", (string id) => s.Polls.Drop(id) ? Results.Ok() : Results.NotFound());
     }
 
-    /// <summary>Closes polls whose time is up and tells whoever asked.</summary>
+    /// <summary>Closes polls whose time is up and tells whoever asked. A day before the end everyone hears about it, once.</summary>
     public static async Task RunAsync(ServerContext s, CancellationToken ct)
     {
         try
@@ -115,11 +120,19 @@ public static class PollsApi
                         AppLog.Warn($"space: {e.Message}");
                     }
                 }
+                if (s.Polls.LastDay(DateTime.UtcNow) is { } last)
+                {
+                    foreach (var a in Voters(s))
+                    {
+                        SocialApi.Tell(s, a.Id, "pollsoon", last.Id, null, new PushMessage("The poll ends within a day",
+                            last.Votes.ContainsKey(a.Id) ? "You’ve voted on what to remove, and can still change it." : "You haven’t voted on what to remove yet.", "/ballot", "poll:" + last.Id));
+                    }
+                }
                 foreach (var p in s.Polls.All.Where(p => p.Closed == null && !p.IsOpen))
                 {
                     if (s.Polls.Close(p.Id) != null && s.Accounts.Get(p.By) is { IsAdmin: true })
                     {
-                        SocialApi.Tell(s, p.By, "poll", p.Id, null, new PushMessage("The vote is in", "See what people can do without.", "/notifications", "poll:" + p.Id));
+                        SocialApi.Tell(s, p.By, "poll", p.Id, null, new PushMessage("The vote is in", "See what people can do without.", "/ballot", "poll:" + p.Id));
                     }
                 }
             }

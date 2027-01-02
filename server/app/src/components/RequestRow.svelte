@@ -1,8 +1,8 @@
 <script lang="ts">
-  // The most wanted titles on the Search page, each with its vote. The whole list is beside the notifications.
+  // The most wanted titles on the Search page, each with its vote. The whole list is in the Ballot Box.
   import { sideways } from '../lib/sideways';
   import { app, itemPath } from '../lib/store.svelte';
-  import { notices } from '../lib/notices.svelte';
+  import { ballot } from '../lib/places';
   import { requests } from '../lib/requests.svelte';
   import { seasonList } from '../lib/actions';
   import { flow, fold } from '../lib/motion';
@@ -11,15 +11,11 @@
 
   $effect(() => { void app.dirty; void requests.load(); });
   const top = $derived(requests.open.slice(0, 20));
-  function all() {
-    notices.tab = 'requests';
-    app.notices = true;
-  }
 </script>
 
 {#if top.length}
   <section transition:fold>
-    <header><h2 class="label">Requested, most wanted first</h2><button class="more label" data-pop="notices" onclick={all}>See all</button></header>
+    <header><h2 class="label">Requested, most wanted first</h2><button class="more label" onclick={() => app.navigate(ballot.path)}>See all</button></header>
     <div class="scroll-x row" use:sideways use:flow>
       {#each top as r (r.id)}
         <div class="one">

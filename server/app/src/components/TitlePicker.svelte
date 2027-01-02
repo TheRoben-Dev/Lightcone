@@ -219,7 +219,7 @@
   .meta { font-size: 14px; }
   .why { font-weight: 600; font-size: 15px; line-height: 1.4; }
   .ov { font-size: 14.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: color-mix(in srgb, var(--text) 85%, transparent); }
-  .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+  .buttons { position: relative; display: flex; flex-wrap: wrap; gap: 10px; }
   .tip { font-size: 13.5px; margin: 16px 2px 0; }
 
   @media (max-width: 599.9px) {

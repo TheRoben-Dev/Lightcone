@@ -8,7 +8,7 @@ import { app } from '../store.svelte';
 import { tv } from './shell.svelte';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])';
-const ROOTS = ['home', 'movies', 'shows', 'anime', 'social', 'clips', 'watchlist', 'scrapbook', 'search'];
+const ROOTS = ['home', 'movies', 'shows', 'anime', 'social', 'clips', 'watchlist', 'ballot', 'scrapbook', 'search'];
 /** A page a level down from one of them: Back goes to where you came from. */
 const deep = (r: { params: Record<string, string> }) => !!(r.params.section && (r.params.pick || app.route.name === 'social'));
 const LONG_PRESS = 550;
@@ -265,7 +265,7 @@ class Focus {
   }
 
   private tab(step: number) {
-    const names = ['home', 'movies', 'shows', 'anime', 'social', ...(app.clips ? ['clips'] : []), 'watchlist', 'scrapbook', 'search'];
+    const names = ['home', 'movies', 'shows', 'anime', 'social', ...(app.clips ? ['clips'] : []), 'scrapbook', 'search'];
     const paths = names.map((n) => (n === 'home' ? '/' : '/' + n));
     const at = performance.now() - this.lastTab.at < 900 ? this.lastTab.i : names.indexOf(app.route.name);
     const to = (at < 0 ? 0 : at + step + names.length) % names.length;

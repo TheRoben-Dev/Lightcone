@@ -9,6 +9,7 @@
   import Avatar from './Avatar.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import PollTimer from './PollTimer.svelte';
   import SpaceFacts from './SpaceFacts.svelte';
 
   let { poll }: { poll: Poll } = $props();
@@ -62,10 +63,11 @@
   <header>
     <button class="face" onclick={person} disabled={!poll.by.username} tabindex="-1" aria-hidden="true"><Avatar account={poll.by} size={38} /></button>
     <div>
-      <h4 class="label">{poll.open ? 'What can go?' : 'What could go'}</h4>
+      <h4 class="label">{poll.open ? 'Open poll' : 'How the vote went'}</h4>
       <span class="dim s"><button class="by" onclick={person} disabled={!poll.by.username} translate="no">{poll.by.name}</button>{' '}<span>wants to make room on the server</span></span>
     </div>
   </header>
+  {#if poll.open && ends}<PollTimer asked={poll.asked} ends={poll.ends!} />{/if}
   {#if poll.message}<p class="msg" translate="no">{poll.message}</p>{/if}
   {#if voting}<p in:appear class="dim s hint">Tick everything you can do without. An admin decides in the end.</p>{/if}
   <ul use:flow>
@@ -104,9 +106,9 @@
     </div>
   {/if}
   <footer class="dim s">
-    {#if poll.open}{#if ends}<span>Ends {ends.toLocaleDateString(locale(), { dateStyle: 'medium' })}, {clock(ends)}</span>{:else}<span>Open until an admin closes it</span>{/if}{:else}<span>Closed</span>{/if}
+    {#if poll.open}{#if ends}<span>{`Ends ${ends.toLocaleDateString(locale(), { dateStyle: 'medium' })}, ${clock(ends)}`}</span>{/if}{:else}<span>Closed</span>{/if}
     {#if app.isAdmin}
-      {#if poll.open}<button class="link" disabled={busy} onclick={() => run(() => pollApi.close(poll.id))}>Close the poll</button>
+      {#if poll.open}<div class="more"><button class="link" disabled={busy} onclick={() => run(() => pollApi.extend(poll.id, 1))}>Add a day</button><button class="link" disabled={busy} onclick={() => run(() => pollApi.extend(poll.id, 7))}>Add a week</button><button class="link" disabled={busy} onclick={() => run(() => pollApi.close(poll.id))}>Close now</button></div>
       {:else}<button class="link" disabled={busy} onclick={drop}>Delete the poll</button>{/if}
     {/if}
   </footer>
@@ -144,5 +146,6 @@
   .btns { display: flex; gap: 8px; margin-left: auto; }
   .btns .btn { min-height: 40px; font-size: 14px; }
   footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; margin-top: 12px; }
-  .link { color: var(--accent-text); font-weight: 600; }
+  .more { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .link { min-height: 32px; color: var(--accent-text); font-weight: 600; }
 </style>

@@ -23,6 +23,7 @@
   import Person from './pages/Person.svelte';
   import TitlePanel from './components/TitlePanel.svelte';
   import NoticesPanel from './components/NoticesPanel.svelte';
+  import ProfileMenu from './components/ProfileMenu.svelte';
   import PollMaker from './components/PollMaker.svelte';
   import MessagesPanel from './components/MessagesPanel.svelte';
   import { notices } from './lib/notices.svelte';
@@ -32,6 +33,7 @@
   import PartyCards from './components/PartyCards.svelte';
   import PartySheet from './components/PartySheet.svelte';
   import Watchlist from './pages/Watchlist.svelte';
+  import BallotBox from './pages/BallotBox.svelte';
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
   import ClipPage from './pages/Clip.svelte';
@@ -73,8 +75,8 @@
   const pageKey = $derived(r.name + (r.name === 'settings' && app.size === 'regular' ? '' : JSON.stringify(r.params)));
   let shown = '', shownName = '', arrive: (() => void) | null = null;
   const order = $derived(app.size === 'compact'
-    ? ['home', 'movies', 'shows', 'social', 'search', 'anime', 'clips', 'watchlist', 'scrapbook', 'add', 'settings']
-    : ['search', 'home', 'movies', 'shows', 'anime', 'social', 'clips', 'watchlist', 'scrapbook', 'add', 'settings']);
+    ? ['home', 'movies', 'shows', 'social', 'search', 'anime', 'clips', 'scrapbook', 'watchlist', 'ballot', 'add', 'settings']
+    : ['search', 'home', 'movies', 'shows', 'anime', 'social', 'clips', 'scrapbook', 'watchlist', 'ballot', 'add', 'settings']);
   $effect.pre(() => {
     const key = pageKey, name = r.name;
     untrack(() => {
@@ -102,13 +104,13 @@
     app.playing = playing;
     if (!playing) return;
     app.notices = false;
+    app.mine = false;
     app.chat = null;
   });
-  // A tapped notification can open /notifications, /requests or someone's messages: Home, with that pop-up over it.
+  // A tapped notification can open /notifications or someone's messages: Home, with that pop-up over it.
   $effect(() => {
-    if (!['notifications', 'requests', 'messages'].includes(app.route.name) || !hello?.account) return;
+    if (!['notifications', 'messages'].includes(app.route.name) || !hello?.account) return;
     const chat = app.route.name === 'messages' ? app.route.params.id : null;
-    if (app.route.name === 'requests') notices.tab = 'requests';
     // Once this page is drawn: a page can't be swapped in the middle of drawing one.
     queueMicrotask(() => {
       app.navigate('/', true);
@@ -267,6 +269,8 @@
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Person id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'watchlist'}
           <Watchlist />
+        {:else if r.name === 'ballot'}
+          <BallotBox />
         {:else if r.name === 'scrapbook'}
           <Scrapbook />
         {:else if r.name === 'cast'}
@@ -286,7 +290,7 @@
       <CastRemote />
     </div>
   {/if}
-  {#if !playing}<NoticesPanel /><MessagesPanel />{#if app.isAdmin}<PollMaker />{/if}{/if}
+  {#if !playing}<NoticesPanel /><MessagesPanel /><ProfileMenu />{#if app.isAdmin}<PollMaker />{/if}{/if}
   <ItemMenu />
   <CollectSheet />
   <SeenSheet />
