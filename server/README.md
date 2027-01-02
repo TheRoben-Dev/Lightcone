@@ -53,6 +53,8 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
   admins also see who asked, and answer them there. Notifications are turned on per device there or in Settings ›
   Account; they need the https address (see [below](#an-https-address-with-tailscale)), and on iPhone and iPad
   the Home Screen app, added from that address. They go through the browser maker's push service, encrypted end to end.
+- **Problem reports:** the flag in the player sends what's wrong, with the title and the time in it, to the owner and
+  admins. They find it in Notifications, open the film at that spot, and mark it as fixed, which tells whoever reported it.
 - **On the TV:** the screen button on a movie, episode or in the player lists Chromecasts and Google TVs on the
   server's home network. The server starts them, so it works from any browser, iPhone included. AirPlay is in
   the player on Safari (iPhone, iPad, Mac). The TV fetches the film from the server's address at home; set

@@ -29,6 +29,7 @@ public sealed record ServerContext(
     Live Live,
     Discover Discover,
     Polls Polls,
+    Reports Reports,
     Space Space,
     Awards Awards,
     Episodes Episodes,
@@ -125,6 +126,7 @@ public static class ServerApi
         GroupPicksApi.Map(app, c);
         LiveApi.Map(app, c);
         PollsApi.Map(app, c);
+        ReportsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         Talk.Map(app, c);
         ListsApi.Map(app, c);
@@ -691,6 +693,7 @@ public static class ServerApi
             c.Messages.ForgetAccount(id);
             c.Parties.ForgetAccount(id);
             c.Polls.ForgetAccount(id);
+            c.Reports.ForgetAccount(id);
             c.Awards.ForgetAccount(id);
             c.Lists.ForgetAccount(id);
             c.Households.Remove(id);

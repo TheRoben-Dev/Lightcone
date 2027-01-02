@@ -23,6 +23,7 @@
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
   import Toggle from '../components/Toggle.svelte';
+  import ReportSheet from '../components/ReportSheet.svelte';
   import CastSheet from '../components/CastSheet.svelte';
   import Choice from '../components/Choice.svelte';
   import Stepper from '../components/Stepper.svelte';
@@ -61,7 +62,9 @@
   let fill = $state(false);
   let scrubbing = $state<number | null>(null);
   let ripple = $state<{ side: 'left' | 'right'; text: string; id: number } | null>(null);
-  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help'>('');
+  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help' | 'report'>('');
+  /** Where it was when "Something's wrong" was pressed. */
+  let wrongAt = $state<number | null>(null);
   // Subtitle search (through the media server).
   const subLangs = [['en', 'English'], ['sv', 'Swedish'], ['no', 'Norwegian'], ['da', 'Danish'], ['fi', 'Finnish'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['nl', 'Dutch'], ['pl', 'Polish'], ['pt', 'Portuguese'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
   let subSetup = $state(false);
@@ -1206,6 +1209,15 @@
     note(chapterName(n));
   }
 
+  const nameOf = (x?: { title?: string | null; language?: string | null; codec: string } | null) => (x ? `${x.title ?? (x.language ?? 'Unknown').toUpperCase()} · ${x.codec.toUpperCase()}` : null);
+  /** For a report: how it is playing right now. */
+  const playing = $derived({ mode: res?.mode, audio: nameOf(res?.audioTracks.find((a) => a.index === res?.audio)), subtitle: nameOf(curSub), error: error || null });
+  const canReport = $derived(!trailer && !id.startsWith('extra:') && !!item);
+  function wrong() {
+    wrongAt = res && !error ? now : null;
+    sheet = 'report';
+  }
+
   function toggleFs() {
     if (!fsOk) return;
     if (fullscreen.on) fullscreen.exit();
@@ -1372,7 +1384,10 @@
   {#if error}
     <div transition:fold class="err panel">
       <p>{error}</p>
-      <button class="btn" onclick={close}>Back</button>
+      <div class="ebtns">
+        <button class="btn" onclick={close}>Back</button>
+        {#if canReport}<button transition:fold class="btn ghost" onclick={wrong}><Icon name="flag" size={18} />Report it</button>{/if}
+      </div>
     </div>
   {/if}
 
@@ -1387,8 +1402,10 @@
       {#if together}<button transition:fold class="btn glass pbtn" onclick={() => room.show(!room.open)} aria-label="Watch party" title="Watch party" aria-expanded={room.open}><Icon name="people" size={19} />{room.p!.members.filter((m) => m.here).length}{#if room.unread}<i class="new">{room.unread}</i>{/if}</button>{/if}
       {#if airplay}<button transition:fold class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
       {#if pipOk}<button transition:fold class="btn round glass" onclick={pip} aria-label="Picture in Picture"><Icon name="pip" /></button>{/if}
+      {#if canReport && !error}<button transition:fold class="btn round glass" onclick={wrong} aria-label="Something’s wrong" title="Something’s wrong"><Icon name="flag" /></button>{/if}
     </div>
 
+    {#if !error}
     <div class="center">
       <button class="cbtn" onclick={() => skip(-(app.settings?.seekBack ?? 10))} aria-label="Back {app.settings?.seekBack ?? 10} seconds">
         <Icon name="replay" size={30} /><small>{app.settings?.seekBack ?? 10}</small>
@@ -1400,6 +1417,7 @@
         <span class="flip"><Icon name="replay" size={30} /></span><small>{app.settings?.seekForward ?? 30}</small>
       </button>
     </div>
+    {/if}
 
     <div class="bottom">
       {#if marker && !(marker.kind === 'intro' && skipIntro && !party)}
@@ -1524,6 +1542,8 @@
     how={{ audio: res?.audio, subtitle: subIndex, subtitlesOff: subIndex == null, subDelay, audioDelay, quality, shuffle, list }}
     ongcast={close} onclose={() => { casting = false; if (castOn) close(); }} oncast={() => { report('paused'); castOn = true; }} />
 {/if}
+
+<ReportSheet open={sheet === 'report'} onclose={() => (sheet = '')} {id} title={[title, item?.kind === 'episode' ? subtitle : ''].filter(Boolean).join(' · ')} at={wrongAt} first={error ? 'broken' : null} {playing} />
 
 <Sheet open={sheet === 'audio'} onclose={() => (sheet = '')} title="Audio">
   <div class="group panel afx">
@@ -2030,6 +2050,7 @@
     text-align: center;
     color: var(--text);
   }
+  .ebtns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .upnext {
     position: absolute;
     right: calc(18px + var(--safe-right));
