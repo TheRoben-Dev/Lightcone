@@ -33,6 +33,7 @@ public sealed record ServerContext(
     Space Space,
     Awards Awards,
     Episodes Episodes,
+    Marks Marks,
     SharedLists Lists,
     Shrinker Shrinker)
 {
@@ -129,6 +130,7 @@ public static class ServerApi
         ReportsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         Talk.Map(app, c);
+        MarksApi.Map(app, c);
         ListsApi.Map(app, c);
     }
 
@@ -695,6 +697,7 @@ public static class ServerApi
             c.Polls.ForgetAccount(id);
             c.Reports.ForgetAccount(id);
             c.Awards.ForgetAccount(id);
+            c.Marks.ForgetAccount(id);
             c.Lists.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");

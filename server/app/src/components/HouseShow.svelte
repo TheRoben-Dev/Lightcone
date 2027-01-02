@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Over the film in a watch party, and over a chat in Messages: everything people throw, and who did it.
+  // Over the film in a watch party, for what was left in a film, and over a chat in Messages: everything people throw, and who did it.
   import { untrack } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { House, placeOf, type Throw } from '../lib/house';
