@@ -27,7 +27,7 @@ export function dropCovers(device = false) {
 const waiting = new Map<Element, Set<() => void>>();
 let watcher: IntersectionObserver | null = null;
 /** Calls `fn` once when the element is within about two screens of view. */
-function whenClose(el: Element, fn: () => void) {
+export function whenClose(el: Element, fn: () => void) {
   watcher ??= new IntersectionObserver(
     (list) => {
       for (const e of list) {

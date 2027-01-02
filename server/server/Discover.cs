@@ -300,7 +300,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
                 if (Owned(t, d, title, year) is { } mine)
                 {
                     Cur.Host.Library.SetWatchlist(mine, true);
-                    lists.SetWatchlist(id, false);
+                    lists.MoveOnWatchlist(id, mine.Id);
                     return null;
                 }
                 return Missing(t, d, title, year);
@@ -312,6 +312,9 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         }));
         return found.OfType<ItemDto>().ToList();
     }
+
+    /// <summary>How many people want a title the library doesn't have. Null when nobody asked, or it was answered.</summary>
+    public int? VotesFor(string itemId) => Parse(itemId) is { } t && requests.Get(t.Key) is { IsOpen: true } r ? Votes(r) : null;
 
     public async Task<IResult> SetWatchlistAsync(string id, bool on, CancellationToken ct)
     {

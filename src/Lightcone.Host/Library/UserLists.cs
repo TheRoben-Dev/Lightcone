@@ -194,6 +194,21 @@ public sealed class UserLists
         Changed?.Invoke();
     }
 
+    /// <summary>A saved title is now called something else (it landed in the library): it keeps the day it was saved.</summary>
+    public void MoveOnWatchlist(string from, string to)
+    {
+        lock (_gate)
+        {
+            if (from == to || !_watchlist.Remove(from, out var at))
+            {
+                return;
+            }
+            _watchlist[to] = _watchlist.TryGetValue(to, out var had) && had < at ? had : at;
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
     /// <summary>Watchlist ids, most recently added first.</summary>
     public IReadOnlyList<string> Watchlist()
     {
