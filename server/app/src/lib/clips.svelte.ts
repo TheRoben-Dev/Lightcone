@@ -1,4 +1,4 @@
-import { clock, locale, t } from './i18n.svelte';
+import { clock, locale } from './i18n.svelte';
 // Shared game clips: their own list and their own endpoints, apart from the media library, and the
 // queue for clips added in the browser (Savefile sends its clips straight to the server).
 import { del, get, patch, post, put, deviceCaps } from './api';
@@ -258,13 +258,13 @@ export function nameOf(c: Clip): string {
   if (c.named) return c.title;
   const d = new Date(c.captured), now = new Date();
   const day = d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
-  return `${c.game ?? t(isShot(c) ? 'Screenshot' : 'Clip')} · ${day}, ${clock(d)}`;
+  return `${c.game ?? (isShot(c) ? 'Screenshot' : 'Clip')} · ${day}, ${clock(d)}`;
 }
 export const isShot = (c: Clip) => c.kind === 'screenshot';
 /** What it says under it: its title, else the caption, else the game and the time. */
 export const lineOf = (c: Clip) => (c.named ? c.title : c.description || nameOf(c));
 /** "3 clips · 1 screenshot" */
-export const countOf = (clips: number, shots: number) => [clips || !shots ? t(clips === 1 ? '1 clip' : `${clips} clips`) : '', shots ? t(shots === 1 ? '1 screenshot' : `${shots} screenshots`) : ''].filter(Boolean).join(' · ');
+export const countOf = (clips: number, shots: number) => [clips || !shots ? clips === 1 ? '1 clip' : `${clips} clips` : '', shots ? shots === 1 ? '1 screenshot' : `${shots} screenshots` : ''].filter(Boolean).join(' · ');
 
 export function ago(iso: string): string {
   const d = new Date(iso);

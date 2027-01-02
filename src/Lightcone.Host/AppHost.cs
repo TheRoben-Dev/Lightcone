@@ -166,7 +166,7 @@ public sealed record AppSettings
     /// <summary>Button glyphs: "auto" (detect the controller, through Steam Input too), "xbox", "playstation", "nintendo", "deck".</summary>
     public string GlyphStyle { get; init; } = "auto";
 
-    /// <summary>Interface language: "auto" (the system's), "en" or "sv".</summary>
+    /// <summary>The native app's interface language: "auto" (the system's), "en" or "sv". The site is in English only and ignores it.</summary>
     public string Language { get; init; } = "auto";
 
     /// <summary>Recap the last episode before playing a show after this many days away; -1 = never, 0 = every time.</summary>

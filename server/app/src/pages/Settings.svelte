@@ -23,7 +23,7 @@
   import TvAppPane from '../components/panes/TvAppPane.svelte';
   import { updates } from '../lib/updates.svelte';
   import { tv } from '../lib/tv';
-  import { clock } from '../lib/i18n.svelte';
+  import { clock, locale } from '../lib/i18n.svelte';
 
   let { pane = '' }: { pane?: string } = $props();
   // Your own settings first; the server's (owner and admins) in their own group below.
@@ -280,9 +280,6 @@
         {:else if active === 'people' && app.isAdmin}
           <PeoplePane />
         {:else if active === 'appearance'}
-          <div in:appear class="group panel">
-            <Choice label="Language" value={s.language ?? 'auto'} options={[{ value: 'auto', label: 'Same as the device' }, { value: 'en', label: 'English' }, { value: 'sv', label: 'Svenska' }]} onchange={(v) => app.save({ language: v })} />
-          </div>
           <h3 in:appear class="label dim">Theme</h3>
           <div in:appear class="themes">
             {#each themes as t}
@@ -447,7 +444,7 @@
             {#each devices as d}
               <div class="srow">
                 <span class="ico"><Icon name={d.kind === 'app' ? 'tv' : 'devices'} size={19} /></span>
-                <span class="stext"><span translate="no">{d.name}{#if d.current} <span transition:fold class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString()}</span></span>
+                <span class="stext"><span translate="no">{d.name}{#if d.current} <span transition:fold class="tag">This device</span>{/if}</span><span class="dim small">{d.kind === 'app' ? 'Lightcone app' : 'Browser'}{d.account ? ` · ${d.account}` : ' · Who’s watching'} · last seen {new Date(d.lastSeen).toLocaleDateString(locale())}</span></span>
                 <button class="btn ghost small" onclick={() => revoke(d.id, d.name, d.current)}>Unpair</button>
               </div>
             {/each}
