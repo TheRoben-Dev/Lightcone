@@ -885,9 +885,9 @@ public sealed class Shrinker
     }
 
     [DllImport("libc", EntryPoint = "kill")]
-    private static extern int Signal(int pid, int signal);
+    internal static extern int Signal(int pid, int signal);
 
-    private static void Kill(Process p)
+    internal static void Kill(Process p)
     {
         try
         {

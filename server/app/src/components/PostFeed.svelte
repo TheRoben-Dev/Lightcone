@@ -1,14 +1,15 @@
 <script lang="ts">
-  // Posts under each other: clips and reviews. Only the clip nearest the middle of the screen has a
+  // Posts under each other: clips, scenes and reviews. Only the one nearest the middle of the screen has a
   // player at all, so a long feed costs no more than its pictures.
   import type { Snippet } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { clipView as v, clipsApi, nameOf, type Clip } from '../lib/clips.svelte';
-  import { postId, talk, type Post } from '../lib/social.svelte';
+  import { postId, postOf, talk, type Post } from '../lib/social.svelte';
   import { flow, still } from '../lib/motion';
   import ClipComments from './ClipComments.svelte';
   import ClipPost from './ClipPost.svelte';
   import ReviewPost from './ReviewPost.svelte';
+  import ScenePost from './ScenePost.svelte';
   import Sheet from './Sheet.svelte';
 
   let { posts, side, end }: { posts: Post[]; /** A column beside the feed, when there is room. */ side?: Snippet; /** Above the posts when there isn't. */ end?: Snippet } = $props();
@@ -21,7 +22,7 @@
   let open = $state('');
   const about = $derived.by(() => {
     const p = open ? posts.find((x) => postId(x) === open) : null;
-    return p ? (p.type === 'clip' ? p.clip : p.review) : null;
+    return p ? postOf(p) : null;
   });
 
   // ---- naming the game of a clip that has none
@@ -74,6 +75,7 @@
     <div class="feed" bind:this={feed} use:flow>
       {#each posts as p (postId(p))}
         {#if p.type === 'clip'}<ClipPost clip={p.clip} {wide} playing={p.clip.id === current && !open && !app.titled && !app.review} oncomments={() => (open = p.clip.id)} ongame={() => { name = ''; naming = p.clip; }} />
+        {:else if p.type === 'scene'}<ScenePost scene={p.scene} {wide} playing={p.scene.id === current && !open && !app.titled && !app.review} oncomments={() => (open = p.scene.id)} />
         {:else}<ReviewPost review={p.review} {wide} oncomments={() => (open = p.review.id)} />{/if}
       {/each}
     </div>

@@ -2,7 +2,7 @@
   // The box to write a comment in. Always there under a clip or a review, so saying something is one tap.
   import { app } from '../lib/store.svelte';
   import type { ClipComment } from '../lib/clips.svelte';
-  import { socialApi, talk, type Person, type Talked } from '../lib/social.svelte';
+  import { isEpisode, socialApi, talk, type Person, type Talked } from '../lib/social.svelte';
   import { fit } from '../lib/actions';
   import { fold } from '../lib/motion';
   import Avatar from './Avatar.svelte';
@@ -54,7 +54,7 @@
   }
 
   let of = '';
-  const id = $derived('episode' in clip ? clip.episode : clip.id);
+  const id = $derived(isEpisode(clip) ? clip.episode : clip.id);
   $effect(() => { if (of && of !== id) { text = ''; answer = null; found = []; } of = id; });
 
   async function say(e: Event) {

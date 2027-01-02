@@ -6,10 +6,10 @@ import type { Review } from './social.svelte';
 
 export interface Notice {
   id: string;
-  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll' | 'pollnew' | 'pollsoon' | 'wish' | 'report' | 'fixed';
+  kind: 'like' | 'comment' | 'follow' | 'accepted' | 'reply' | 'mention' | 'award' | 'tagged' | 'helper' | 'listed' | 'listfollow' | 'joined' | 'upload' | 'ready' | 'declined' | 'poll' | 'pollnew' | 'pollsoon' | 'wish' | 'report' | 'fixed' | 'checkup';
   at: string;
   seen: boolean;
-  about?: 'clip' | 'screenshot' | 'review' | 'comment' | null;
+  about?: 'clip' | 'screenshot' | 'review' | 'scene' | 'comment' | null;
   /** Which award. */
   award?: string | null;
   /** Every award on it, the latest first. */
@@ -39,6 +39,8 @@ export const PROBLEMS = [
 ] as const;
 export type Problem = (typeof PROBLEMS)[number]['id'];
 export interface ReportInfo {
+  /** What the library check-up found in its file. */
+  check?: { title: string; files: string[]; busy: boolean; at?: string | null; full: boolean; problems: string[] } | null;
   id: string; problem: Problem; /** What to play to see it; null when it's gone. */ play?: string | null;
   told: { name?: string | null; at: string; position?: number | null; note?: string | null; mode?: string | null; audio?: string | null; subtitle?: string | null; error?: string | null; device?: string | null }[];
 }

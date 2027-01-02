@@ -2,7 +2,7 @@
   // Like, comment and link, and who liked it: under every post.
   import { app } from '../lib/store.svelte';
   import { copyText, type Clip } from '../lib/clips.svelte';
-  import { isReview, type Review } from '../lib/social.svelte';
+  import { isReview, isScene, type Review, type Scene } from '../lib/social.svelte';
   import { awards } from '../lib/awards.svelte';
   import { fold } from '../lib/motion';
   import { tv } from '../lib/tv';
@@ -10,12 +10,12 @@
   import ClipLike from './ClipLike.svelte';
   import Icon from './Icon.svelte';
 
-  let { of, oncomments }: { of: Clip | Review; oncomments: () => void } = $props();
+  let { of, oncomments }: { of: Clip | Review | Scene; oncomments: () => void } = $props();
   const others = $derived(of.likes - (of.liked ? 1 : 0) - of.likers.length);
-  const about = $derived((isReview(of) ? 'review:' : 'clip:') + of.id);
+  const about = $derived((isReview(of) ? 'review:' : isScene(of) ? 'scene:' : 'clip:') + of.id);
   async function link() {
-    const url = location.origin + (isReview(of) ? `/social/review/${of.id}` : of.url);
-    if (await copyText(url)) app.notify(isReview(of) ? 'Link copied. It opens for anyone who can see your page.' : of.private ? 'Link copied. Only you can open it while it’s private.' : 'Link copied. It opens for anyone signed in here.', 'good');
+    const url = location.origin + (isReview(of) ? `/social/review/${of.id}` : isScene(of) ? `/social/scene/${of.id}` : of.url);
+    if (await copyText(url)) app.notify(isReview(of) || isScene(of) ? 'Link copied. It opens for anyone who can see your page.' : of.private ? 'Link copied. Only you can open it while it’s private.' : 'Link copied. It opens for anyone signed in here.', 'good');
     else app.notify(url);
   }
 </script>

@@ -99,6 +99,13 @@ public sealed class GroupPicksTests
     }
 
     [Fact]
+    public void More_picks_leave_out_the_ones_before_and_their_series()
+    {
+        List<PickTitle> films = [T("Pirates 1", "Adventure", 2003, "Pirates"), T("Pirates 2", "Adventure", 2006, "Pirates"), T("Up", "Animation", 2009), T("Dune", "Sci-Fi", 2021)];
+        Assert.Equal(["Dune"], GroupPicks.For(films, [P("me"), P("bo")], skip: new HashSet<string> { "Pirates 1", "Up" }).Picks.Select(x => x.Title.Name));
+    }
+
+    [Fact]
     public void A_big_library_and_a_full_party_stay_quick()
     {
         var rng = new Random(1);

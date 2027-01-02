@@ -2,8 +2,9 @@
   // The player. Safari plays the server's stream natively (hls.js elsewhere); Lightcone draws its own
   // controls and gestures on top. Styled subtitles render with libass (JASSUB) or the PGS renderer,
   // so nothing is burned in. Picture in Picture and AirPlay come from Safari itself.
+  import { locale } from '../lib/i18n.svelte';
   import { sideways } from '../lib/sideways';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Hls from 'hls.js';
   import JASSUB from 'jassub';
   import jassubWorker from 'jassub/dist/jassub-worker.js?url';
@@ -28,12 +29,18 @@
   import Stepper from '../components/Stepper.svelte';
   import { session, canSetVolume, fullscreen } from '../lib/session.svelte';
   import { shufflePlayed } from '../lib/actions';
+  import { socialApi } from '../lib/social.svelte';
+  import SceneMaker from '../components/SceneMaker.svelte';
   import { room } from '../lib/party.svelte';
   import PartyPanel from '../components/PartyPanel.svelte';
   import PartyBubbles from '../components/PartyBubbles.svelte';
   import HouseShow from '../components/HouseShow.svelte';
   import HouseRow from '../components/HouseRow.svelte';
-  import { KINDS } from '../lib/house';
+  import { KINDS, type Throw } from '../lib/house';
+  import { marks } from '../lib/marks.svelte';
+  import MarkBar from '../components/MarkBar.svelte';
+  import MarkBubbles from '../components/MarkBubbles.svelte';
+  import MarkList from '../components/MarkList.svelte';
   let canCast = $state(false);
   let casting = $state(false);
   let castOn = false;
@@ -61,7 +68,7 @@
   let fill = $state(false);
   let scrubbing = $state<number | null>(null);
   let ripple = $state<{ side: 'left' | 'right'; text: string; id: number } | null>(null);
-  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help' | 'report'>('');
+  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help' | 'marks' | 'report'>('');
   /** Where it was when "Something's wrong" was pressed. */
   let wrongAt = $state<number | null>(null);
   // Subtitle search (through the media server).
@@ -141,6 +148,24 @@
   const skipIntro = $derived(res?.choice?.skipIntro ?? !!app.settings?.autoSkipIntro);
   let left = false;
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
+  // Reactions that stay in the film. Not in a party, where people throw things at each other right now.
+  const markable = $derived(!party && !trailer && !!item && (item.kind === 'movie' || item.kind === 'episode') && !id.startsWith('extra:'));
+  let reacting = $state(false);
+  /** The moment a comment is being written about. */
+  let writing = $state<number | null>(null);
+  const here = () => offset + (video?.currentTime ?? 0);
+  async function leave(kind: Throw) {
+    marks.ready = true;
+    await tick();
+    void marks.leave(kind, here());
+  }
+  function comment() {
+    reacting = true;
+    writing = here();
+    poke();
+  }
+  /** On the seek bar: only what the film has passed. Close together they are one dot. */
+  const dots = $derived(marks.on && markable && duration ? [...new Set(marks.passed.map((m) => Math.round((m.at / duration) * 250) / 2.5))].filter((x) => x <= 100) : []);
   const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
   const curSub = $derived(res?.subtitles.find((s) => s.index === subIndex) ?? null);
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
@@ -288,6 +313,59 @@
 
   $effect(() => sound.setFilmPlaying(!paused));
 
+  // ---------------- sharing a scene ----------------
+
+  /** While a scene is picked: where the film was, and whether it was playing. */
+  let making = $state.raw<{ at: number; on: boolean } | null>(null);
+  const scenes = $derived(!tv.on && !native && !party && !wireless && !trailer && !!res && (item?.kind === 'movie' || item?.kind === 'episode') && !id.startsWith('extra:'));
+  function makeScene() {
+    if (!scenes || making || loading || duration < 2) return;
+    sheet = '';
+    reacting = false;
+    writing = null;
+    clearTimeout(upNextTimer);
+    upNext = null;
+    making = { at: now, on: !paused };
+    video.pause();
+    applyRate();
+  }
+  /** Stands still at a place in the film, also when the stream has to start over for it. */
+  async function stand(t: number) {
+    const again = remade(t);
+    // (A new stream starts playing by itself.)
+    if (again) video.muted = true;
+    await go(t);
+    if (again) {
+      video.pause();
+      video.muted = volumeOk && session.muted;
+    } else if (video.seeking) await new Promise<void>((done) => {
+      video.addEventListener('seeked', () => done(), { once: true });
+      setTimeout(done, 700);
+    });
+  }
+  /** Back to where the film was. */
+  async function sceneDone() {
+    const was = making;
+    if (!was) return;
+    await stand(was.at);
+    making = null;
+    upNext = null;
+    applyRate();
+    if (was.on) void video.play().catch(() => {});
+  }
+  async function shareScene(b: { start: number; end: number; text: string; spoiler: boolean; share: boolean; to: string[] }) {
+    if (!res || !item) return false;
+    try {
+      await socialApi.share({ ...b, itemId: item.id, session: res.session, audio: res.audio, subtitle: subIndex, subDelay, audioDelay });
+      app.notify('Making your scene. You’ll hear when it’s ready.', 'good');
+      void sceneDone();
+      return true;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+      return false;
+    }
+  }
+
   onMount(() => {
     app.playing = true;
     if (native) {
@@ -321,6 +399,8 @@
     load();
     const onKey = (e: KeyboardEvent) => {
       session.run = 0;
+      // It has keys of its own.
+      if (making) return;
       if (e.key === 'Escape') {
         if (sheet) sheet = '';
         else if (casting) casting = false;
@@ -332,10 +412,11 @@
       if (e.key === 'Shift') return;
       if (typing || sheet || casting || recap || e.ctrlKey || e.metaKey || e.altKey) return;
       // Shift and a number throws something, and the controls stay away.
-      const nr = together && e.shiftKey ? /^Digit([1-5])$/.exec(e.code) : null;
+      const nr = (together || markable) && e.shiftKey ? /^Digit([1-5])$/.exec(e.code) : null;
       if (nr) {
         e.preventDefault();
-        if (!e.repeat) room.throw(KINDS[Number(nr[1]) - 1]);
+        const kind = KINDS[Number(nr[1]) - 1];
+        if (!e.repeat) { if (together) room.throw(kind); else void leave(kind); }
         return;
       }
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -352,7 +433,9 @@
         m: toggleMute,
         f: toggleFs,
         c: toggleSubs,
+        ...(markable ? { t: comment } : {}),
         n: () => { if (nextEp) playNext(); },
+        s: makeScene,
         '<': () => stepRate(-1),
         '>': () => stepRate(1),
         PageUp: () => chapter(-1),
@@ -411,6 +494,7 @@
       clearTimeout(osdTimer);
       recapDone?.(false);
       teardown(true);
+      marks.close();
       // Left by the Back button or the menu: the page isn't a player any more, so the sitting is over.
       if (app.route.name !== 'play') session.end();
       if (tv.on) focus.player = null;
@@ -466,6 +550,7 @@
         trailer = pre[0];
         start = 0;
       }
+      if (markable) marks.open(id, pre.length ? featureStart : start, !!item.watched);
       await startStream(start);
       mediaSession();
     } catch (e) {
@@ -697,7 +782,9 @@
     }
     if (!item || !duration) return;
     const it = item;
-    void api.progress(it.id, offset + (video?.currentTime ?? 0), duration, state).then((r) => {
+    // Trying out a scene isn't watching.
+    if (making && state === 'playing') state = 'paused';
+    void api.progress(it.id, making?.at ?? offset + (video?.currentTime ?? 0), duration, state).then((r) => {
       if (r?.hint) app.notify(r.hint);
       if (r && (r.ticket || r.review)) app.review = { item: r.show ?? it, ticket: r.ticket ?? null, rate: r.review, season: r.season, whole: r.whole };
     }).catch(() => {});
@@ -773,7 +860,7 @@
     rest();
   }
   let linger = 3200;
-  const busy = $derived(stopped || !!sheet || scrubbing != null);
+  const busy = $derived(stopped || !!sheet || scrubbing != null || writing != null);
   function rest(ms = linger) {
     clearTimeout(hideTimer);
     hideTimer = window.setTimeout(() => { if (!busy) controls = false; }, ms);
@@ -951,6 +1038,8 @@
   function onTime() {
     local = video.currentTime;
     if (video.buffered.length) buffered = offset + video.buffered.end(video.buffered.length - 1);
+    if (making) return;
+    if (markable && !video.seeking) marks.pass(offset + local, !intro && !document.hidden);
     // Skip intro by itself when asked to.
     if (marker?.kind === 'intro' && skipIntro && !party) seek(marker.end);
     // This show's endings too: on to what's behind them, or to the next episode.
@@ -983,12 +1072,12 @@
     paused = false;
     // Headphones or the system pressed play: for everyone, or not at all.
     if (together && holding && !loading && !room.p!.playing && !blocked) void room.act('play');
-    if (!together) poke();
+    if (!together && !making) poke();
     report('playing');
   }
   function onPause() {
     paused = true;
-    if (!together || !room.p!.playing) controls = true;
+    if (!making && (!together || !room.p!.playing)) controls = true;
     report('paused');
     // Likewise pause. A phone that was locked pauses too, and that is nobody's wish.
     if (together && !holding && room.run && !loading && !restarting && !video.ended && (!document.hidden || document.pictureInPictureElement)) void room.act('pause');
@@ -1091,6 +1180,7 @@
   }
 
   function onEnded() {
+    if (making) return;
     if (trailer) {
       void nextTrailer();
       return;
@@ -1142,8 +1232,7 @@
   function applyRate() {
     if (native || trailer) return;
     // defaultPlaybackRate too: a new source resets the rate to it.
-    video.defaultPlaybackRate = rate;
-    video.playbackRate = rate;
+    video.defaultPlaybackRate = video.playbackRate = making ? 1 : rate;
   }
   function setRate(v: number, say = false) {
     rate = v;
@@ -1250,7 +1339,9 @@
     ['C', 'Subtitles on or off'],
     ['< >', 'Slower or faster'],
     ['N', 'Next episode'],
-    ...(party ? ([['Shift and 1 to 5', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
+    ...(scenes ? ([['S', 'Share a scene']] as [string, string][]) : []),
+    ...(party || markable ? ([['Shift and 1 to 5', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
+    ...(markable ? ([['T', 'Leave a comment at this moment']] as [string, string][]) : []),
     ['Esc', 'Leave full screen, then the player'],
   ]);
   function toggleSubs() {
@@ -1299,14 +1390,15 @@
 <div
   class="player"
   class:native
-  class:hide-ui={!controls || intro || !!count}
+  class:hide-ui={!controls || intro || !!count || !!making}
+  class:making
   bind:this={stage}
   bind:clientWidth={sw}
   bind:clientHeight={sh}
   onpointermove={onMouse}
   onpointerleave={(e) => { if (e.pointerType === 'mouse') rest(150); }}
   onpointerdowncapture={() => (session.run = 0)}
-  onwheel={(e) => { if (!sheet) changeVolume(e.deltaY < 0 ? 0.05 : -0.05); }}
+  onwheel={(e) => { if (!sheet && !making) changeVolume(e.deltaY < 0 ? 0.05 : -0.05); }}
   role="application"
   aria-label="Player"
 >
@@ -1380,6 +1472,11 @@
     {#if !room.open}<PartyBubbles />{/if}
   {/if}
 
+  {#if markable}
+    {#if marks.ready}<HouseShow bus={marks} />{/if}
+    <MarkBubbles high={controls && !intro} />
+  {/if}
+
   {#if error}
     <div transition:fold class="err panel">
       <p>{error}</p>
@@ -1397,6 +1494,7 @@
         <span class="t label" translate="no">{title}</span>
         {#if subtitle}<span transition:fold class="s">{subtitle}</span>{/if}
       </div>
+      {#if scenes && app.size === 'compact'}<button transition:fold class="btn round glass" onclick={makeScene} aria-label="Share a scene"><Icon name="scissors" size={20} /></button>{/if}
       {#if sleepText}<span transition:fold class="sleep">{sleepText}</span>{/if}
       {#if together}<button transition:fold class="btn glass pbtn" onclick={() => room.show(!room.open)} aria-label="Watch party" title="Watch party" aria-expanded={room.open}><Icon name="people" size={19} />{room.p!.members.filter((m) => m.here).length}{#if room.unread}<i class="new">{room.unread}</i>{/if}</button>{/if}
       {#if airplay}<button transition:fold class="btn round glass" onclick={showAirplay} aria-label="AirPlay"><Icon name="tv" /></button>{/if}
@@ -1423,6 +1521,7 @@
         <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
       {#if together && !room.open}<div transition:fold class="throws"><HouseRow onpick={(k) => room.throw(k)} /></div>{/if}
+      {#if markable && reacting}<div transition:fold class="marks"><MarkBar onthrow={leave} onlist={() => (sheet = 'marks')} place={here} bind:writing /></div>{/if}
       <div class="seek">
         <span class="time">{fmtTime(now)}</span>
         <div class="bar" bind:this={bar} onpointerdown={barDown} onpointermove={barMove} onpointerup={barUp} onpointercancel={barUp} onpointerleave={() => { hover = null; }} role="slider" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={now} aria-label="Position" tabindex="0">
@@ -1434,6 +1533,7 @@
             {/each}
             {#each chapters.slice(1) as c}<i class="ch" style="left: {(c.start / duration) * 100}%"></i>{/each}
           </div>
+          {#each dots as x (x)}<i class="dot" style="left: {x}%" aria-hidden="true"></i>{/each}
           <div class="knob" class:big={scrubbing != null} style="left: {progress * 100}%"></div>
           {#if pointAt != null && duration}
             {@const c = chapterAt(pointAt)}
@@ -1465,6 +1565,12 @@
         {#if chapters.length && !trailer}
           <button transition:fold class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
         {/if}
+        {#if scenes && app.size !== 'compact'}
+          <button transition:fold class="btn ghost" onclick={makeScene} aria-label="Share a scene" title="Share a scene (S)"><Icon name="scissors" size={20} />{#if app.size === 'regular'}Scene{/if}</button>
+        {/if}
+        {#if markable}
+          <button transition:fold class="btn ghost" class:on={reacting} onclick={() => { reacting = !reacting; writing = null; if (reacting) marks.ready = true; }} aria-label="React" title="React" aria-expanded={reacting}><Icon name="react" size={20} />{#if app.size === 'regular'}React{/if}</button>
+        {/if}
         <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
         {#if !trailer}
           <button transition:fold class="btn ghost" class:on={rate !== 1 || !!sleepText} onclick={() => { sheet = 'options'; }} aria-label="Playback options"><Icon name="sort" size={20} />{#if app.size === 'regular'}{rate !== 1 ? `${rate}×` : 'Options'}{/if}</button>
@@ -1483,6 +1589,10 @@
       </div>
     </div>
   </div>
+
+  {#if making}
+    <SceneMaker {id} at={making.at} {duration} clock={() => offset + video.currentTime} far={remade} show={stand} play={(on) => { if (on) void video.play().catch(() => {}); else video.pause(); }} onshare={shareScene} onclose={sceneDone} />
+  {/if}
 
   {#if upNext != null && nextEp}
     <div class="upnext panel" out:shrinkOut>
@@ -1579,6 +1689,7 @@
     {/if}
   </div>
   {#if res}<p transition:fold class="dim small pad">{res.reason}</p>{/if}
+  {#if markable}<button transition:fold class="opt find" onclick={() => (sheet = 'marks')}><span>Friends’ reactions</span><Icon name="forward" size={16} /></button>{/if}
   {#if !tv.on}<button transition:fold class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
 </Sheet>
 
@@ -1586,6 +1697,10 @@
   <dl class="keys">
     {#each shortcuts as [k, what]}<dt>{k}</dt><dd>{what}</dd>{/each}
   </dl>
+</Sheet>
+
+<Sheet open={sheet === 'marks'} onclose={() => (sheet = '')} title={item?.kind === 'episode' ? 'Left in this episode' : 'Left in this film'}>
+  <MarkList ongo={(at) => { sheet = ''; void seek(Math.max(0, at - 4)); }} />
 </Sheet>
 
 <Sheet open={sheet === 'subs'} onclose={() => (sheet = '')} title="Subtitles">
@@ -1641,7 +1756,7 @@
       <button class="opt sub" disabled={!!subBusy} onclick={() => takeSub(r)}>
         <span class="stext">
           <span class="stitle" translate="no">{r.title}</span>
-          <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString()} downloads` : ''}</span>
+          <span class="dim small">{r.provider}{r.hearingImpaired ? ' · SDH' : ''}{r.downloads ? ` · ${r.downloads.toLocaleString(locale())} downloads` : ''}</span>
         </span>
         {#if subBusy === r.id}<span in:appear class="dim small">Getting it…</span>{:else}<Icon name="download" size={18} />{/if}
       </button>
@@ -1672,6 +1787,7 @@
   .party-under .bottom { padding-bottom: 4px; gap: 0; }
   .party-under .tools .btn { min-height: 34px; }
   .throws { align-self: flex-end; margin-bottom: 4px; padding: 3px 6px; border-radius: 999px; background: rgba(20, 20, 20, 0.6); }
+  .marks { align-self: flex-end; }
   .throws :global(.row) { width: min(330px, calc(100vw - 50px)); }
   .pbtn { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .new { position: absolute; top: -5px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 12px; font-style: normal; font-weight: 700; }
@@ -1743,6 +1859,8 @@
   .hide-ui .ui {
     opacity: 0;
   }
+  .making { cursor: auto; }
+  .making .touch { pointer-events: none; }
   .topbar, .bottom { transition: transform 0.35s var(--ease); }
   .hide-ui .topbar { transform: translateY(-14px); }
   .hide-ui .bottom { transform: translateY(18px); }
@@ -1938,6 +2056,7 @@
     animation: fade 0.18s var(--ease);
   }
   .sleep { font-size: 13px; opacity: 0.8; white-space: nowrap; }
+  .dot { position: absolute; top: calc(50% - 11px); width: 5px; height: 5px; translate: -50% 0; border-radius: 50%; background: #fff; box-shadow: 0 0 3px rgba(0, 0, 0, 0.8); pointer-events: none; }
   .ch { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0, 0, 0, 0.65); }
   .bubble { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; white-space: nowrap; }
   .shot { display: block; position: relative; width: 200px; border-radius: 6px; overflow: hidden; background: #000; }

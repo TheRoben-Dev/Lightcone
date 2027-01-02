@@ -1,16 +1,16 @@
 <script lang="ts">
   // Under a post on narrow screens: the latest comments, all of them a tap away, and the box.
-  import { isReview, social, type Talked } from '../lib/social.svelte';
+  import { isReview, isScene, social, type Talked } from '../lib/social.svelte';
   import { flow, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import ClipBubble from './ClipBubble.svelte';
   import ClipSay from './ClipSay.svelte';
 
   let { of, oncomments }: { of: Talked; oncomments: () => void } = $props();
-  const hid = $derived(isReview(of) && social.covered(of));
+  const hid = $derived((isReview(of) || isScene(of)) && social.covered(of));
 </script>
 
-{#if hid && of.comments}<p transition:fold class="dim hush">The comments may give something away too. They show with the review.</p>{/if}
+{#if hid && of.comments}<p transition:fold class="dim hush">The comments may give something away too. They show with the {isScene(of) ? 'scene' : 'review'}.</p>{/if}
 {#if !hid && of.comments > of.lately.length}<button transition:fold class="dim more" onclick={oncomments}>View all {of.comments} comments</button>{/if}
 <div class="lately" use:flow>
   {#each hid ? [] : of.lately as x (x.id)}<button class="line" onclick={oncomments}><ClipBubble comment={x} size={30} /></button>{/each}

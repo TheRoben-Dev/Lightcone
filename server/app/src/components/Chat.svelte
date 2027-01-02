@@ -8,17 +8,19 @@
   import { clock, locale } from '../lib/i18n.svelte';
   import { live } from '../lib/live';
   import { messages, messagesApi, type Chat, type Draft, type Marked, type Message, type News } from '../lib/messages.svelte';
-  import type { By } from '../lib/social.svelte';
+  import { social, type By } from '../lib/social.svelte';
   import { appear, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import { gifs, type Gif } from '../lib/gifs.svelte';
   import { names, type Throw } from '../lib/houseKinds';
   import { joinParty } from '../lib/party.svelte';
+  import { swiping } from '../lib/swipe.svelte';
   import Cover from './Cover.svelte';
   import GifPicker from './GifPicker.svelte';
   import HouseArt from './HouseArt.svelte';
   import HouseRow from './HouseRow.svelte';
   import Icon from './Icon.svelte';
+  import SceneCard from './SceneCard.svelte';
   import TitlePicker from './TitlePicker.svelte';
 
   let { id, onmet }: { id: string; onmet: (p: By) => void } = $props();
@@ -276,7 +278,9 @@
           </div>
           {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
-        {#if m.text || m.gif}
+        {#if m.swipe}<span class="party"><Icon name="heart" size={16} />{m.swipe.open ? 'Find something to watch together' : 'This round is over'}{#if m.swipe.open}<button class="btn primary small" onclick={() => { messages.close(); void swiping.join(m.swipe!.id); }}>Swipe</button>{/if}</span>{/if}
+        {#if m.scene}<SceneCard scene={m.scene} />{/if}
+        {#if (m.text && !(m.scene && social.covered(m.scene))) || m.gif}
           <div class="body">
             {#if m.gif}<button class="gif" aria-expanded={tapped === m.id} onclick={() => tap(m.id)} style:width="{Math.round(Math.min(250, (210 * m.gif.w) / m.gif.h))}px" style:aspect-ratio="{m.gif.w} / {m.gif.h}"><img src={m.gif.url} alt={m.gif.title || 'GIF'} referrerpolicy="no-referrer" translate="no" /></button>
             {:else}<button class="say" translate="no" aria-expanded={tapped === m.id} onclick={() => tap(m.id)}>{m.text}</button>{/if}
@@ -316,7 +320,7 @@
   {#await show then Show}{#if Show}<div class="air"><Show bus={air} shaken={() => box} /></div>{/if}{/await}
 </div>
 <TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
-<TitlePicker open={partying} title="Watch together" party={[who]} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
+<TitlePicker open={partying} title="Watch together" party={[who]} onswipe={messages.close} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
 
 <style>
   .party { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; font-size: 14px; color: var(--dim); }

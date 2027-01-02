@@ -1131,7 +1131,8 @@ public sealed class Clips
         }
     }
 
-    private static async Task<(int Code, string Output)> RunAsync(string tool, List<string> args, Action<string>? line)
+    /// <param name="most">Stopped when it takes longer than this.</param>
+    internal static async Task<(int Code, string Output)> RunAsync(string tool, List<string> args, Action<string>? line, TimeSpan? most = null)
     {
         var psi = new ProcessStartInfo(tool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         args.ForEach(psi.ArgumentList.Add);
@@ -1144,6 +1145,16 @@ public sealed class Clips
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
         }
+        using var late = new Timer(_ =>
+        {
+            try
+            {
+                p.Kill(true);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }, null, most ?? Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         var err = p.StandardError.ReadToEndAsync();
         var sb = new System.Text.StringBuilder();
         while (await p.StandardOutput.ReadLineAsync() is { } l)

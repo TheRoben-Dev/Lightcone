@@ -28,7 +28,7 @@ public static class MessagesApi
             return Results.Ok(new
             {
                 unread = chats.Sum(x => x.Unread),
-                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = x.Last.Text, gif = x.Last.Gif != null, title = x.Last.Title, at = x.Last.At }),
+                chats = chats.Select(x => new { with = SocialApi.By(s, x.Chat.Other(me.Id)), unread = x.Unread, mine = x.Last!.From == me.Id, text = Hushed(s, me, x.Last) ? null : x.Last.Text, gif = x.Last.Gif != null, title = x.Last.Title, swipe = x.Last.Swipe != null, at = x.Last.At }),
             });
         });
 
@@ -114,9 +114,14 @@ public static class MessagesApi
 
         app.MapDelete("/api/messages/{id}/{message}", (HttpContext ctx, string id, string message) =>
         {
+            var scene = s.Messages.Between(Me(ctx).Id, id).Messages.FirstOrDefault(m => m.Id == message)?.Scene;
             if (!s.Messages.Remove(Me(ctx).Id, id, message))
             {
                 return Error("That message isn't here any more.", 404);
+            }
+            if (scene != null && s.Scenes.Get(scene) is { Shared: false } && !s.Messages.HasScene(scene))
+            {
+                s.Scenes.Remove(scene);
             }
             TellBoth(s, Me(ctx).Id, id);
             return Results.Ok();
@@ -137,24 +142,28 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, Gif? gif = null)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, Gif? gif = null, string? swipe = null, Scene? scene = null)
     {
         var unread = s.Messages.Between(me.Id, to).Unread(to).Where(m => title == null || m.Sent?.Id != title.Sent.Id).ToList();
         if (unread.Count >= MaxUnread || title != null && !MayWrite(s, me.Id, to) && unread.Count(m => m.Sent != null) >= MaxUnreadTitles)
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, title?.Title, title?.Poster, key, party, gif);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, scene?.Title ?? title?.Title, scene?.PosterUrl ?? title?.Poster, key, party, gif, swipe, scene?.Id);
         TellBoth(s, me.Id, to, m);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
-        if (party != null)
+        if (swipe != null)
+        {
+            SocialApi.Push(s, to, new PushMessage($"{me.Name} wants to find something to watch with you", "Swipe together in Lightcone: the first title you all like wins.", "/swipe/" + swipe, "swipe:" + swipe));
+        }
+        else if (party != null)
         {
             // An invitation is for now, so it doesn't wait to see if the chat is read.
             SocialApi.Push(s, to, new PushMessage($"{me.Name} invites you to a watch party", s.Accounts.Get(to)!.Role == Role.Kids || title == null ? "Join in Lightcone." : title.Title, "/party/" + party, "party:" + party));
         }
         else if (news && (title == null || s.Accounts.Get(to)!.Role != Role.Kids))
         {
-            var push = new PushMessage(title == null ? me.Name : $"{me.Name} sent you {title.Title}", Clips.Clean(text, 140) ?? (title == null ? "Sent you a GIF" : "Have a look at it in Lightcone."), "/messages/" + me.Id, "chat:" + me.Id);
+            var push = new PushMessage(scene != null ? $"{me.Name} sent you a scene" : title == null ? me.Name : $"{me.Name} sent you {title.Title}", (scene is { Spoiler: true } ? null : Clips.Clean(text, 140)) ?? (scene != null ? "Watch it in Lightcone." : title == null ? "Sent you a GIF" : "Have a look at it in Lightcone."), "/messages/" + me.Id, "chat:" + me.Id);
             _ = Task.Run(() => PushUnreadAsync(s, me.Id, to, m.Id, push));
         }
         return m;
@@ -177,6 +186,28 @@ public static class MessagesApi
         if (s.Messages.Between(from, to).Unread(to).Any(x => x.Id == id))
         {
             SocialApi.Push(s, to, push);
+        }
+    }
+
+    /// <summary>The scene was deleted: its messages go with it, in everyone's open windows too.</summary>
+    internal static void DropScene(ServerContext s, string id)
+    {
+        foreach (var c in s.Messages.DropScene(id))
+        {
+            TellBoth(s, c.People[0], c.People[1]);
+        }
+    }
+
+    /// <summary>The words come with a scene that gives something away, and this person hasn't watched the title.</summary>
+    private static bool Hushed(ServerContext s, Account me, Message m) => m.Scene != null && s.Scenes.Get(m.Scene) is { } x && ScenesApi.Covered(me, x);
+
+    /// <summary>Scenes that were only sent, and that nobody has any more.</summary>
+    internal static void TidyScenes(ServerContext s)
+    {
+        // (One that is a moment old may be on its way.)
+        foreach (var x in s.Scenes.All.Where(x => x is { Ready: true, Shared: false } && x.Added < DateTime.UtcNow.AddMinutes(-1) && !s.Messages.HasScene(x.Id)))
+        {
+            s.Scenes.Remove(x.Id);
         }
     }
 
@@ -212,7 +243,9 @@ public static class MessagesApi
             name = m.Title, t.Kind, t.Year, poster = SocialApi.Poster(s, m.Poster),
             url = "/item/" + Uri.EscapeDataString(SocialApi.Here(t.Id, t.Kind, m.Title ?? "", t.Year)?.Id ?? t.Id),
         },
+        scene = m.Scene != null && s.Scenes.Get(m.Scene) is { } x && ScenesApi.MaySee(s, me, x) ? ScenesApi.Brief(me, x) : null,
         // Whether it can still be joined.
         party = m.Party == null ? null : new { id = m.Party, open = s.Parties.Read(m.Party, me.Id, _ => true) },
+        swipe = m.Swipe == null ? null : new { id = m.Swipe, open = s.Swipes.Read(m.Swipe, me.Id, x => x.Party == null) },
     };
 }

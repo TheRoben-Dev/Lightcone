@@ -1,6 +1,5 @@
 import { flushSync } from 'svelte';
 // App-wide state: route, layout size class, settings and theme, toasts.
-import { setLanguage } from './i18n.svelte';
 import { api, type Account, type AppSettings, type WebSettings } from './api';
 import { applyTheme, findTheme, withSwatch, type Theme } from './themes';
 import { sound } from './sound';
@@ -23,6 +22,7 @@ function parse(at = location.pathname + location.search): Route {
   if (seg[0] === 'social' && seg[1] === 'shot' && seg[2]) return { name: 'clip', params: { id: decodeURIComponent(seg[2]), shot: '1' }, query };
   if (seg[0] === 'social') return { name: 'social', params: { section: seg[1] ?? '', id: decodeURIComponent(seg[2] ?? '') }, query };
   if (seg[0] === 'u' && seg[1]) return { name: 'u', params: { name: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'swipe') return { name: 'swipe', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'party') return { name: 'party', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'messages') return { name: 'messages', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
@@ -219,7 +219,6 @@ class AppState {
 
   applyLook() {
     const s = this.settings;
-    void setLanguage(s?.language);
     const base = findTheme(s?.theme);
     this.theme = withSwatch(base, s?.accents?.[base.id]);
     applyTheme(this.theme);

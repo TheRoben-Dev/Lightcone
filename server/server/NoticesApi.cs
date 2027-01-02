@@ -35,7 +35,7 @@ public static class NoticesApi
     private static object? Dto(ServerContext s, Account me, Notice n)
     {
         var people = n.People.Select(s.Accounts.Get).OfType<Account>().ToList();
-        string? kind = n.About.StartsWith("clip:", StringComparison.Ordinal) ? "clip" : n.About.StartsWith("review:", StringComparison.Ordinal) ? "review" : null, award = null, asks = null;
+        string? kind = n.About.StartsWith("clip:", StringComparison.Ordinal) ? "clip" : n.About.StartsWith("review:", StringComparison.Ordinal) ? "review" : n.About.StartsWith("scene:", StringComparison.Ordinal) ? "scene" : null, award = null, asks = null;
         object? gifts = null, report = null;
         bool? voted = null;
         string? title = n.Title, picture = n.Poster, url = null, text = null;
@@ -53,6 +53,14 @@ public static class NoticesApi
                     }
                     (likes, comments, title, picture, url) = (c.Likes, c.Comments, c.Title ?? c.Game, $"/api/clips/{id}/thumb", c.Url);
                     kind = c.IsShot ? "screenshot" : "clip";
+                }
+                else if (kind == "scene")
+                {
+                    if (s.Scenes.Get(id) is not { Shared: true } x || x.AccountId != me.Id)
+                    {
+                        return null;
+                    }
+                    (likes, comments, title, picture, url) = (x.Likes, x.Comments, x.Name, $"/api/social/scenes/{id}/thumb", "/social/scene/" + id);
                 }
                 else
                 {
@@ -87,6 +95,15 @@ public static class NoticesApi
                 break;
             case "wish" when me.IsAdmin:
                 url = "/ballot";
+                break;
+            case "checkup" when me.IsAdmin:
+                // Counted as it is now: what was fixed meanwhile isn't told about.
+                if (CheckUpApi.Broken(s) is not (> 0 and var broken))
+                {
+                    return null;
+                }
+                text = broken == 1 ? "1 file" : $"{broken} files";
+                url = "/settings/checkup";
                 break;
             case "poll" when me.IsAdmin:
                 url = "/ballot";

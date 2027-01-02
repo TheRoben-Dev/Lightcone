@@ -30,6 +30,8 @@
   import { live } from './lib/live';
   import { messages } from './lib/messages.svelte';
   import { cards, joinParty } from './lib/party.svelte';
+  import { swiping } from './lib/swipe.svelte';
+  import SwipeSheet from './components/SwipeSheet.svelte';
   import PartyCards from './components/PartyCards.svelte';
   import PartySheet from './components/PartySheet.svelte';
   import Watchlist from './pages/Watchlist.svelte';
@@ -121,11 +123,11 @@
 
   // An invitation tapped in a notification.
   $effect(() => {
-    if (app.route.name !== 'party' || !hello?.account || !app.settings) return;
-    const id = app.route.params.id;
+    if (!['party', 'swipe'].includes(app.route.name) || !hello?.account || !app.settings) return;
+    const id = app.route.params.id, swipe = app.route.name === 'swipe';
     queueMicrotask(() => {
       app.navigate('/', true);
-      if (id) void joinParty(id);
+      if (id) void (swipe ? swiping.join(id) : joinParty(id));
     });
   });
 
@@ -144,6 +146,7 @@
     notices.reset();
     messages.reset();
     cards.reset();
+    swiping.reset();
     awards.reset();
     clipView.all = null;
     try {
@@ -249,6 +252,8 @@
           <EditPage />
         {:else if r.name === 'social' && r.params.section === 'review' && r.params.id}
           {#key r.params.id}<ReviewPage id={r.params.id} />{/key}
+        {:else if r.name === 'social' && r.params.section === 'scene' && r.params.id}
+          {#key r.params.id}<ReviewPage id={r.params.id} scene />{/key}
         {:else if r.name === 'social' && r.params.section === 'list' && r.params.id}
           <ListPage id={r.params.id} />
         {:else if r.name === 'social'}
@@ -297,7 +302,7 @@
   {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
   {#if app.review && !playing}<ReviewSheet />{/if}
   <SendSheet />
-  {#if !playing}<PartyCards /><PartySheet />{/if}
+  {#if !playing}<PartyCards /><PartySheet /><SwipeSheet />{/if}
   <AwardSheet />
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}

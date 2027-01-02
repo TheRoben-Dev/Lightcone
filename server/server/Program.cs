@@ -80,10 +80,13 @@ var social = new Social(opts.DataDir);
 clips.Start();
 var googleCast = new GoogleCast(opts, hostHelper, http) { Settle = discover.SettleAsync };
 ServerContext? ctxs = null;
-ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Live(), discover,
+ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Swipes(), new Live(), discover,
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Reports(Path.Combine(opts.DataDir, "reports.json")), new Space(jellyfin, accounts),
-    new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")),
-    new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)));
+    new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new Marks(Path.Combine(opts.DataDir, "film-marks.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")), new Scenes(opts.DataDir),
+    new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)),
+    new CheckUp(Path.Combine(opts.DataDir, "checkup.json"), new CheckWorld(() => ctxs!, tmdb)));
+
+MessagesApi.TidyScenes(ctxs);
 
 if (!accounts.Any)
 {
@@ -176,7 +179,7 @@ if (hostHelper.Available)
         }
     };
 }
-_ = Task.Run(() => updater.LoopAsync(() => clips.Busy || households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
+_ = Task.Run(() => updater.LoopAsync(() => clips.Busy || ctxs.Scenes.Busy || households.Loaded.Any(h => h.Streams.Busy), CancellationToken.None));
 
 app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/stream") && !ctx.Request.Path.StartsWithSegments("/jellyfin"), b => b.UseResponseCompression());
 
@@ -1320,6 +1323,7 @@ _ = Task.Run(() => PollsApi.RunAsync(ctxs, app.Lifetime.ApplicationStopping));
 clips.StandBack = () => households.Loaded.Any(h => h.Streams.Busy);
 ctxs.Space.Replaced = path => ctxs.Shrinker.SizeNow(path);
 _ = Task.Run(() => ctxs.Shrinker.RunAsync(app.Lifetime.ApplicationStopping));
+_ = Task.Run(() => ctxs.CheckUp.RunAsync(app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------
 

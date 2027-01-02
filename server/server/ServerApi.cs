@@ -26,6 +26,7 @@ public sealed record ServerContext(
     Notices Notices,
     Messages Messages,
     Parties Parties,
+    Swipes Swipes,
     Live Live,
     Discover Discover,
     Polls Polls,
@@ -33,8 +34,11 @@ public sealed record ServerContext(
     Space Space,
     Awards Awards,
     Episodes Episodes,
+    Marks Marks,
     SharedLists Lists,
-    Shrinker Shrinker)
+    Scenes Scenes,
+    Shrinker Shrinker,
+    CheckUp CheckUp)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -124,11 +128,15 @@ public static class ServerApi
         MessagesApi.Map(app, c);
         PartiesApi.Map(app, c);
         GroupPicksApi.Map(app, c);
+        SwipesApi.Map(app, c);
         LiveApi.Map(app, c);
         PollsApi.Map(app, c);
         ReportsApi.Map(app, c);
         ShrinkApi.Map(app, c);
+        CheckUpApi.Map(app, c);
         Talk.Map(app, c);
+        ScenesApi.Map(app, c);
+        MarksApi.Map(app, c);
         ListsApi.Map(app, c);
     }
 
@@ -690,11 +698,15 @@ public static class ServerApi
             c.Clips.ForgetAccount(id, everything: c.Social.Of(id).Private);
             c.Social.ForgetAccount(id);
             c.Notices.ForgetAccount(id);
+            c.Scenes.ForgetAccount(id);
             c.Messages.ForgetAccount(id);
+            MessagesApi.TidyScenes(c);
             c.Parties.ForgetAccount(id);
+            c.Swipes.ForgetAccount(id);
             c.Polls.ForgetAccount(id);
             c.Reports.ForgetAccount(id);
             c.Awards.ForgetAccount(id);
+            c.Marks.ForgetAccount(id);
             c.Lists.ForgetAccount(id);
             c.Households.Remove(id);
             AppLog.Info($"server: account {a.Username} deleted");

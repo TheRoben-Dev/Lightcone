@@ -15,6 +15,7 @@
   import { app } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
   import { appear, flow, fold } from '../lib/motion';
+  import { swiping } from '../lib/swipe.svelte';
   import { sideways } from '../lib/sideways';
   import Avatar from './Avatar.svelte';
   import Cover from './Cover.svelte';
@@ -22,7 +23,7 @@
   import PeoplePicker from './PeoplePicker.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { open, title, party, onpick, onclose }: { open: boolean; title: string; /** Who you watch with. They can be changed in the window. */ party?: string[]; onpick: (p: Pick, to: string[]) => void; onclose: () => void } = $props();
+  let { open, title, party, onpick, onswipe, onclose }: { open: boolean; title: string; /** Who you watch with. They can be changed in the window. */ party?: string[]; onpick: (p: Pick, to: string[]) => void; /** A round of swiping opens over where this was. */ onswipe?: () => void; onclose: () => void } = $props();
 
   let q = $state('');
   let found = $state.raw<Pick[] | null>(null);
@@ -59,6 +60,19 @@
         return 'On your watchlist';
       default:
         return 'Well rated';
+    }
+  }
+  let starting = $state(false);
+  async function swipe() {
+    starting = true;
+    try {
+      await swiping.start(to);
+      onclose();
+      onswipe?.();
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      starting = false;
     }
   }
   let asked = '';
@@ -157,6 +171,13 @@
               </div>
             </section>
           {/key}
+          {#if onswipe && to.length}
+            <button type="button" class="swipe" disabled={starting} onclick={swipe}>
+              <span class="fan" aria-hidden="true">{#each rest.slice(0, 3) as p (p.item.id)}<span>{#if p.item.poster}<Cover src={p.item.poster} />{/if}</span>{/each}</span>
+              <span class="st"><b>Can’t decide? Swipe to match</b><span class="dim">{many > 1 ? 'Everyone gets the same covers. The first one you all like wins.' : 'You both get the same covers. The first one you both like wins.'}</span></span>
+              <Icon name="forward" size={18} />
+            </button>
+          {/if}
           {#if rest.length}
             <h4>{many > 1 ? 'More for all of you' : many ? 'More for the two of you' : 'More for you'}</h4>
             <div class="scroll-x row" use:sideways use:flow>{#each rest as p (p.item.id)}{@render tile(from(p.item), why(p.why))}{/each}</div>
@@ -220,6 +241,17 @@
   .why { font-weight: 600; font-size: 15px; line-height: 1.4; }
   .ov { font-size: 14.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: color-mix(in srgb, var(--text) 85%, transparent); }
   .buttons { position: relative; display: flex; flex-wrap: wrap; gap: 10px; }
+  .swipe { display: flex; align-items: center; gap: 16px; width: 100%; margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel-hi); text-align: left; transition: border-color 0.2s, opacity 0.2s; }
+  .swipe:disabled { opacity: 0.6; }
+  @media (hover: hover) { .swipe:hover { border-color: color-mix(in srgb, var(--accent) 65%, transparent); } }
+  .fan { flex: none; position: relative; width: 74px; height: 56px; }
+  .fan > span { position: absolute; left: 20px; top: 2px; width: 35px; aspect-ratio: 2 / 3; border-radius: 5px; overflow: hidden; background: var(--panel); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5); transition: transform 0.3s var(--ease); }
+  .fan > span:nth-child(1) { transform: translateX(-15px) rotate(-11deg); }
+  .fan > span:nth-child(2) { transform: translateX(15px) rotate(11deg); }
+  .fan > span:nth-child(3) { z-index: 1; }
+  @media (hover: hover) { .swipe:hover .fan > span:nth-child(1) { transform: translateX(-20px) rotate(-15deg); } .swipe:hover .fan > span:nth-child(2) { transform: translateX(20px) rotate(15deg); } }
+  .st { flex: 1; min-width: 0; display: grid; gap: 3px; font-size: 15.5px; }
+  .st .dim { font-size: 13.5px; line-height: 1.4; }
   .tip { font-size: 13.5px; margin: 16px 2px 0; }
 
   @media (max-width: 599.9px) {

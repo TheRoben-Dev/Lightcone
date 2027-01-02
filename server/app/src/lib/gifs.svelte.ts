@@ -2,7 +2,6 @@
 // directly and nothing is kept on the way. It gets to know what is searched for, and a made-up number per visit
 // in place of who you are.
 import { get } from './api';
-import { locale } from './i18n.svelte';
 
 export interface Gif { url: string; w: number; h: number; title?: string | null }
 export interface Found { slug: string; title: string; blur: string; small: Gif; full: Gif }
@@ -20,7 +19,7 @@ const from = (r: Raw, ...sizes: ('hd' | 'md' | 'sm' | 'xs')[]): Gif | null => {
 };
 
 async function ask(key: string, q: string, page: number, count: number, signal?: AbortSignal): Promise<{ list: Found[]; more: boolean }> {
-  const query = new URLSearchParams({ page: String(page), per_page: String(count), customer_id: visitor, content_filter: 'medium', format_filter: 'webp,gif', locale: locale()?.startsWith('sv') ? 'sv_SE' : 'en_US' });
+  const query = new URLSearchParams({ page: String(page), per_page: String(count), customer_id: visitor, content_filter: 'medium', format_filter: 'webp,gif', locale: 'en_US' });
   if (q) query.set('q', q);
   let res: Response;
   try {

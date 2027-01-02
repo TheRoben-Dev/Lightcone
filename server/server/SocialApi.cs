@@ -11,7 +11,7 @@ public sealed record PageBody(string? Bio, bool? Private, bool? HideDates, List<
 /// <param name="Points">The rating out of ten.</param>
 /// <param name="Season">For one season of a show.</param>
 public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share, bool Spoiler = false, int? Points = null, int? Season = null);
-/// <param name="About">"review:…" or "clip:…".</param>
+/// <param name="About">"review:…", "scene:…" or "clip:…".</param>
 public sealed record PinBody(string About, bool On);
 public sealed record SendBody(List<string>? To, string ItemId, string? Note);
 
@@ -145,7 +145,7 @@ public static class SocialApi
 
     private static void MapFeed(WebApplication app, ServerContext s)
     {
-        // ?kind=clips|screenshots|reviews, ?who=<account> for one person's page, ?before=<cursor> for the next part. Newest first.
+        // ?kind=clips|screenshots|scenes|reviews, ?who=<account> for one person's page, ?before=<cursor> for the next part. Newest first.
         app.MapGet("/api/social/feed", (HttpContext ctx, string? kind, string? who, string? before) =>
         {
             var me = Me(ctx).Id;
@@ -155,14 +155,19 @@ public static class SocialApi
             }
             var people = who != null ? new HashSet<string> { who } : [me, .. s.Social.Following(me)];
             var posts = new List<(string Key, Func<object> Dto)>();
-            if (kind is not "reviews" && s.Clips.Enabled)
+            if (kind is not ("reviews" or "scenes") && s.Clips.Enabled)
             {
                 // What was shared: your own private clips stay on the Clips page. Screenshots have no page like that, so
                 // the private ones are on your own page, where nobody else sees them.
                 posts.AddRange(s.Clips.All.Where(c => c.Deleted == null && (!c.Private || c.IsShot && who == me) && (kind is not ("clips" or "screenshots") || c.IsShot == (kind == "screenshots")) && (who != null ? c.IsOn(who) : people.Contains(c.AccountId)) && ClipsApi.MaySee(s, ctx, c))
                     .Select(c => (Key(c.Added, c.Id), (Func<object>)(() => new { type = "clip", clip = ClipsApi.Dto(s, ctx, c) }))));
             }
-            if (kind is not ("clips" or "screenshots"))
+            if (kind is not ("clips" or "screenshots" or "reviews"))
+            {
+                posts.AddRange(s.Scenes.All.Where(x => people.Contains(x.AccountId) && ScenesApi.Posted(s, Me(ctx), x))
+                    .Select(x => (Key(x.Added, x.Id), (Func<object>)(() => new { type = "scene", scene = ScenesApi.Dto(s, ctx, x) }))));
+            }
+            if (kind is not ("clips" or "screenshots" or "scenes"))
             {
                 posts.AddRange(s.Social.Reviews.Where(r => people.Contains(r.AccountId) && MaySee(s, ctx, r) && (r.Shared || who == me))
                     .Select(r => (Key(r.Added, r.Id), (Func<object>)(() => new { type = "review", review = ReviewDto(s, ctx, r) }))));
@@ -183,6 +188,7 @@ public static class SocialApi
                     .DistinctBy(r => (r.Kind, r.Title.ToLowerInvariant(), r.Year, r.Season)).Take(4).Select(r => ReviewDto(s, ctx, r)),
                 following = following.Count,
                 shots = s.Clips.Enabled && s.Clips.All.Any(c => c.IsShot && !c.Private && c.Deleted == null && (c.AccountId == me || following.Contains(c.AccountId) && ClipsApi.MaySee(s, ctx, c))),
+                scenes = s.Scenes.All.Any(x => (x.AccountId == me || following.Contains(x.AccountId)) && ScenesApi.Posted(s, Me(ctx), x)),
                 savefile = s.Clips.Enabled && !s.Social.Of(me).NoSavefile,
             });
         });
@@ -229,6 +235,7 @@ public static class SocialApi
                 clips = open ? s.Clips.Enabled ? s.Clips.All.Count(c => !c.IsShot && c.IsOn(a.Id) && c.Deleted == null && ClipsApi.MaySee(s, ctx, c) && !c.Private) : 0 : (int?)null,
                 shots = open ? s.Clips.Enabled ? s.Clips.All.Count(c => c.IsShot && c.IsOn(a.Id) && c.Deleted == null && ClipsApi.MaySee(s, ctx, c) && (!c.Private || a.Id == Me(ctx).Id)) : 0 : (int?)null,
                 reviews = open ? s.Social.Reviews.Count(r => r.AccountId == a.Id && r.Shared) : (int?)null,
+                scenes = open ? s.Scenes.All.Count(x => x.AccountId == a.Id && ScenesApi.Posted(s, Me(ctx), x)) : (int?)null,
                 favorites = open ? p.Favorites.Select(f => FavoriteDto(s, f)) : null,
                 shelf = open ? Shelf(s, ctx, a.Id, p) : null,
                 awards = open ? s.Awards.All.Where(x => x.To == a.Id).GroupBy(x => x.Kind).OrderByDescending(g => g.Count()).Select(g => new { kind = g.Key, count = g.Count() }) : null,
@@ -306,6 +313,7 @@ public static class SocialApi
     /// <summary>The pins that are still there, and that the person looking can see.</summary>
     private static List<object> Shelf(ServerContext s, HttpContext ctx, string owner, SocialProfile p) => p.Shelf.Select(x => x.Split(':')).Select(x =>
         x[0] == "review" ? s.Social.Review(x[1]) is { Shared: true } r && r.AccountId == owner ? new { type = "review", review = ReviewDto(s, ctx, r) } : (object?)null
+        : x[0] == "scene" ? s.Scenes.Get(x[1]) is { } scene && scene.AccountId == owner && ScenesApi.Posted(s, Me(ctx), scene) ? new { type = "scene", scene = ScenesApi.Dto(s, ctx, scene) } : null
         : s.Clips.Enabled && s.Clips.Get(x[1]) is { Deleted: null, Private: false } c && c.IsOn(owner) && ClipsApi.MaySee(s, ctx, c) ? new { type = "clip", clip = ClipsApi.Dto(s, ctx, c) } : null).OfType<object>().ToList();
 
     /// <summary>How your stars line up with theirs. Only what they shared counts; your own ratings count shared or not.</summary>
@@ -360,6 +368,7 @@ public static class SocialApi
             var me = Me(ctx).Id;
             var id = b.About[(b.About.IndexOf(':') + 1)..];
             if (b.On && !(b.About.StartsWith("review:", StringComparison.Ordinal) ? s.Social.Review(id) is { Shared: true } r && r.AccountId == me
+                : b.About.StartsWith("scene:", StringComparison.Ordinal) ? s.Scenes.Get(id) is { Shared: true, Ready: true } scene && scene.AccountId == me
                 : b.About.StartsWith("clip:", StringComparison.Ordinal) && s.Clips.Get(id) is { Deleted: null, Private: false } c && c.IsOn(me)))
             {
                 return Error("Only what you share on your page can be pinned there.");
