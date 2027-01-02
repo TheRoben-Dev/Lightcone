@@ -17,23 +17,7 @@ public static class GroupPicksApi
             {
                 return Results.Json(new { error = "You can invite people once you follow each other." }, statusCode: 403);
             }
-            var others = ids.Select(x => s.Accounts.Get(x)!).ToList();
-            var homes = others.Select(s.Households.Get).ToList();
-            // Somebody who hasn't been here since the server started: their library takes a moment.
-            for (var i = 0; i < 20 && homes.Any(h => !h.Host.Library.All.Any()); i++)
-            {
-                await Task.Delay(150, ctx.RequestAborted);
-            }
-            var mine = Cur.Host.Library;
-            // Only what everyone can play, as with an age limit. An adult's library that isn't there yet doesn't count against anything.
-            var theirs = others.Zip(homes).Select(x => (Kid: x.First.Role == Role.Kids, Ids: x.Second.Host.Library.All.Where(Counts).Select(i => i.Id).ToHashSet())).Where(x => x.Kid || x.Ids.Count > 0).ToList();
-            var playable = mine.All.Where(i => i.Kind == MediaKind.Episode && i.Playable && i.ParentId != null).Select(i => i.ParentId!).ToHashSet();
-            var items = mine.All.Where(i => Counts(i) && (i.Kind == MediaKind.Show ? playable.Contains(i.Id) : i.Playable) && theirs.All(t => t.Ids.Contains(i.Id))).DistinctBy(i => i.Id).ToDictionary(i => i.Id);
-            var find = new Finder(items.Values);
-            var people = new List<PickPerson> { Person(s, me, mine, Cur.Host.Tickets, find, true) };
-            people.AddRange(others.Zip(homes).Select(x => Person(s, x.First, x.Second.Host.Library, x.Second.Host.Tickets, find, false)));
-
-            var got = GroupPicks.For(items.Values.Select(i => new PickTitle(i.Id, i.Kind == MediaKind.Show, i.Title, i.Year, i.Genres, i.Directors, i.Collections, mine.IsAnime(i), i.Rating)).ToList(), people);
+            var (items, people, got) = await For(s, me, ids, ctx.RequestAborted);
             object Dto(GroupPick p) => new
             {
                 item = Cur.Map.Item(items[p.Title.Id]),
@@ -41,6 +25,28 @@ public static class GroupPicksApi
             };
             return Results.Ok(new { people = ids.Prepend(me.Id).Select(x => SocialApi.By(s, x)), picks = got.Picks.Select(Dto), again = got.Again.Select(Dto), few = people[0].Ratings.Count < 5 });
         });
+    }
+
+    /// <summary>Picks for the one who asks, whose request this is, and the people with these ids.</summary>
+    internal static async Task<(Dictionary<string, MediaItem> Items, List<PickPerson> People, GroupPicks.Result Got)> For(ServerContext s, Account me, List<string> ids, CancellationToken ct, int max = 19, IReadOnlySet<string>? skip = null)
+    {
+        var others = ids.Select(x => s.Accounts.Get(x)!).ToList();
+        var homes = others.Select(s.Households.Get).ToList();
+        // Somebody who hasn't been here since the server started: their library takes a moment.
+        for (var i = 0; i < 20 && homes.Any(h => !h.Host.Library.All.Any()); i++)
+        {
+            await Task.Delay(150, ct);
+        }
+        var mine = Cur.Host.Library;
+        // Only what everyone can play, as with an age limit. An adult's library that isn't there yet doesn't count against anything.
+        var theirs = others.Zip(homes).Select(x => (Kid: x.First.Role == Role.Kids, Ids: x.Second.Host.Library.All.Where(Counts).Select(i => i.Id).ToHashSet())).Where(x => x.Kid || x.Ids.Count > 0).ToList();
+        var playable = mine.All.Where(i => i.Kind == MediaKind.Episode && i.Playable && i.ParentId != null).Select(i => i.ParentId!).ToHashSet();
+        var items = mine.All.Where(i => Counts(i) && (i.Kind == MediaKind.Show ? playable.Contains(i.Id) : i.Playable) && theirs.All(t => t.Ids.Contains(i.Id))).DistinctBy(i => i.Id).ToDictionary(i => i.Id);
+        var find = new Finder(items.Values);
+        var people = new List<PickPerson> { Person(s, me, mine, Cur.Host.Tickets, find, true) };
+        people.AddRange(others.Zip(homes).Select(x => Person(s, x.First, x.Second.Host.Library, x.Second.Host.Tickets, find, false)));
+
+        return (items, people, GroupPicks.For(items.Values.Select(i => new PickTitle(i.Id, i.Kind == MediaKind.Show, i.Title, i.Year, i.Genres, i.Directors, i.Collections, mine.IsAnime(i), i.Rating)).ToList(), people, max, skip));
     }
 
     private static bool Counts(MediaItem i) => i.Kind is MediaKind.Movie or MediaKind.Show && !i.NotInLibrary;

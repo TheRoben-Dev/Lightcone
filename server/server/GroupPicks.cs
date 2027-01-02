@@ -43,7 +43,8 @@ public static class GroupPicks
     public sealed record Result(List<GroupPick> Picks, List<GroupPick> Again);
 
     /// <param name="people">The one who asks first.</param>
-    public static Result For(IReadOnlyList<PickTitle> library, IReadOnlyList<PickPerson> people, int max = 19)
+    /// <param name="skip">Not these again, nor the rest of a series they are from.</param>
+    public static Result For(IReadOnlyList<PickTitle> library, IReadOnlyList<PickPerson> people, int max = 19, IReadOnlySet<string>? skip = null)
     {
         var byId = library.DistinctBy(t => t.Id).ToDictionary(t => t.Id);
         var like = new Likeness(byId.Values);
@@ -54,7 +55,7 @@ public static class GroupPicks
         var scored = new Dictionary<string, double>();
         foreach (var t in byId.Values)
         {
-            if (people.All(p => p.Seen.Contains(t.Id)) || people.Any(p => p.Ratings.TryGetValue(t.Id, out var had) && had <= Poor))
+            if (skip?.Contains(t.Id) == true || people.All(p => p.Seen.Contains(t.Id)) || people.Any(p => p.Ratings.TryGetValue(t.Id, out var had) && had <= Poor))
             {
                 continue;
             }
@@ -79,6 +80,7 @@ public static class GroupPicks
         var left = scored.OrderByDescending(s => s.Value).ThenBy(s => s.Key, StringComparer.Ordinal).Take(max * 8).Select(s => (Title: byId[s.Key], Score: s.Value)).ToList();
         var films = library.SelectMany(t => t.Collections.Select(c => (c, t))).GroupBy(x => x.c, x => x.t, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() is > 1 and <= 12).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Year ?? int.MaxValue).ToList(), StringComparer.OrdinalIgnoreCase);
+        series.UnionWith((skip ?? new HashSet<string>()).Where(byId.ContainsKey).SelectMany(id => byId[id].Collections).Where(films.ContainsKey));
         while (picks.Count < max && left.Count > 0)
         {
             var at = 0;

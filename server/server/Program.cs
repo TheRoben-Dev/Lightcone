@@ -80,7 +80,7 @@ var social = new Social(opts.DataDir);
 clips.Start();
 var googleCast = new GoogleCast(opts, hostHelper, http) { Settle = discover.SettleAsync };
 ServerContext? ctxs = null;
-ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Live(), discover,
+ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Swipes(), new Live(), discover,
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Reports(Path.Combine(opts.DataDir, "reports.json")), new Space(jellyfin, accounts),
     new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new Marks(Path.Combine(opts.DataDir, "film-marks.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")),
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)),
