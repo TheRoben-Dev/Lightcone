@@ -1,36 +1,6 @@
 // Svenska. Keys are the English texts exactly as the site writes them (a text node, label or tooltip);
 // anything missing here stays English. Terms follow the desktop app's Swedish.
 export const table: Record<string, string> = {
-  // Something's wrong: reports from the player
-  "Something’s wrong": "Något är fel",
-  "What’s wrong?": "Vad är fel?",
-  "Report it": "Rapportera",
-  "Bad or missing sound": "Dåligt eller inget ljud",
-  "Missing or wrong subtitles": "Undertexter saknas eller är fel",
-  "Out of sync": "Ur synk",
-  "Bad picture": "Dålig bild",
-  "Won’t play or keeps stopping": "Spelas inte eller stannar hela tiden",
-  "Wrong movie or episode": "Fel film eller avsnitt",
-  "Anything that helps to find it? Optional.": "Något som gör det lättare att hitta? Frivilligt.",
-  "Send report": "Skicka rapport",
-  "It goes to the admins, with your name.": "Den går till administratörerna, med ditt namn.",
-  "Thanks, it’s been reported.": "Tack, det är rapporterat.",
-  "Pick what’s wrong.": "Välj vad som är fel.",
-  "That title isn’t in Lightcone any more.": "Titeln finns inte i Lightcone längre.",
-  "You have a lot of open reports already. Wait until some are fixed.": "Du har redan många öppna rapporter. Vänta tills några är åtgärdade.",
-  "reported a problem with the sound in": "rapporterade ett ljudproblem i",
-  "reported a problem with the subtitles in": "rapporterade ett problem med undertexterna i",
-  "reported sound or subtitles out of sync in": "rapporterade ljud eller undertexter ur synk i",
-  "reported a problem with the picture in": "rapporterade ett bildproblem i",
-  "couldn’t play": "kunde inte spela",
-  "got the wrong movie or episode in": "fick fel film eller avsnitt i",
-  "reported a problem in": "rapporterade ett problem i",
-  "is fixed. Thanks for telling us.": "är åtgärdad. Tack för att du sa till.",
-  "Play it": "Spela",
-  "Fixed": "Åtgärdat",
-  "Dismiss": "Avfärda",
-  "Marked as fixed": "Markerat som åtgärdat",
-  "Report dismissed": "Rapporten är avfärdad",
   // Picking a title together
   "Change who’s watching": "Ändra vilka som tittar",
   "For you": "För dig",
@@ -1829,8 +1799,6 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
-  "Watch at {0}": "Titta vid {0}",
-  "at {0}": "vid {0}",
   // Picking a title together
   "Because you both liked {0}": "För att ni båda gillade {0}",
   "Because you all liked {0}": "För att ni alla gillade {0}",
