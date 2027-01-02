@@ -73,8 +73,6 @@ class AppState {
   collecting = $state<import('./api').Item | null>(null);
   /** A title on its way to a friend. */
   sending = $state<import('./api').Item | null>(null);
-  /** Picking what to download of this item. */
-  downloading = $state<import('./api').Item | null>(null);
   /** Asking which day this film, which Lightcone doesn't have, was seen. */
   seeing = $state<import('./api').Item | null>(null);
   /** One remembered film, opened from outside Memories. */

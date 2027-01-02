@@ -43,7 +43,6 @@
   import CollectSheet from './components/CollectSheet.svelte';
   import SeenSheet from './components/SeenSheet.svelte';
   import MemorySheet from './components/MemorySheet.svelte';
-  import DownloadSheet from './components/DownloadSheet.svelte';
   import { awards } from './lib/awards.svelte';
   import ListPage from './pages/ListPage.svelte';
   import AwardSheet from './components/AwardSheet.svelte';
@@ -282,7 +281,6 @@
   {#if !playing}<NoticesPanel /><MessagesPanel />{#if app.isAdmin}<PollMaker />{/if}{/if}
   <ItemMenu />
   <CollectSheet />
-  <DownloadSheet />
   <SeenSheet />
   {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
   {#if app.review && !playing}<ReviewSheet />{/if}
