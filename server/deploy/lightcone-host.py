@@ -178,8 +178,8 @@ def mounts_add(req):
         options += ",ro"
 
     unit = unit_name(point)
-    # systemd unit values: escape what could be read as a specifier or line break.
-    what_esc = what.replace("%", "%%").replace(" ", "\\x20")
+    # systemd takes What= as it stands, spaces too; only % means something to it.
+    what_esc = what.replace("%", "%%")
     with open(os.path.join("/etc/systemd/system", unit), "w") as f:
         f.write(f"""# Added by Lightcone Server ({name}). Remove it from Server > Storage in the web app.
 [Unit]
