@@ -401,6 +401,12 @@ public static class SocialApi
 
     // ------------------------------------------------------------------ reviews
 
+    /// <summary>Stars for a show, for yourself until it's shared.</summary>
+    internal static Review OfShow(string accountId, MediaItem show, int stars) => new()
+    {
+        Id = Social.NewId(), AccountId = accountId, ItemId = show.Id, Kind = "show", Title = show.Title, Year = show.Year, PosterUrl = show.PosterUrl, Genre = show.Genres.FirstOrDefault(), Stars = stars,
+    };
+
     private static void MapReviews(WebApplication app, ServerContext s)
     {
         object TicketDto(Ticket t) => new { t.ItemId, t.Title, t.Year, poster = Poster(s, t.PosterUrl), t.When, t.Runtime, t.Seat, t.Number, t.Stars, t.Genre, t.Director, t.Note, t.Marked, inLibrary = Cur.Host.Library.Find(t.ItemId) != null };
@@ -426,7 +432,7 @@ public static class SocialApi
             if (item?.Kind == MediaKind.Show)
             {
                 await RateAsync(item, stars);
-                var r = s.Social.Put(new Review { Id = Social.NewId(), AccountId = me.Id, ItemId = item.Id, Kind = "show", Title = item.Title, Year = item.Year, PosterUrl = item.PosterUrl, Genre = item.Genres.FirstOrDefault(), Stars = stars, Text = text, Shared = b.Share, Spoiler = b.Spoiler });
+                var r = s.Social.Put(OfShow(me.Id, item, stars) with { Text = text, Shared = b.Share, Spoiler = b.Spoiler });
                 return Results.Ok(new { ticket = (object?)null, review = ReviewDto(s, ctx, r) });
             }
             var ticket = TicketOf(b.ItemId, b.Number);

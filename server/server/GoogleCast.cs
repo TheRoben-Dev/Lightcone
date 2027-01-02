@@ -32,6 +32,9 @@ public sealed class GoogleCast : IDisposable
 {
     private const string Service = "_googlecast._tcp.local";
 
+    /// <summary>Whether a show that seems finished is, or only waits for its next episode (Discover).</summary>
+    public Func<MediaLibrary, Cinema.ReportResult, Task<Cinema.ReportResult>>? Settle { get; init; }
+
     private readonly WebOptions _opts;
     private readonly HostHelper _helper;
     private readonly HttpClient _http;
@@ -695,13 +698,29 @@ public sealed class CastPlay
         }
         _reported = DateTime.UtcNow;
         var at = finished ? Duration : Position;
-        House.Host.Library.Report(item, at, Duration, state switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing });
         House.Streams.Report(DeviceKey, item.Id, at, state);
-        var r = House.Cinema.Report(DeviceKey, item, at, Duration, state);
-        if (r.Ticket != null || r.Review)
+        var r = House.Cinema.Watch(DeviceKey, item, at, Duration, state);
+        if (r.Show != null)
+        {
+            _ = AskAboutShowAsync(item, r);
+        }
+        else if (r.Ticket != null || r.Review)
         {
             Ending = r;
             EndingItem = item;
+        }
+    }
+
+    private async Task AskAboutShowAsync(MediaItem item, Cinema.ReportResult r)
+    {
+        if (_cast.Settle != null)
+        {
+            r = await _cast.Settle(House.Host.Library, r);
+        }
+        if (r.Review)
+        {
+            EndingItem = item;
+            Ending = r;
         }
     }
 

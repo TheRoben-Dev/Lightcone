@@ -36,10 +36,11 @@ export const myCollectionId = (id: string) => id.slice(MY_PREFIX.length);
 
 export async function toggleWatched(item: Item): Promise<Item | null> {
   try {
-    const { item: updated, ticket, review } = await api.setWatched(item.id, !item.watched);
+    const { item: updated, ticket, review, show } = await api.setWatched(item.id, !item.watched);
     if (ticket || review) {
-      // A movie: its ticket and the stars, as after playing it. The card says enough, so no toast.
-      app.review = { item: updated, ticket: ticket ?? null, rate: review };
+      // A movie: its ticket and the stars, as after playing it. A show that's now seen: the stars.
+      // The card says enough, so no toast.
+      app.review = { item: show ?? updated, ticket: ticket ?? null, rate: review };
     } else {
       app.notify(updated.watched ? `Marked “${item.title}” watched` : `Marked “${item.title}” unwatched`, 'good');
     }

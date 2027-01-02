@@ -70,6 +70,80 @@ public sealed class MarkWatchedTests : IDisposable
         Assert.True(_host.Library.IsWatched(_movie));
     }
 
+    private (MediaItem Show, List<MediaItem> Episodes) Unseen()
+    {
+        var lib = _host.Library;
+        var show = lib.Section(MediaKind.Show).First(s => lib.Children(s.Id).Count(e => e.Playable && e.Season != 0) > 1);
+        var eps = lib.Children(show.Id).Where(e => e.Playable && e.Season != 0).ToList();
+        foreach (var e in lib.Children(show.Id))
+        {
+            lib.SetWatched(e, false);
+        }
+        lib.SetWatched(show, false);
+        return (show, eps);
+    }
+
+    private Cinema.ReportResult Play(MediaItem e)
+    {
+        Assert.False(_cinema.Watch("tv", e, 5, 1500, "playing").Review);
+        Assert.False(_cinema.Watch("tv", e, 1490, 1500, "playing").Review); // watched by now, but still on screen
+        return _cinema.Watch("tv", e, 1495, 1500, "stopped");
+    }
+
+    [Fact]
+    public void The_last_episode_asks_about_the_show_once_and_prints_no_ticket()
+    {
+        var (show, eps) = Unseen();
+        foreach (var e in eps.SkipLast(1))
+        {
+            Assert.False(Play(e).Review);
+        }
+        var r = Play(eps[^1]);
+        Assert.True(r.Review);
+        Assert.Equal(show.Id, r.Show!.Id);
+        Assert.Null(r.Ticket);
+        Assert.False(_cinema.Watch("tv", eps[^1], 1495, 1500, "stopped").Review);
+        Assert.False(Play(eps[0]).Review);   // seeing one again
+        Assert.False(Play(eps[^1]).Review);
+    }
+
+    [Fact]
+    public void Marking_a_show_or_its_last_episode_asks_about_the_show()
+    {
+        var (show, eps) = Unseen();
+        var r = _cinema.Mark(show, true);
+        Assert.True(r.Review);
+        Assert.Equal(show.Id, r.Show!.Id);
+        Assert.Null(r.Ticket);
+        Assert.All(eps, e => Assert.True(_host.Library.IsWatched(e)));
+        Assert.False(_cinema.Mark(show, true).Review);
+
+        Unseen();
+        Assert.False(_cinema.Mark(eps[^1], true).Review);
+        foreach (var e in eps.Skip(1).SkipLast(1))
+        {
+            Assert.False(_cinema.Mark(e, true).Review);
+        }
+        Assert.Equal(show.Id, _cinema.Mark(eps[0], true).Show!.Id);
+
+        Unseen();
+        _host.SaveSettings(_host.Settings with { ReviewCard = false });
+        Assert.False(_cinema.Mark(show, true).Review);
+    }
+
+    [Theory]
+    [InlineData("null", false)]                                                                               // it ended
+    [InlineData("""{"season_number":2,"episode_number":4,"air_date":"2027-01-09"}""", true)]                   // next week's
+    [InlineData("""{"season_number":2,"episode_number":3,"air_date":"2027-01-02","episode_type":"finale"}""", false)] // today's, seen already
+    [InlineData("""{"season_number":2,"episode_number":3,"air_date":"2027-01-02"}""", true)]                   // today's, more after it
+    [InlineData("""{"season_number":3,"episode_number":1,"air_date":"2027-09-01"}""", false)]                  // a season far off
+    [InlineData("""{"season_number":3,"episode_number":1,"air_date":"2027-01-08"}""", true)]                   // numbered otherwise, out soon
+    public void A_season_still_coming_out_waits_for_its_last_episode(string next, bool more)
+    {
+        using var d = System.Text.Json.JsonDocument.Parse($$"""{"next_episode_to_air":{{next}},"seasons":[{"season_number":2,"episode_count":8}]}""");
+        Assert.Equal(more, Discover.MoreToCome(d.RootElement, [(1, 1), (2, 1), (2, 2), (2, 3)], new DateTime(2027, 1, 2)));
+    }
+
     [Fact]
     public void Marking_a_title_seen_takes_it_off_the_watchlist()
     {

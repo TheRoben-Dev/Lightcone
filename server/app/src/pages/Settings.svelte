@@ -359,7 +359,7 @@
           <h3 in:appear class="label dim">After the film</h3>
           <div in:appear class="group panel">
             <Toggle label="Ticket stubs" hint="Every movie you finish or mark watched leaves a stub in the Ticket box." checked={s.ticketStubs !== false} onchange={(v) => app.save({ ticketStubs: v })} />
-            <Toggle label="Review card" hint="Rate a film when it ends or you mark it watched; the rating goes to Plex or Jellyfin too." checked={s.reviewCard !== false} onchange={(v) => app.save({ reviewCard: v })} />
+            <Toggle label="Review card" hint="Rate a movie or a show when you finish it or mark it watched; the rating goes to Plex or Jellyfin too." checked={s.reviewCard !== false} onchange={(v) => app.save({ reviewCard: v })} />
             <button class="linkrow" onclick={() => app.navigate('/memories')}><span>Open Memories</span><Icon name="forward" size={16} /></button>
             <button class="linkrow" onclick={() => app.navigate('/tickets')}><span>Open the Ticket box</span><Icon name="forward" size={16} /></button>
           </div>
