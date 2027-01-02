@@ -1285,6 +1285,7 @@ app.MapGet("/api/update", async (bool? check) =>
         install = opts.InstallKind,
         checkedAt = updater.CheckedAt,
         error = updater.LastError,
+        retryAt = updater.RetryAt,
     });
 });
 
