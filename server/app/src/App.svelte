@@ -11,7 +11,6 @@
   import ItemMenu from './components/ItemMenu.svelte';
   import Toast from './components/Toast.svelte';
   import Welcome from './pages/Welcome.svelte';
-  import Profiles from './pages/Profiles.svelte';
   import NewPassword from './pages/NewPassword.svelte';
   import AddMedia from './pages/AddMedia.svelte';
   import Home from './pages/Home.svelte';
@@ -61,8 +60,6 @@
   const loadPlayer = () => import('./pages/Player.svelte');
 
   let hello = $state<Hello | null>(null);
-  /** From Who's watching to the front door, for someone who isn't on the list. */
-  let door = $state<'login' | 'join' | null>(null);
   let failed = $state('');
   let main = $state<HTMLElement | null>(null);
 
@@ -116,7 +113,6 @@
   $effect(() => {
     void app.route;
     void hello;
-    void app.switching;
     void failed;
     if (tv.on) focus.pageChanged();
   });
@@ -133,8 +129,6 @@
       app.version = hello.version;
       app.account = hello.account ?? null;
       app.clips = !!hello.clips;
-      app.switching = false;
-      door = null;
       if (hello.paired && hello.account && !hello.account.needsPassword) {
         await app.loadSettings();
         if (!tv.on) warmTabs();
@@ -144,9 +138,9 @@
     }
   }
 
-  /** Signed in. In place of someone else, the page loads again so nothing of theirs stays. */
+  /** Signed in. If someone was here before, the page loads again so nothing of theirs stays. */
   function entered() {
-    if (hello?.account) location.href = '/';
+    if (app.settings) location.href = '/';
     else void boot();
   }
 
@@ -164,10 +158,10 @@
   }
 
   onMount(() => {
-    whenUnpaired((why) => {
+    whenUnpaired(() => {
       if (!hello) return;
       forgetPages();
-      hello = why === 'no-account' ? { ...hello, account: null } : { ...hello, paired: false, account: null };
+      hello = { ...hello, account: null };
       app.account = null;
     });
     whenPassword(() => { if (hello?.account && !hello.account.needsPassword) void boot(); });
@@ -204,14 +198,10 @@
   </div>
 {:else if !hello}
   <div class="boot"><div class="pulse"><Wordmark size={30} /></div></div>
-{:else if hello.setup || !hello.paired || door}
-  {#key door}<Welcome {hello} start={door ?? 'login'} ondone={entered} onback={hello.paired ? () => { door = null; } : undefined} />{/key}
-{:else if !hello.account}
-  <Profiles ondone={entered} onother={(m) => (door = m)} onforget={async () => { await api.logout(true); dropCovers(true); boot(); }} />
+{:else if hello.setup || !hello.account}
+  <Welcome {hello} ondone={entered} />
 {:else if hello.account.needsPassword}
-  <NewPassword account={hello.account} ondone={boot} onleave={async () => { await api.logout(); boot(); }} />
-{:else if app.switching}
-  <Profiles current={hello.account.id} ondone={() => { app.switching = false; location.href = '/'; }} onother={(m) => (door = m)} />
+  <NewPassword account={hello.account} ondone={boot} onleave={async () => { await api.logout(); dropCovers(true); boot(); }} />
 {:else if app.settings}
   {#if playing}
     {#key app.route.params.id}

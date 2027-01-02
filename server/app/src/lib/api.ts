@@ -190,9 +190,9 @@ export class ApiError extends Error {
 /** The OpenSubtitles account behind subtitle search (Settings › Server). */
 export interface SubAccount { state: 'off' | 'working' | 'ready'; username?: string | null; step?: string | null; error?: string | null }
 
-let onUnpaired: ((why: 'not-paired' | 'no-account') => void) | null = null;
+let onUnpaired: (() => void) | null = null;
 /** Called when the server says this device isn't paired any more, or no one is signed in on it. */
-export function whenUnpaired(fn: (why: 'not-paired' | 'no-account') => void) {
+export function whenUnpaired(fn: () => void) {
   onUnpaired = fn;
 }
 
@@ -237,9 +237,8 @@ async function send(method: string, path: string, body?: unknown): Promise<strin
     data = null;
   }
   if (res.status === 401) {
-    const why = data?.error === 'no-account' ? 'no-account' : 'not-paired';
-    onUnpaired?.(why);
-    throw new ApiError(401, why === 'no-account' ? 'Pick who’s watching first.' : 'This device isn’t paired.');
+    onUnpaired?.();
+    throw new ApiError(401, 'You’re signed out. Sign in again.');
   }
   if (res.status === 403 && data?.error === 'set-password') {
     onPassword?.();
@@ -261,10 +260,7 @@ export const api = {
   signup: (b: { username: string; displayName: string; password: string; deviceName: string }) => post<{ account: Account }>('/api/signup', b),
   setup: (b: { code: string; username: string; password: string; displayName: string; deviceName: string }) => post<{ account: Account }>('/api/setup', b),
   login: (username: string, password: string, deviceName: string) => post<{ account: Account }>('/api/login', { username, password, deviceName }),
-  profiles: () => get<Account[]>('/api/profiles'),
-  selectProfile: (id: string, password?: string) => post<{ account: Account }>('/api/profiles/select', { id, password }),
-  forgetProfile: (id: string) => del(`/api/profiles/${id}`),
-  logout: (forget = false) => post(`/api/logout${forget ? '?forget=true' : ''}`),
+  logout: () => post('/api/logout'),
   me: () => get<Account>('/api/me'),
   saveMe: (b: { displayName?: string; color?: number }) => put<Account>('/api/me', b),
   setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),

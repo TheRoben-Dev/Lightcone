@@ -73,7 +73,7 @@
   <div class="feed">
     <div class="feed" bind:this={feed} use:flow>
       {#each posts as p (postId(p))}
-        {#if p.type === 'clip'}<ClipPost clip={p.clip} {wide} playing={p.clip.id === current && !open && !app.switching && !app.titled && !app.review} oncomments={() => (open = p.clip.id)} ongame={() => { name = ''; naming = p.clip; }} />
+        {#if p.type === 'clip'}<ClipPost clip={p.clip} {wide} playing={p.clip.id === current && !open && !app.titled && !app.review} oncomments={() => (open = p.clip.id)} ongame={() => { name = ''; naming = p.clip; }} />
         {:else}<ReviewPost review={p.review} {wide} oncomments={() => (open = p.review.id)} />{/if}
       {/each}
     </div>

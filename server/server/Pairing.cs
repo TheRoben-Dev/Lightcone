@@ -3,17 +3,12 @@ using System.Text;
 
 namespace Lightcone.Web;
 
-/// <param name="AccountId">The account signed in on the device (null: paired, nobody picked yet).</param>
+/// <param name="AccountId">The account signed in on the device (null: nobody; whoever uses it next signs in).</param>
 /// <param name="Kind">"web" (browser or Home Screen app) or "app" (the native Lightcone app).</param>
 /// <param name="JellyfinTokenHash">For the native app: hash of the Jellyfin token it was given (the /jellyfin proxy accepts only those).</param>
-/// <param name="Known">Everyone who has signed in on this device. Only they are offered when switching: nobody is shown other people's accounts.</param>
 /// <param name="Ready">For the native app, paired with someone's code: that account opens without its password, once.</param>
 public sealed record PairedDevice(string Id, string Name, string TokenHash, DateTime Paired, DateTime LastSeen, string? AccountId = null, string Kind = "web", string? JellyfinTokenHash = null,
-    List<string>? Known = null, string? Ready = null)
-{
-    public IReadOnlyList<string> People => Known ?? (AccountId == null ? [] : [AccountId]);
-    internal PairedDevice Knows(string? account) => account == null || People.Contains(account) ? this with { Known = People.ToList() } : this with { Known = [.. People, account] };
-}
+    string? Ready = null);
 
 /// <summary>
 /// Which devices may use this server. A device pairs once with a short code (shown in the server's
@@ -106,7 +101,7 @@ public sealed class Pairing
             _codes.Remove(c);
             token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
             var name = string.IsNullOrWhiteSpace(deviceName) ? "Device" : deviceName.Trim()[..Math.Min(deviceName.Trim().Length, 60)];
-            device = new PairedDevice(Guid.NewGuid().ToString("N")[..12], name, Hash(token), DateTime.UtcNow, DateTime.UtcNow, c.AccountId, Known: c.AccountId == null ? [] : [c.AccountId]);
+            device = new PairedDevice(Guid.NewGuid().ToString("N")[..12], name, Hash(token), DateTime.UtcNow, DateTime.UtcNow, c.AccountId);
             _devices.Add(device);
             Save();
             return PairResult.Ok;
@@ -144,7 +139,7 @@ public sealed class Pairing
     {
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var name = string.IsNullOrWhiteSpace(deviceName) ? "Device" : deviceName.Trim()[..Math.Min(deviceName.Trim().Length, 60)];
-        device = new PairedDevice(Guid.NewGuid().ToString("N")[..12], name, Hash(token), DateTime.UtcNow, DateTime.UtcNow, accountId, kind, Known: [accountId]);
+        device = new PairedDevice(Guid.NewGuid().ToString("N")[..12], name, Hash(token), DateTime.UtcNow, DateTime.UtcNow, accountId, kind);
         lock (_gate)
         {
             _devices.Add(device);
@@ -153,7 +148,7 @@ public sealed class Pairing
         return token;
     }
 
-    /// <summary>Who uses a device now (Who's watching?), and for the native app the Jellyfin token it holds.</summary>
+    /// <summary>The account signed in on a device, and for the native app the Jellyfin token it holds.</summary>
     public PairedDevice? SetAccount(string id, string? accountId, string? jellyfinToken = null, string? kind = null, string? ready = null)
     {
         lock (_gate)
@@ -163,7 +158,7 @@ public sealed class Pairing
             {
                 return null;
             }
-            _devices[i] = _devices[i].Knows(accountId) with
+            _devices[i] = _devices[i] with
             {
                 AccountId = accountId,
                 Ready = ready,
@@ -190,20 +185,6 @@ public sealed class Pairing
         }
     }
 
-    /// <summary>Takes someone off the list of a device they signed out of.</summary>
-    public void Forget(string id, string accountId)
-    {
-        lock (_gate)
-        {
-            var i = _devices.FindIndex(d => d.Id == id);
-            if (i >= 0 && _devices[i].AccountId != accountId)
-            {
-                _devices[i] = _devices[i] with { Known = _devices[i].People.Where(a => a != accountId).ToList() };
-                Save();
-            }
-        }
-    }
-
     /// <summary>Signs an account out everywhere (deleted, or its password was reset).</summary>
     public void ForgetAccount(string accountId)
     {
@@ -211,13 +192,9 @@ public sealed class Pairing
         {
             for (var i = 0; i < _devices.Count; i++)
             {
-                if (_devices[i].People.Contains(accountId) && _devices[i].AccountId != accountId)
+                if (_devices[i].AccountId == accountId || _devices[i].Ready == accountId)
                 {
-                    _devices[i] = _devices[i] with { Known = _devices[i].People.Where(a => a != accountId).ToList() };
-                }
-                if (_devices[i].AccountId == accountId)
-                {
-                    _devices[i] = _devices[i] with { AccountId = null, JellyfinTokenHash = null, Ready = null, Known = _devices[i].People.Where(a => a != accountId).ToList() };
+                    _devices[i] = _devices[i] with { AccountId = null, JellyfinTokenHash = null, Ready = null };
                 }
             }
             _codes.RemoveAll(c => c.AccountId == accountId);

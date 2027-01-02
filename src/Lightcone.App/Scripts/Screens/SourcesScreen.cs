@@ -64,7 +64,7 @@ public partial class SourcesScreen : Screen
         }
         Add("Jellyfin", "Find a server on this network or type its address, then sign in with Quick Connect: libraries, continue watching, progress sync, box sets, intro skipping.",
             Host.Jellyfin.Sources.Count > 0 ? "Add another" : "Add server", () => App.Push(new JellyfinAddPage()));
-        Add("Lightcone Server", "Your own Lightcone Server at home: sign in or enter a pairing code, then pick who's watching. Everyone gets their own progress and watchlist.",
+        Add("Lightcone Server", "Your own Lightcone Server at home: sign in with your account or a pairing code. Everyone gets their own progress and watchlist.",
             Host.LightconeServer.Source != null ? "Sign in again" : "Connect", () => LightconeServerFlow.Start(App));
         Add("Find servers on this network", "DLNA / UPnP media servers.", "Later");
         col.AddChild(Section("Sample library"));
@@ -151,8 +151,7 @@ public partial class SourcesScreen : Screen
         else if (s is Lightcone.Host.Jellyfin.JellyfinSource ls && Host.LightconeServer.State?.ServerId == ls.Entry.ServerId)
         {
             var link = Host.LightconeServer;
-            App.Push(new ChoicePage($"Lightcone Server at {link.State!.Url}, {link.State.AccountName ?? ls.Entry.UserName} is watching: {ls.Status}.",
-                ("Switch who's watching", () => App.Busy("Asking the server…", (_, ct) => link.ProfilesAsync(ct), profiles => App.Push(new LightconeServerProfilesPage(profiles)))),
+            App.Push(new ChoicePage($"Lightcone Server at {link.State!.Url}, signed in as {link.State.AccountName ?? ls.Entry.UserName}: {ls.Status}.",
                 ("Refresh now", () => App.Busy("Refreshing Lightcone Server…", async (_, ct) =>
                 {
                     await ls.RefreshAsync(ct);
@@ -168,7 +167,7 @@ public partial class SourcesScreen : Screen
                         App.Error($"Lightcone Server: {ls.Status}");
                     }
                 })),
-                ("Change address or sign in again", () => LightconeServerFlow.Start(App)),
+                ("Sign in with another account or address", () => LightconeServerFlow.Start(App)),
                 ("Remove from this device", () => App.Confirm("Remove Lightcone Server from this device? Nothing on the server changes; remove the device there under Settings › Devices too.", "Remove", () =>
                 {
                     link.Forget();

@@ -39,11 +39,10 @@
       busy = false;
     }
   }
-  async function signOut(forget: boolean) {
-    if (forget && !confirm('Forget this device? Everyone who uses it has to sign in again.')) return;
-    await api.logout(forget);
-    if (forget) dropCovers(true);
-    location.reload();
+  async function signOut() {
+    await api.logout();
+    dropCovers(true);
+    location.href = '/';
   }
 </script>
 
@@ -85,9 +84,7 @@
     </form>
 
     <div class="group panel">
-      <button class="srow" onclick={() => (app.switching = true)}><span class="ico"><Icon name="people" size={18} /></span><span class="stext"><span>Switch profile</span></span></button>
-      <button class="srow" onclick={() => signOut(false)}><span class="ico"><Icon name="signout" size={18} /></span><span class="stext"><span>Sign out</span><span class="dim small">You stay on this device’s Who’s watching list. Coming back takes your password.</span></span></button>
-      <button class="srow" onclick={() => signOut(true)}><span class="ico"><Icon name="x" size={18} /></span><span class="stext"><span>Forget this device</span><span class="dim small">Signs everyone out here and empties the list.</span></span></button>
+      <button class="srow" onclick={signOut}><span class="ico"><Icon name="signout" size={18} /></span><span class="stext"><span>Sign out</span><span class="dim small">Anyone can sign in here after you, with their own account.</span></span></button>
     </div>
   </div>
 {/if}

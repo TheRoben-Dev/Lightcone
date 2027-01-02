@@ -54,8 +54,6 @@ class AppState {
   version = $state('');
   /** Who's signed in on this device. */
   account = $state<Account | null>(null);
-  /** Showing Who's watching? over the app (switching profiles). */
-  switching = $state(false);
   /** Bumped when library state changes (watched, watchlist), so open pages refetch. */
   dirty = $state(0);
   /** Game clips are on for this server: their tab shows. */

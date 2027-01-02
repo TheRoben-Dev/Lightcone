@@ -75,9 +75,8 @@ Stuck? See [Problems](#problems) below.
    and **green** connects. Lightcone fills in the rest, so `lumen.tail1234.ts.net` or
    `192.168.0.111` is enough.
 3. Press **Connect**.
-4. Lightcone asks you to **pair this TV**. Enter the pairing code you were given, or sign in with
-   your user name and password.
-5. Pick your profile in **Who's watching?** and you're in.
+4. Lightcone asks you to **pair this TV**. Sign in with your user name and password, or
+   enter a code you made on your phone or computer (Settings → Devices). You're in.
 
 The TV remembers all of this. Next time, just open Lightcone.
 

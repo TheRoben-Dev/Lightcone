@@ -98,7 +98,7 @@
         <p class="dim sub"><span translate="no">{p.username}</span>{#if p.private}<span class="pv"><Icon name="lock" size={13} />Private</span>{/if}{#if p.followsYou}<span class="tag">Follows you</span>{/if}</p>
       </div>
       <div class="do">
-        {#if p.me}{#if !tv.on}<button class="btn" onclick={() => app.navigate('/social/edit')}><Icon name="edit" size={18} />Edit my page</button>{/if}<button class="btn ghost" onclick={() => (app.switching = true)}><Icon name="people" size={18} />Switch profile</button>
+        {#if p.me}{#if !tv.on}<button class="btn" onclick={() => app.navigate('/social/edit')}><Icon name="edit" size={18} />Edit my page</button>{/if}
         {:else}<FollowButton person={p} big onchange={followed} />{/if}
       </div>
     </div>

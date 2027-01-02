@@ -35,11 +35,11 @@ public sealed record ServerContext(
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
 
-    /// <summary>Allowed for a paired device nobody has picked an account on yet.</summary>
-    public static bool IsProfilePath(string path) => path is "/api/profiles" or "/api/profiles/select" or "/api/logout" or "/api/native/profile" || path.StartsWith("/api/social/img/", StringComparison.Ordinal);
+    /// <summary>Allowed for a device nobody is signed in on.</summary>
+    public static bool IsSignedOutPath(string path) => path is "/api/profiles" or "/api/logout" or "/api/native/profile" || path.StartsWith("/api/social/img/", StringComparison.Ordinal);
 
     /// <summary>All an account that still has to set a password can reach.</summary>
-    public static bool IsPasswordPath(string path) => path is "/api/me" or "/api/me/password" || IsProfilePath(path);
+    public static bool IsPasswordPath(string path) => path is "/api/me" or "/api/me/password" || IsSignedOutPath(path);
 
     public static bool IsAdminPath(string path, string method) =>
         path.StartsWith("/api/admin/", StringComparison.Ordinal) || path == "/api/update" && method == "POST" || Stats.IsStatsPath(path);
@@ -49,7 +49,7 @@ public sealed record SetupBody(string? Code, string? Username, string? Password,
 public sealed record SignUpBody(string? Username, string? DisplayName, string? Password, string? DeviceName);
 public sealed record LoginBody(string? Username, string? Password, string? DeviceName);
 public sealed record PairCodeBody(string? Code, string? Name);
-public sealed record SelectBody(string? Id, string? Pin, string? Password);
+public sealed record SelectBody(string? Id);
 public sealed record MeBody(string? DisplayName, int? Color);
 public sealed record PasswordBody(string? Current, string? Password);
 public sealed record ResetBody(string? Username);
@@ -192,7 +192,7 @@ public static class ServerApi
             }
             if (a == null)
             {
-                return Error("Wrong user name or password.");
+                return Error(NoWayIn(c, b.Username) ?? "Wrong user name or password.");
             }
             SignInHere(c, ctx, a, b.DeviceName);
             AppLog.Info($"server: {a.Username} signed in");
@@ -272,44 +272,15 @@ public static class ServerApi
         // Signs another device in as the person who made the code.
         app.MapPost("/api/pair/code", (HttpContext ctx) => Results.Ok(new { code = c.Pairing.NewCode(Me(ctx).Id), minutes = 15 }));
 
-        // Switching on a shared device: only people who have signed in on it, never the server's other accounts.
-        app.MapGet("/api/profiles", (HttpContext ctx) => Results.Ok(OnDevice(c, Dev(ctx)).Select(a => Public(a))));
-        app.MapDelete("/api/profiles/{id}", (HttpContext ctx, string id) =>
+        // For versions of the Lightcone app that still ask who is watching: only the account on that device.
+        app.MapGet("/api/profiles", (HttpContext ctx) => Results.Ok(new[] { Dev(ctx)?.AccountId ?? Dev(ctx)?.Ready }.Select(c.Accounts.Get).OfType<Account>().Select(a => Public(a))));
+
+        app.MapPost("/api/logout", (HttpContext ctx) =>
         {
             if (Dev(ctx) is { } d)
             {
-                c.Pairing.Forget(d.Id, id);
-            }
-            return Results.Ok();
-        });
-
-        app.MapPost("/api/profiles/select", (HttpContext ctx, SelectBody b) =>
-        {
-            if (Dev(ctx) is not { } d || c.Accounts.Get(b.Id) is not { } a)
-            {
-                return Results.NotFound();
-            }
-            if (!MaySwitch(c, d, a, b.Password ?? b.Pin, out var why))
-            {
-                return Error(why!);
-            }
-            c.Pairing.SetAccount(d.Id, a.Id);
-            return Results.Ok(new { account = Public(a) });
-        });
-
-        app.MapPost("/api/logout", (HttpContext ctx, bool? forget) =>
-        {
-            if (Dev(ctx) is { } d)
-            {
-                if (forget == true)
-                {
-                    c.Pairing.Revoke(d.Id);
-                    ctx.Response.Cookies.Delete(Pairing.Cookie);
-                }
-                else
-                {
-                    c.Pairing.SetAccount(d.Id, null);
-                }
+                c.Pairing.Revoke(d.Id);
+                ctx.Response.Cookies.Delete(Pairing.Cookie);
             }
             return Results.Ok();
         });
@@ -399,7 +370,9 @@ public static class ServerApi
         }
     }
 
-    private static IEnumerable<Account> OnDevice(ServerContext c, PairedDevice? d) => (d?.People ?? []).Select(c.Accounts.Get).OfType<Account>();
+    /// <summary>An account from before passwords that never had one, nor a PIN: nothing typed can open it, so say what does.</summary>
+    private static string? NoWayIn(ServerContext c, string? username) =>
+        c.Accounts.ByName(username ?? "") is { PasswordHash.Length: 0, PinOnly: false } ? "This account has no password yet. Ask an admin to reset it, and sign in with the one they give you." : null;
 
     /// <summary>A new password for someone, to hand to them: it signs them in once more, and then they choose their own. They are signed out everywhere.</summary>
     private static string Reset(ServerContext c, Account a)
@@ -408,32 +381,6 @@ public static class ServerApi
         c.Accounts.Update(a.Id, x => x.WithPassword(password, mustChange: true));
         c.Pairing.ForgetAccount(a.Id);
         return password;
-    }
-
-    /// <summary>Switching to someone who has signed in on this device before, with their password.</summary>
-    private static bool MaySwitch(ServerContext c, PairedDevice d, Account a, string? password, out string? why)
-    {
-        why = null;
-        if (d.AccountId == a.Id || d.Ready == a.Id)
-        {
-            return true;
-        }
-        if (!d.People.Contains(a.Id))
-        {
-            why = "Sign in with your user name and password.";
-            return false;
-        }
-        // From before passwords, with nothing to check: it opened by a tap on this device, and sets a password next.
-        if (a is { PasswordHash.Length: 0, PinOnly: false })
-        {
-            return true;
-        }
-        if (c.Accounts.Verify(a.Username, password ?? "", out var locked, pin: true) != null)
-        {
-            return true;
-        }
-        why = locked ? "Too many tries. Wait a minute." : string.IsNullOrEmpty(password) ? "Enter the password for this account." : a.PinOnly ? "Wrong PIN." : "Wrong password.";
-        return false;
     }
 
     internal static async Task<(Account? Account, string? Error)> CreateAccountAsync(ServerContext c, string username, string? displayName, string? password, Role role,
@@ -530,7 +477,7 @@ public static class ServerApi
             }
             if (a == null)
             {
-                return Error("Wrong user name or password.");
+                return Error(NoWayIn(c, b.Username) ?? "Wrong user name or password.");
             }
             if (a.NeedsPassword)
             {
@@ -563,16 +510,17 @@ public static class ServerApi
             });
         });
 
-        // Step 2: Who's watching? on the app; it gets a Jellyfin sign-in for that account, used through /jellyfin.
+        // Step 2: the app signs in as the code's maker (or again as the account it has) and gets a Jellyfin
+        // sign-in for that account, used through /jellyfin. Anyone else signs in with /api/native/login.
         app.MapPost("/api/native/profile", async (HttpContext ctx, SelectBody b) =>
         {
             if (Dev(ctx) is not { } d || c.Accounts.Get(b.Id) is not { } a)
             {
                 return Results.NotFound();
             }
-            if (!MaySwitch(c, d, a, b.Password ?? b.Pin, out var why))
+            if (d.AccountId != a.Id && d.Ready != a.Id)
             {
-                return Error(why!);
+                return Error("Sign in with your user name and password.", 403);
             }
             if (a.NeedsPassword)
             {

@@ -202,7 +202,7 @@ public sealed class SignInTests : IDisposable
     public void Easy_passwords_are_refused(string password, bool ok) => Assert.Equal(ok, AccountStore.CheckPassword(password, "mia-andersson") == null);
 
     [Fact]
-    public void A_code_signs_in_its_maker_and_a_device_only_knows_who_used_it()
+    public void A_code_signs_in_its_maker_and_a_device_holds_one_account()
     {
         var p = new Pairing(Path.Combine(_dir, "devices.json"));
         p.Issue("Laptop", "ann", "web", out _);
@@ -214,22 +214,24 @@ public sealed class SignInTests : IDisposable
         Assert.Equal(Pairing.PairResult.Ok, p.TryPair(bo, "Phone", out _, out _));
 
         p.SetAccount(tv.Id, "cy");
-        p.SetAccount(tv.Id, null);
         p = new Pairing(Path.Combine(_dir, "devices.json"));
-        Assert.Equal(["ann", "cy"], p.Devices.First(d => d.Id == tv.Id).People);
-        p.Forget(tv.Id, "cy");
-        Assert.Equal(["ann"], p.Devices.First(d => d.Id == tv.Id).People);
+        Assert.Equal("cy", p.Devices.First(d => d.Id == tv.Id).AccountId);
         p.ForgetAccount("ann");
-        Assert.DoesNotContain(p.Devices, d => d.People.Contains("ann"));
+        Assert.Equal("cy", p.Devices.First(d => d.Id == tv.Id).AccountId);
+        p.ForgetAccount("cy");
+        Assert.Null(p.Devices.First(d => d.Id == tv.Id).AccountId);
     }
 
+    /// <summary>A shared device from before, with its Who's watching list: whoever was on it stays signed in.</summary>
     [Fact]
-    public void A_device_from_before_knows_the_person_on_it()
+    public void A_device_with_several_people_from_before_keeps_the_one_signed_in()
     {
-        File.WriteAllText(Path.Combine(_dir, "devices.json"), """[{"id":"x","name":"TV","tokenHash":"00","paired":"2026-01-01T00:00:00Z","lastSeen":"2026-01-01T00:00:00Z","accountId":"ann","kind":"web"}]""");
-        var p = new Pairing(Path.Combine(_dir, "devices.json"));
-        Assert.Equal(["ann"], p.Devices[0].People);
-        p.SetAccount("x", "bo");
-        Assert.Equal(["ann", "bo"], p.Devices[0].People);
+        var file = Path.Combine(_dir, "devices.json");
+        File.WriteAllText(file, """[{"id":"x","name":"TV","tokenHash":"00","paired":"2026-01-01T00:00:00Z","lastSeen":"2026-01-01T00:00:00Z","accountId":"ann","kind":"web","known":["ann","bo"]}]""");
+        var p = new Pairing(file);
+        Assert.Equal("ann", p.Devices[0].AccountId);
+        p.Rename("x", "Living room");
+        Assert.DoesNotContain("known", File.ReadAllText(file), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("ann", new Pairing(file).Devices[0].AccountId);
     }
 }

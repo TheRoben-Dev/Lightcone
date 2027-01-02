@@ -253,7 +253,7 @@ app.Use(async (ctx, next) =>
     var account = accounts.Get(device.AccountId);
     if (account == null)
     {
-        if (!ServerContext.IsProfilePath(path))
+        if (!ServerContext.IsSignedOutPath(path))
         {
             ctx.Response.StatusCode = 401;
             await ctx.Response.WriteAsJsonAsync(new { error = "no-account" });

@@ -88,13 +88,12 @@ What you should do before opening it up:
 
 1. **Give your friend their own account.** In Settings → People, add a **Member** (or **Kids**)
    account. Don't share yours. New accounts may upload by default. Turn that off unless you want uploads from them.
-2. **Put a PIN on your own profiles.** Every paired device sees all profiles in *Who's watching?*.
-   A profile without a PIN can be opened from your friend's TV. Admin profiles without a PIN ask
-   for the password instead.
+2. **Don't make codes for others.** A code signs the device in as the person who made it, so your
+   friend makes their own on a device where they're signed in.
 3. **Use strong passwords** (a long passphrase) for every account that can sign in. The server is
    now reachable by anyone who knows the address.
-4. **Pair the TV, don't hand out passwords.** Make a pairing code (Settings → Devices → **New pairing code**,
-   or `lightcone-server pair`) and read it to your friend. It expires in 15 minutes.
+4. **Typing on a TV is slow.** Your friend can open the site on a phone, sign in, and make a code for
+   the TV under Settings → Devices. It expires in 15 minutes.
 5. **Remove devices you don't recognise** in Settings → Devices (**Unpair**). That signs the device
    out at once.
 6. **Keep the server updated.** Auto-updates in Settings → Updates are the easy way.
