@@ -16,7 +16,7 @@
 
   type Health = {
     companion: { version: string; install: string; accounts: number; devices: number };
-    jellyfin: { state: string; error?: string | null; system?: { version: string; os?: string | null; restartPending: boolean } | null; tasks?: { key: string; name: string; state: string; progress?: number | null; lastEnded?: string | null; lastStatus?: string | null }[] | null; sessions?: { user?: string; device?: string; title?: string; transcoding: boolean; hardware?: string | null }[] | null };
+    jellyfin: { restarting: boolean; restartError?: string | null; state: string; error?: string | null; system?: { version: string; os?: string | null; restartPending: boolean } | null; tasks?: { key: string; name: string; state: string; progress?: number | null; lastEnded?: string | null; lastStatus?: string | null }[] | null; sessions?: { user?: string; device?: string; title?: string; transcoding: boolean; hardware?: string | null }[] | null };
     transcoding: { hwAccel: string; gpu?: string | null };
     disks: { path: string; total: number; free: number; network: boolean; uses: string[]; online: boolean }[];
     helper?: { error?: string; helper?: string; tag?: string; channel?: string } | null;
@@ -49,6 +49,36 @@
       playing = s.sessions;
     } catch (e) {
       app.notify((e as Error).message, 'error');
+    }
+  }
+  const up = $derived(!!h?.jellyfin.system && !h.jellyfin.restarting);
+
+  // ---- restarting Jellyfin alone
+  let asking = $state(false);
+  let wasRestarting = false;
+  $effect(() => {
+    if (!h) return;
+    if (wasRestarting && !h.jellyfin.restarting) {
+      if (h.jellyfin.restartError) app.notify(h.jellyfin.restartError, 'error');
+      else app.notify('Jellyfin is back.', 'good');
+    }
+    wasRestarting = h.jellyfin.restarting;
+  });
+  async function restart() {
+    const busy = h?.jellyfin.tasks?.filter((t) => t.state !== 'Idle').length;
+    const warn = [
+      playing.length ? `It stops what ${playing.length === 1 ? '1 person is' : `${playing.length} people are`} watching now.` : 'Nobody is watching right now.',
+      busy ? 'Tasks that are running stop too.' : '',
+    ].filter(Boolean).join(' ');
+    if (!confirm(`Restart Jellyfin? It’s away for up to a minute. ${warn}`)) return;
+    asking = true;
+    try {
+      await post('/api/admin/jellyfin/restart');
+      if (h) h.jellyfin.restarting = true;
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    } finally {
+      asking = false;
     }
   }
   const loadKeys = async () => (keys = await get<MonitorKey[]>('/api/admin/monitor-tokens'));
@@ -121,11 +151,13 @@
   {#if h}
     <div transition:fold class="group panel">
       <div class="srow">
-        <span class="ico" class:ok={h.jellyfin.state === 'ready'}><Icon name={h.jellyfin.state === 'ready' ? 'check' : 'refresh'} size={18} /></span>
-        <span class="stext">
-          <span>Library engine {h.jellyfin.state === 'ready' ? 'running' : h.jellyfin.state}</span>
-          <span class="dim small">Jellyfin {h.jellyfin.system?.version ?? ''}{h.jellyfin.error ? ` · ${h.jellyfin.error}` : ''}{h.jellyfin.system?.restartPending ? ' · restart pending' : ''}</span>
+        <span class="ico" class:ok={up}><Icon name={up ? 'check' : 'refresh'} size={18} /></span>
+        <span class="stext" role="status">
+          <span>{h.jellyfin.restarting ? 'Jellyfin is restarting…' : up ? 'Jellyfin is running' : h.jellyfin.state === 'starting' || /503/.test(h.jellyfin.error ?? '') ? 'Jellyfin is starting…' : 'Jellyfin isn’t answering'}</span>
+          <span class="dim small wrap">{h.jellyfin.restarting ? 'Usually back within a minute. Nothing plays until then.' : up ? `The media server underneath, version ${h.jellyfin.system?.version}${h.jellyfin.system?.restartPending ? ' · it wants a restart' : ''}` : (h.jellyfin.restartError ?? h.jellyfin.error ?? 'The media server underneath')}</span>
         </span>
+        <button class="btn ghost small" onclick={() => app.navigate('/settings/logs')}>Log</button>
+        <button class="btn ghost small" disabled={h.jellyfin.restarting || asking} onclick={restart}>Restart</button>
       </div>
       <div class="srow">
         <span class="ico ok"><Icon name="server" size={18} /></span>
@@ -169,6 +201,7 @@
             <span class="stext"><span translate="no">{t.name}</span><span class="meter"><i style="width: {t.progress ?? 0}%"></i></span></span>
           </div>
         {/each}
+        <button class="srow" onclick={() => app.navigate('/settings/tasks')}><span class="stext"><span class="dim">All background tasks</span></span><Icon name="forward" size={16} /></button>
       </div>
     {/if}
 
@@ -240,6 +273,7 @@
 </div>
 
 <style>
+  .wrap { white-space: normal; line-height: 1.4; }
   .ico.ok {
     color: var(--good, #3fbf8a);
   }

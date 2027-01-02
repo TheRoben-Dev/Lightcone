@@ -19,6 +19,8 @@
   import StoragePane from '../components/panes/StoragePane.svelte';
   import FilesPane from '../components/panes/FilesPane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
+  import TasksPane from '../components/panes/TasksPane.svelte';
+  import LogsPane from '../components/panes/LogsPane.svelte';
   import HttpsHelp from '../components/HttpsHelp.svelte';
   import TmdbCredit from '../components/TmdbCredit.svelte';
   import ClipsPane from '../components/panes/ClipsPane.svelte';
@@ -46,7 +48,9 @@
           { id: 'files', label: 'Files', icon: 'list', admin: true },
           { id: 'space', label: 'Free up space', icon: 'shrink', admin: true },
           { id: 'checkup', label: 'Library check-up', icon: 'checkup', admin: true },
+          { id: 'tasks', label: 'Background tasks', icon: 'clock', admin: true },
           { id: 'people', label: 'People', icon: 'people', admin: true },
+          { id: 'logs', label: 'Logs', icon: 'log', admin: true },
           { id: 'updates', label: 'Updates', icon: 'update', admin: true },
         ]
       : []),
@@ -212,11 +216,6 @@
     }
   }
 
-  let log = $state('');
-  async function showLog() {
-    log = await (await fetch('/api/log')).text();
-  }
-
   const seekOptions = [5, 10, 15, 20, 30, 45, 60].map((v) => ({ value: v, label: `${v} seconds` }));
   const qualityOptions = [
     { value: 'original', label: 'Original (direct play)' },
@@ -285,6 +284,10 @@
           <SpacePane />
         {:else if active === 'checkup' && app.isAdmin}
           <CheckUpPane />
+        {:else if active === 'tasks' && app.isAdmin}
+          <TasksPane />
+        {:else if active === 'logs' && app.isAdmin}
+          <LogsPane />
         {:else if active === 'people' && app.isAdmin}
           <PeoplePane />
         {:else if active === 'appearance'}
@@ -493,12 +496,9 @@
             <p class="dim">Your own cinema at home: the library runs on a built-in Jellyfin, and this site is Lightcone for phones, tablets, laptops and desktops. The app is for TV PCs and handhelds.</p>
             <p class="dim small">Away from home? Install Tailscale on the server and your devices. It gives you an https address that works everywhere, with nothing opened on your router.</p>
             {#if app.isAdmin}<HttpsHelp />{/if}
-            <div class="btns">
-              <button class="btn" onclick={showLog}><Icon name="log" size={18} />Show log</button>
-            </div>
+            {#if app.isAdmin}<div class="btns"><button class="btn" onclick={() => open('logs')}><Icon name="log" size={18} />Show the logs</button></div>{/if}
             <TmdbCredit />
             <p class="dim small">Which titles are anime comes from <a href="https://github.com/Anime-Lists/anime-lists" target="_blank" rel="noopener">Anime-Lists</a>. Story arcs and filler come from <a href="https://skipthefiller.com" target="_blank" rel="noopener">SkipTheFiller</a> (CC BY 4.0).</p>
-            {#if log}<pre transition:fold class="log">{log}</pre>{/if}
           </div>
         {/if}
       </section>
@@ -605,7 +605,7 @@
   }
   .btns { display: flex; gap: 10px; flex-wrap: wrap; }
   .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(var(--accent-rgb), 0.2); color: var(--accent-text); margin-left: 6px; }
-  .notes, .log {
+  .notes {
     width: 100%;
     max-height: 320px;
     overflow: auto;
