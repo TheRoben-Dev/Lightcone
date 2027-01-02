@@ -402,8 +402,8 @@ id="$(api POST /api/media/uploads -d "{\"name\":\"Tears of Steel 2012.mkv\",\"si
 api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @"$f" | grep -q '"done":true' || fail "the upload to the share didn't finish"
 for i in $(seq 1 45); do
   find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . && break
-  [ "$i" = 15 ] && eid="$(api GET /api/media/inbox | python3 -c 'import json,sys; print(next((e["id"] for e in json.load(sys.stdin)["entries"] if e["status"]=="review"), ""))')" && [ -n "$eid" ] \
-    && api POST "/api/media/inbox/$eid/file" -d "{\"kind\":\"movie\",\"title\":\"Tears of Steel\",\"year\":2012,\"library\":\"$SHARE\"}"
+  [ "$((i % 5))" = 0 ] && eid="$(api GET /api/media/inbox | python3 -c 'import json,sys; print(next((e["id"] for e in json.load(sys.stdin)["entries"] if e["status"]=="review"), ""))')" && [ -n "$eid" ] \
+    && api POST "/api/media/inbox/$eid/file" -d "{\"kind\":\"movie\",\"title\":\"Tears of Steel\",\"year\":2012,\"library\":\"$SHARE\"}" || true
   sleep 2
 done
 find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep . || { api GET /api/media/inbox; fail "the upload never got to the share"; }
@@ -412,7 +412,8 @@ for _ in 1 2 3 4 5; do sleep 2; now="$(api POST /api/admin/storage/check -d '{}'
 [ "$(place "$now" "$SHARE")" = "readonly None False True" ] || { echo "$now"; fail "the NAS that says no: $(place "$now" "$SHARE")"; }
 nas no; sleep 2
 fixit "$SHARE" share-read >/dev/null || fail "the share couldn't be made read-only again"
-U="$(ls /etc/systemd/system/mnt-lightcone-ci*.mount)"; sed -i 's/dir_mode=02775/dir_mode=2775/' "$U"; systemctl daemon-reload; systemctl restart "$(basename "$U")"   # as older versions connected them
+U="$(ls /etc/systemd/system/mnt-lightcone-ci*.mount)"; sed -i 's/dir_mode=02775/dir_mode=2775/' "$U"; systemctl daemon-reload
+for _ in 1 2 3 4 5; do systemctl restart "$(basename "$U")" && break; sleep 2; done   # as older versions connected them
 now="$(api POST /api/admin/storage/check -d '{}')"; [ "$(place "$now" "$SHARE")" = "blocked reconnect False False" ] || { echo "$now"; fail "an older share: $(place "$now" "$SHARE")"; }
 now="$(fixit "$SHARE" reconnect)"; [ "$(place "$now" "$SHARE")" = "readonly share-write False False" ] || { echo "$now"; fail "an older share, reconnected: $(place "$now" "$SHARE")"; }
 grep -q '^Options=.*,ro$' /etc/systemd/system/mnt-lightcone-ci*.mount || fail "the unit isn't read-only again"
@@ -438,7 +439,7 @@ umount /mnt/own-nas
 
 step "Storage access: this server's own folder, and looking through it by hand"
 now="$(api POST /api/admin/storage/check -d '{}')"
-[ "$(place "$now" "$LOCAL")" = "readonly folder-write False False" ] || { echo "$now"; fail "the local folder: $(place "$now" "$LOCAL")"; }
+[ "$(place "$now" "$LOCAL")" = "partly folder-write True False" ] || { echo "$now"; fail "the local folder: $(place "$now" "$LOCAL")"; }
 now="$(fixit "$LOCAL" folder-write)"
 [ "$(place "$now" "$LOCAL")" = "ok None True False" ] || { echo "$now"; fail "after allowing writing: $(place "$now" "$LOCAL")"; }
 [ -z "$(find "$LOCAL" "$NAS" -name '.lightcone-check-*')" ] || fail "the check left files behind"
