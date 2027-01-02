@@ -179,7 +179,9 @@ public static class ShrinkApi
                 items.AddRange((await s.Jellyfin.QueryAsync($"/Items?ParentId={Uri.EscapeDataString(t)}&Recursive=true&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber{fields}", ct)).GetProperty("Items").EnumerateArray());
             }
         }
-        return (Str(title, "Name") ?? "", show, Files(items));
+        var files = Files(items);
+        var once = (await Task.Run(() => FileLook.Once(files.Select(f => f.Path).ToList()), ct)).ToHashSet();   // no file twice
+        return (Str(title, "Name") ?? "", show, files.Where(f => once.Contains(f.Path)).ToList());
     }
 
     /// <summary>Every file of these items once: two episodes can share one, and a film can have several.</summary>

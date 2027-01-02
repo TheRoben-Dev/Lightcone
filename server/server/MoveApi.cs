@@ -221,6 +221,10 @@ public static class MoveApi
     /// <summary>Why this can't move there; null when it can.</summary>
     private static string? Bad(ServerContext s, List<MoveTree> trees)
     {
+        if (trees.GroupBy(t => t.To).FirstOrDefault(g => g.Count() > 1) is { } two)
+        {
+            return $"It is in more than one folder ({string.Join(", ", two.Select(t => Path.GetDirectoryName(t.From)))}), with the same name in each. Move them one at a time in Settings › Files.";
+        }
         foreach (var t in trees)
         {
             if (StorageCheck.Inside(t.To, t.From))
@@ -282,7 +286,7 @@ public static class MoveApi
         var paths = show ? found.Select(i => MoveWorld.Str(i, "Path")).ToList() : found.SelectMany(MoveWorld.Sources).Select(m => (string?)m.Path).Distinct().ToList();
         try
         {
-            var (parts, why) = Parts(paths.OfType<string>().ToList(), show, shelf.Roots, shelf.Movies);
+            var (parts, why) = Parts(await Task.Run(() => FileLook.Once(paths.OfType<string>().ToList()), ct), show, shelf.Roots, shelf.Movies);
             if (why != null)
             {
                 return new Title(id, name, show, parts, 0, 0, why);

@@ -58,7 +58,7 @@ export interface Poll {
 interface Got { items: Notice[]; unseen: number; follows: number; titles: number; /** Open requests to see and vote on; null when titles can't be asked for. */ wishes?: number | null; polls: number }
 
 export const pollApi = {
-  space: () => get<{ titles: SpaceTitle[]; disks: SpaceDisk[] }>('/api/admin/space'),
+  space: () => get<{ /** How far a library scan is, in percent; null when none runs. */ scanning?: number | null; titles: SpaceTitle[]; disks: SpaceDisk[] }>('/api/admin/space'),
   ask: (ids: string[], message: string, days: number) => post<Poll>('/api/admin/polls', { ids, message, days }),
   vote: (id: string, ids: string[]) => post<Poll>(`/api/polls/${id}/vote`, { ids }),
   extend: (id: string, days: number) => post<Poll>(`/api/admin/polls/${id}/extend`, { days }),

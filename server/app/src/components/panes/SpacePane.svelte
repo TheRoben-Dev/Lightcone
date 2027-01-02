@@ -16,6 +16,7 @@
   const MOST = 50;
   let titles = $state.raw<SpaceTitle[] | null>(null);
   let disks = $state.raw<SpaceDisk[]>([]);
+  let scanning = $state<number | null>(null);
   let trouble = $state('');
   let picked = $state<string[]>([]);
   let asking = $state(false);
@@ -25,10 +26,12 @@
   let shown = $state(40);
   let all = $state(false);
 
-  const load = () => pollApi.space().then((r) => { titles = r.titles; disks = r.disks; trouble = ''; }, (e) => { if (!titles) trouble = (e as Error).message; });
+  const load = () => pollApi.space().then((r) => { titles = r.titles; disks = r.disks; scanning = r.scanning ?? null; trouble = ''; }, (e) => { if (!titles) trouble = (e as Error).message; });
   onMount(() => {
     void load();
     let timer: ReturnType<typeof setTimeout>, gone = false, done = -1;
+    // A scan adds titles one by one: the list follows it.
+    const follow = setInterval(() => { if (scanning != null && !document.hidden) void load(); }, 20000);
     const look = async () => {
       try {
         if (!document.hidden) await shrink.refresh();
@@ -41,7 +44,7 @@
       if (!gone) timer = setTimeout(look, shrink.busy ? 3000 : 15000);
     };
     void look();
-    return () => { gone = true; clearTimeout(timer); };
+    return () => { gone = true; clearTimeout(timer); clearInterval(follow); };
   });
 
   // Which disk or share to look at; null for all.
@@ -137,6 +140,7 @@
   {#if disks.length || now?.freed}
     <p in:appear class="dim disks small">{#each disks as d (d.path)}<span><span translate="no">{d.path}</span>{': '}<span>{d.online ? `${fmtBytes(d.free)} free of ${fmtBytes(d.total)}` : 'not connected right now'}</span></span>{/each}{#if now?.freed}<b>{`${fmtBytes(now.freed)} saved by shrinking so far`}</b>{/if}</p>
   {/if}
+  {#if scanning != null}<p transition:fold class="scan" role="status"><Icon name="refresh" size={16} /><span>{`The libraries are being scanned${scanning >= 1 ? ` (${Math.floor(scanning)}%)` : ''}. Until that’s done, titles and episodes can be missing here and sizes are too small.`}</span></p>{/if}
   <label class="find"><Icon name="search" size={18} /><input class="input" type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" autocomplete="off" spellcheck="false" bind:value={q} /></label>
   <div class="chips" role="radiogroup" aria-label="Order">
     {#each [['size', 'Largest'], ['never', 'Never watched'], ['last', 'Longest since watched']] as const as [id, label]}<button class="chip" role="radio" aria-checked={sort === id} class:on={sort === id} onclick={() => { sort = id; shown = 40; }}>{label}</button>{/each}
@@ -195,6 +199,8 @@
   .srow.more { justify-content: center; min-height: 48px; font-weight: 600; font-size: 14px; }
   .disks { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 2px 12px; }
   .disks b { color: var(--accent-text); }
+  .scan { display: flex; gap: 10px; margin: 0 2px 12px; font-size: 14px; }
+  .scan :global(svg) { flex: none; margin-top: 2px; }
   .find { position: relative; display: block; color: var(--dim); margin-bottom: 12px; }
   .find :global(svg) { position: absolute; left: 13px; top: 15px; }
   .find .input { padding-left: 40px; color: var(--text); background: var(--panel-hi); }

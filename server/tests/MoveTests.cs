@@ -277,6 +277,48 @@ public sealed class MoveTests : IDisposable
     }
 
     [Fact]
+    public void A_show_in_several_folders_is_one_title_with_all_of_its_size()
+    {
+        static List<System.Text.Json.JsonElement> J(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement.EnumerateArray().ToList();
+        const string a = """{"Id":"a","Type":"Series","Name":"Adventure Time","ProviderIds":{"Tvdb":"152831"}}""", b = """{"Id":"b","Type":"Series","Name":"Adventure Time","ProviderIds":{"Tvdb":"152831"}}""",
+            other = """{"Id":"c","Type":"Series","Name":"Else","ProviderIds":{"Tvdb":"1"}}""";
+        static string Ep(string id, string of, string path, string size) => $$"""{"Id":"{{id}}","Type":"Episode","Name":"E","SeriesId":"{{of}}","MediaSources":[{"Path":"{{path}}"{{size}}}]}""";
+        var all = J($"[{a},{b},{other},{Ep("1", "a", "/nas/tv/AT S01/1.mkv", ",\"Size\":10")},{Ep("2", "b", "/srv/tv/AT S02/1.mkv", "")}]");
+        var same = Space.Same(all, J($"[{a},{other}]"));
+        Assert.Equal("a", Assert.Single(same).Value);
+        var t = Space.Count(all, [], null, ["/nas/tv", "/srv/tv"], new Dictionary<string, FileLook> { ["/srv/tv/AT S02/1.mkv"] = new(true, "k", 5) }, same);
+        Assert.Equal(["a", "c"], t.Keys.Order());
+        Assert.Equal((15L, 2), (t["a"].Size, t["a"].Episodes));
+        Assert.Equal(["/nas/tv", "/srv/tv"], t["a"].Folders);
+        Assert.Equal(["b"], t["a"].Also);
+
+        // Two entries for the same file: one row, one episode, one time its size. The one that was watched stays.
+        all = J($"[{a},{other},{Ep("1", "a", "/nas/tv/AT/1.mkv", "")},{Ep("2", "c", "/srv/tv/AT/1.mkv", "")}]");
+        var one = new FileLook(true, "k", 5);
+        var looked = new Dictionary<string, FileLook> { ["/nas/tv/AT/1.mkv"] = one, ["/srv/tv/AT/1.mkv"] = one };
+        t = Space.Count(all, [("me", true, J($"[{Ep("2", "c", "", "")}]")[0])], null, null, looked);
+        Assert.Equal((5L, 1), (Assert.Single(t).Value.Size, t["c"].Episodes));
+        t = Space.Count(all, [], null, null, looked, new Dictionary<string, string> { ["c"] = "a" });
+        Assert.Equal((5L, 1), (Assert.Single(t).Value.Size, t["a"].Episodes));
+        // What was in a folder that is empty now doesn't count beside what is there.
+        looked["/srv/tv/AT/1.mkv"] = new FileLook(false);
+        t = Space.Count(J($"[{a},{b},{Ep("1", "a", "/nas/tv/AT/1.mkv", "")},{Ep("2", "b", "/srv/tv/AT/1.mkv", ",\"Size\":5")}]"), [], null, null, looked, new Dictionary<string, string> { ["b"] = "a" });
+        Assert.Equal((5L, 1), (Assert.Single(t).Value.Size, t["a"].Episodes));
+    }
+
+    [Fact]
+    public void No_file_is_taken_twice()
+    {
+        string F(string n) { var p = Path.Combine(_root, n); File.WriteAllText(p, n); return p; }
+        var (a, b) = (F("a"), F("b"));
+        File.CreateSymbolicLink(Path.Combine(_root, "again"), a);   // stands in for a folder shared twice
+        Assert.Equal([a, b], FileLook.Once([a, Path.Combine(_root, "again"), b, Path.Combine(_root, "gone")]));
+        Assert.Equal(1, FileLook.At(a)!.Size);
+        Assert.Equal(["/gone/1"], FileLook.Once(["/gone/1"]));
+        Assert.Single(FileLook.Once([_root, _root + "/."]));
+    }
+
+    [Fact]
     public void Kept_things_get_the_new_id()
     {
         const string was = "94867febba5290a9a99b488fc2744c34", now = "877c84ee9775100db97c8d1a9fda03f7";

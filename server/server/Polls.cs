@@ -146,6 +146,8 @@ public sealed class Polls
 public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
 {
     private static readonly TimeSpan Keep = TimeSpan.FromMinutes(10);
+    /// <summary>While a scan adds one file after another, not every look has to count them all.</summary>
+    private static readonly TimeSpan Breath = TimeSpan.FromSeconds(15);
     private string _counts = "";
     private readonly SemaphoreSlim _one = new(1, 1);
     private (DateTime At, IReadOnlyDictionary<string, SpaceTitle> Titles)? _last;
@@ -165,7 +167,7 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
         {
             // Something added since then is worth looking again for.
             var counts = (await jellyfin.QueryAsync("/Items/Counts", ct)).GetRawText();
-            if (_last is { } l && DateTime.UtcNow - l.At < Keep && counts == _counts)
+            if (_last is { } l && (DateTime.UtcNow - l.At < Keep && counts == _counts || DateTime.UtcNow - l.At < Breath))
             {
                 return l.Titles;
             }
@@ -188,7 +190,7 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
                 seen.AddRange((await PagesAsync(user + "IsPlayed", ct)).Select(i => (a.Id, true, i)));
                 seen.AddRange((await PagesAsync(user + "IsResumable", ct)).Select(i => (a.Id, false, i)));
             }
-            var titles = Count(items, seen, Replaced, roots, await MeasureAsync(items), same);
+            var titles = Count(items, seen, Replaced, roots, await FileLook.AtAsync(items.SelectMany(Sources).Select(m => Str(m, "Path")).OfType<string>(), TimeSpan.FromSeconds(20)), same);
             _counts = counts;
             _last = (DateTime.UtcNow, titles);
             return titles;
@@ -225,32 +227,18 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
         return same;
     }
 
+    /// <summary>How far a scan of the libraries is, in percent; null when none is running. Until it ends, titles and episodes can be missing.</summary>
+    public async Task<double?> ScanningAsync(CancellationToken ct)
+    {
+        foreach (var t in (await jellyfin.TasksAsync(ct)).EnumerateArray().Where(t => Str(t, "Key") == "RefreshLibrary" && Str(t, "State") != "Idle"))
+        {
+            return t.TryGetProperty("CurrentProgressPercentage", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : 0;
+        }
+        return null;
+    }
+
     /// <summary>All of Jellyfin's ids for a title, the one asked for first.</summary>
     public async Task<List<string>> IdsAsync(string id, CancellationToken ct) => (await TitlesAsync(ct)).GetValueOrDefault(id)?.Also is { } also ? [id, .. also] : [id];
-
-    /// <summary>The size of files Jellyfin has none for, from the disk. One on a NAS that doesn't answer stays unknown.</summary>
-    private static async Task<IReadOnlyDictionary<string, long>> MeasureAsync(IReadOnlyList<JsonElement> items)
-    {
-        var found = new System.Collections.Concurrent.ConcurrentDictionary<string, long>();
-        var ask = items.SelectMany(Sources).Where(m => Size(m) == 0).Select(m => Str(m, "Path")).OfType<string>().Where(p => p.StartsWith('/')).Distinct().ToList();
-        if (ask.Count > 0)
-        {
-            await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(20)), Task.Factory.StartNew(() =>
-            {
-                foreach (var path in ask)
-                {
-                    try
-                    {
-                        found[path] = new FileInfo(path) is { Exists: true } f ? f.Length : 0;
-                    }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                    {
-                    }
-                }
-            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
-        }
-        return new Dictionary<string, long>(found);
-    }
 
     private static List<JsonElement> Sources(JsonElement i) => i.TryGetProperty("MediaSources", out var ms) && ms.ValueKind == JsonValueKind.Array ? ms.EnumerateArray().ToList() : [];
     private static long Size(JsonElement m) => m.TryGetProperty("Size", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt64(out var n) ? n : 0;
@@ -272,7 +260,7 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
     }
 
     internal static IReadOnlyDictionary<string, SpaceTitle> Count(IReadOnlyList<JsonElement> items, IReadOnlyList<(string Account, bool Finished, JsonElement Item)> seen, Func<string, long?>? replaced = null,
-        IReadOnlyList<string>? roots = null, IReadOnlyDictionary<string, long>? measured = null, IReadOnlyDictionary<string, string>? same = null)
+        IReadOnlyList<string>? roots = null, IReadOnlyDictionary<string, FileLook>? looked = null, IReadOnlyDictionary<string, string>? same = null)
     {
         // An episode counts for its show.
         string? Of(JsonElement i) => (Str(i, "Type") == "Episode" ? Str(i, "SeriesId") : Str(i, "Id")) is { } own ? same?.GetValueOrDefault(own) ?? own : null;
@@ -281,20 +269,36 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
         var episodes = new Dictionary<string, int>();
         var files = new HashSet<string>();
         var folders = new Dictionary<string, List<string>>();
-        foreach (var i in items)
+        FileLook? Look(JsonElement m) => Str(m, "Path") is { } p ? looked?.GetValueOrDefault(p) : null;
+        // What people watched is counted first, so of two entries for the same files that one stays.
+        var used = seen.Select(x => Of(x.Item)).OfType<string>().ToHashSet();
+        var counted = items.Where(i => Str(i, "Type") is "Movie" or "Episode" && Of(i) != null).OrderBy(i => used.Contains(Of(i)!) ? 0 : 1).ToList();
+        // Jellyfin keeps showing what was in a folder that is empty now. Those don't count beside files that are there.
+        var here = counted.Where(i => Sources(i).Any(m => Look(m) is { Here: true })).Select(i => Of(i)!).ToHashSet();
+        var byKey = new Dictionary<string, string>();
+        var doubles = new Dictionary<string, int>();
+        foreach (var i in counted)
         {
-            if (Str(i, "Type") is not ("Movie" or "Episode") || Of(i) is not { } id)
+            var id = Of(i)!;
+            var sources = Sources(i);
+            if (here.Contains(id) && sources.Count > 0 && sources.All(m => Look(m) is { Here: false }))
             {
                 continue;
             }
+            // The same file under another path: one file, one episode.
+            if (sources.Count > 0 && sources.All(m => Look(m) is { Here: true } l && Str(m, "Path") is { } p && byKey.TryGetValue(l.Key, out var first) && first != p))
+            {
+                doubles[id] = doubles.GetValueOrDefault(id) + 1;
+                continue;
+            }
             episodes[id] = episodes.GetValueOrDefault(id) + 1;
-            foreach (var m in Sources(i))
+            foreach (var m in sources)
             {
                 // Two episodes can share a file, and a film can have several versions.
                 var path = Str(m, "Path");
-                if (path == null || files.Add(path))
+                if (path == null || files.Add(path) && !(Look(m) is { Here: false } && here.Contains(id)) && (Look(m) is not { Here: true } look || byKey.TryAdd(look.Key, path)))
                 {
-                    size[id] = size.GetValueOrDefault(id) + ((path == null ? null : replaced?.Invoke(path)) ?? (Size(m) is > 0 and var n ? n : path == null ? 0 : measured?.GetValueOrDefault(path) ?? 0));
+                    size[id] = size.GetValueOrDefault(id) + ((path == null ? null : replaced?.Invoke(path)) ?? (Size(m) is > 0 and var n ? n : path == null ? 0 : Look(m)?.Size ?? 0));
                     if (path != null && roots?.Where(r => StorageCheck.Inside(path, r)).MaxBy(r => r.Length) is { } root)
                     {
                         if (!folders.TryGetValue(id, out var list))
@@ -317,6 +321,10 @@ public sealed class Space(JellyfinAdmin jellyfin, AccountStore accounts)
             if (Str(i, "Type") is not ("Movie" or "Series") || Str(i, "Id") is not { } id || Str(i, "Name") is not { } name || same?.ContainsKey(id) == true)
             {
                 continue;
+            }
+            if (doubles.ContainsKey(id) && !episodes.ContainsKey(id))
+            {
+                continue;   // every file of it is listed under another entry
             }
             var w = watched[id].ToList();
             var show = Str(i, "Type") == "Series";

@@ -497,6 +497,40 @@ test -d "$LOCAL/Junk" || fail "a refused delete deleted"
 [ "$(gone "$LOCAL/Junk" ci-password-1 3 5700)" = 200 ] || fail "the folder couldn't be deleted"
 [ ! -e "$LOCAL/Junk" ] && [ -f /etc/passwd ] || fail "the wrong things are gone"
 
+step "Moving a film to the share and back, and shrinking one there"
+# movie <word>: its id and whether it is watched.
+movie() { api POST /api/refresh >/dev/null || true; api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"]+" "+str(i["watched"]) for i in json.load(sys.stdin)["items"] if sys.argv[1] in i["title"]), ""))' "$1"; }
+moved() { for _ in $(seq 1 120); do state="$(api GET /api/admin/moves | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][-1]; print(j["state"], j["error"] or j["note"] or "")')"; case "$state" in done*|failed*|cancelled*) break ;; esac; sleep 2; done; [ "$state" = "done " ] || { api GET /api/admin/moves; fail "moving ended as: $state"; }; }
+disk() { api GET /api/admin/health | python3 -c 'import json,sys; d=next((d for d in json.load(sys.stdin)["disks"] if d["path"]==sys.argv[1]), None); print(d and (d["online"], d["free"]>0, d["network"]))' /mnt/lightcone/ci-nas; }
+echo "text that belongs to it" >"$LOCAL/Heavy Testreel (2015)/Heavy Testreel (2015).en.srt"; sum="$(sha256sum <"$big")"
+was="$(movie Heavy)"; [ "${was#* }" = True ] || fail "the film to move isn't there or isn't watched: $was"
+[ "$(fcode "$URL/api/admin/moves")" = 403 ] || fail "a member could see what is moved"
+api POST /api/admin/moves/plan -d "{\"titles\":[\"$(echo "${was% *}" | sed 's/.*://')\"]}"; echo
+api POST /api/admin/moves -d "{\"titles\":[\"$(echo "${was% *}" | sed 's/.*://')\"],\"to\":{\"movie\":\"$SHARE\"}}" >/dev/null || fail "moving didn't start"
+moved
+[ "$(sha256sum <"$NAS/Movies/Heavy Testreel (2015)/Heavy Testreel (2015).mkv")" = "$sum" ] && [ -f "$NAS/Movies/Heavy Testreel (2015)/Heavy Testreel (2015).en.srt" ] || fail "the film isn't whole on the share"
+[ ! -e "$LOCAL/Heavy Testreel (2015)" ] || fail "the original is still there"
+[ -z "$(find "$LOCAL" "$NAS" -name '.lightcone-move-*')" ] || fail "moving left files behind"
+new="$(movie Heavy)"; echo "$was, now $new"
+[ "${new#* }" = True ] && [ "$new" != "$was" ] || fail "the film lost its history: $new"
+api GET "/api/item?id=${was% *}" | grep -q "Testreel" || fail "a link to the film from before doesn't work"
+api GET /api/admin/space | python3 -c 'import json,sys; t=next(t for t in json.load(sys.stdin)["titles"] if "Heavy" in t["title"]); assert t["folders"]==[sys.argv[1]] and t["size"]>0, t' "$SHARE" || fail "Free up space has the film wrong"
+[ "$(disk)" = "(True, True, True)" ] || { api GET /api/admin/health; fail "the share isn't under Settings > Server: $(disk)"; }
+install -d -o nasuser "$NAS/Movies/Weighty Testreel (2014)"; install -o nasuser -m 644 "$WORK/big.mkv" "$NAS/Movies/Weighty Testreel (2014)/Weighty Testreel (2014).mkv"
+api POST /api/admin/scan >/dev/null; for _ in $(seq 1 45); do two="$(movie Weighty)"; [ -n "$two" ] && break; sleep 2; done; [ -n "$two" ] || fail "the film on the share never showed up"
+api POST /api/admin/shrink/clear >/dev/null
+api POST /api/admin/shrink -d "{\"titles\":[{\"id\":\"$(echo "${two% *}" | sed 's/.*://')\"}],\"target\":\"720\",\"password\":\"ci-password-1\"}" >/dev/null || fail "shrinking on the share didn't start"
+for _ in $(seq 1 120); do state="$(api GET /api/admin/shrink | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][-1]; print(j["state"], j["error"] or "")')"; case "$state" in done*|failed*|skipped*) break ;; esac; sleep 2; done
+[ "$state" = "done " ] || fail "shrinking on the share ended as: $state"
+[ "$(stat -c %s "$NAS/Movies/Weighty Testreel (2014)/Weighty Testreel (2014).mkv")" -lt $(( $(stat -c %s "$WORK/big.mkv") / 2 )) ] || fail "the film on the share isn't smaller"
+systemctl stop "$(basename "$U")"
+[ "$(disk)" = "(False, False, True)" ] || { api GET /api/admin/health; fail "a share that is off: $(disk)"; }
+for _ in 1 2 3 4 5; do systemctl start "$(basename "$U")" && break; sleep 2; done
+api POST /api/admin/moves/files -d "{\"path\":\"$SHARE/Heavy Testreel (2015)\",\"to\":\"$LOCAL\"}" >/dev/null || fail "moving a folder from Files didn't start"
+moved
+[ "$(sha256sum <"$big")" = "$sum" ] && [ ! -e "$NAS/Movies/Heavy Testreel (2015)" ] || fail "the film didn't come back whole"
+[ "$(movie Heavy)" = "$was" ] || fail "back in its old place it isn't what it was: $(movie Heavy)"
+
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
 as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)
