@@ -22,6 +22,7 @@
   import ClipsPane from '../components/panes/ClipsPane.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
   import { tv } from '../lib/tv';
+  import { clock } from '../lib/i18n.svelte';
 
   let { pane = '' }: { pane?: string } = $props();
   // Your own settings first; the server's (owner and admins) in their own group below.
@@ -183,7 +184,7 @@
   });
   async function checkNow() {
     upd = await api.update(true);
-    if (!upd.available) app.notify('Lightcone Server is up to date.', 'good');
+    if (!upd.available && !upd.error) app.notify('Lightcone Server is up to date.', 'good');
   }
   async function install() {
     updating = true;
@@ -457,7 +458,7 @@
         {:else if active === 'updates'}
           <div in:appear class="group panel padded">
             {#if upd}
-              <p transition:fold>Lightcone Server <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : ', up to date'}.</p>
+              <p transition:fold>Lightcone Server <b>{upd.current}</b>{upd.available && upd.latest ? `, ${upd.latest.version} is out` : upd.latest && !upd.error ? ', up to date' : ''}.</p>
               {#if upd.available && upd.latest?.notes}<pre transition:fold class="notes">{upd.latest.notes}</pre>{/if}
               <div transition:fold class="btns">
                 {#if upd.available && upd.canSelfUpdate}
@@ -468,7 +469,7 @@
               {#if upd.available && !upd.canSelfUpdate}
                 <p transition:fold class="dim small">Run <code>sudo lightcone-server update</code> on the server.</p>
               {/if}
-              {#if upd.error}<p transition:fold class="dim small">Last check failed: {upd.error}</p>{/if}
+              {#if upd.error}<p transition:fold class="dim small">Last check failed: <span>{upd.error}</span>{#if upd.retryAt} <span>{`Try again after ${clock(new Date(upd.retryAt))}.`}</span>{/if}</p>{/if}
             {/if}
           </div>
           {#if app.web}

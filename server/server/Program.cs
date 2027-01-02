@@ -402,7 +402,16 @@ app.MapGet("/api/watchlist", async (CancellationToken ct) =>
 {
     // First: a saved title that has landed in the library moves over to its library entry.
     var saved = await discover.WatchlistAsync(ct);
-    return Results.Ok(new { items = Cur.Map.Items(Cur.Host.Library.Watchlist()), offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()), saved });
+    var items = Cur.Map.Items(Cur.Host.Library.Watchlist());
+    return Results.Ok(new
+    {
+        items,
+        offServer = Cur.Map.Items(Cur.Host.Library.NotInLibrary()),
+        saved,
+        // Why a title is there, by its id: the day it was saved, who sent it, how many people asked for it.
+        about = WatchlistNotes.For(items.Concat(saved).ToList(), id => Cur.Host.Library.Lists.AddedToWatchlist(id), discover.VotesFor,
+            MessagesApi.SentTo(ctxs!, Cur.Account), who => SocialApi.By(ctxs!, who)),
+    });
 });
 app.MapGet("/api/collections", (string? kind) =>
     Results.Ok(Cur.Map.Items(Cur.Host.Library.Collections(Enum.TryParse<MediaKind>(kind, true, out var k) ? k : null))));
@@ -1276,6 +1285,7 @@ app.MapGet("/api/update", async (bool? check) =>
         install = opts.InstallKind,
         checkedAt = updater.CheckedAt,
         error = updater.LastError,
+        retryAt = updater.RetryAt,
     });
 });
 

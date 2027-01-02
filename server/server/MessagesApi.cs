@@ -156,6 +156,23 @@ public static class MessagesApi
     private static bool Shows(Account me, Message m) =>
         m.Sent is not { } t || me.Role != Role.Kids || SocialApi.Here(t.Id, t.Kind, m.Title ?? "", t.Year) != null;
 
+    /// <summary>The movies and shows this person was sent, by what each is called in their own library: the latest time, by whom and with what words.</summary>
+    internal static IReadOnlyDictionary<string, Message> SentTo(ServerContext s, Account me)
+    {
+        var found = new Dictionary<string, Message>();
+        var sent = s.Messages.Of(me.Id).Where(c => s.Accounts.Get(c.Other(me.Id)) != null)
+            .SelectMany(c => c.Messages.Where(m => m.From != me.Id && m.Sent != null && m.Party == null)).OrderByDescending(m => m.At);
+        foreach (var m in sent.DistinctBy(m => m.Sent!.Id))
+        {
+            var here = SocialApi.Here(m.Sent!.Id, m.Sent.Kind, m.Title ?? "", m.Sent.Year)?.Id;
+            if (here != null || me.Role != Role.Kids)
+            {
+                found.TryAdd(here ?? m.Sent.Id, m);
+            }
+        }
+        return found;
+    }
+
     private static object Dto(ServerContext s, Account me, Message m) => new
     {
         m.Id, mine = m.From == me.Id, m.Text, m.At,

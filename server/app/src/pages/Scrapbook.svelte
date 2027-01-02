@@ -95,18 +95,22 @@
   });
 
   const awarded = $derived(year === null ? given : given.filter((g) => new Date(g.at).getFullYear() === year));
-  /** Every award is one sticker: on the page of the month it came in, and when that is full or not there, on the next page with room. */
+  /** Every award is one sticker: on the page of the month it came in, and when that is full, not there or has one like it, on another with room. */
   const stuck = $derived.by(() => {
     const on = new Map<string, Got[]>(diary.map((g) => [g.id, []]));
     const most = app.size === 'compact' ? 2 : 3, over: Got[] = [];
     for (const g of awarded) {
       if (!awardOf(g.kind)) continue;
       const d = new Date(g.at), page = on.get(`${d.getFullYear()}-${d.getMonth()}`);
-      if (page && page.length < most) page.push(g);
+      if (page && page.length < most && !page.some((x) => x.kind === g.kind)) page.push(g);
       else over.push(g);
     }
     // One on each first, so a few go a long way.
-    for (let n = 1; n <= most && over.length; n++) for (const page of on.values()) if (page.length < n && over.length) page.push(over.shift()!);
+    for (let n = 1; n <= most; n++) for (const page of on.values()) {
+      if (page.length >= n || !over.length) continue;
+      const other = over.findIndex((g) => !page.some((x) => x.kind === g.kind));
+      page.push(...over.splice(Math.max(0, other), 1));
+    }
     return on;
   });
 
