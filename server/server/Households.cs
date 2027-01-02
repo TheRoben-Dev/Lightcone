@@ -70,6 +70,9 @@ public sealed class Households
     /// <summary>Called for each library as it's opened (Anime sorts its titles out).</summary>
     public Action<Lightcone.Host.Library.MediaLibrary>? Opened { get; set; }
 
+    /// <summary>Jellyfin's new id for a title that was moved, by its old one.</summary>
+    public Func<string, string?>? Moved { get; set; }
+
     public Household Get(Account account)
     {
         var h = _all.GetOrAdd(account.Id, _ => Create(account));
@@ -104,6 +107,7 @@ public sealed class Households
             // Lightcone Server is for films and shows: music in the media server never shows here.
             host.SaveSettings(host.Settings with { MusicTab = false });
         }
+        host.Library.Moved = id => id.LastIndexOf(':') is var at and > 0 && Moved?.Invoke(id[(at + 1)..]) is { } now ? id[..(at + 1)] + now : null;
         Opened?.Invoke(host.Library);
         var extras = new Extras();
         var h = new Household
@@ -164,6 +168,49 @@ public sealed class Households
     /// <summary>Signs every loaded account in (after Jellyfin came up).</summary>
     public Task EnsureAllSignedInAsync() => Task.WhenAll(_all.Values.Select(h => EnsureSignedInAsync(h, CancellationToken.None)));
 
+    /// <summary>Titles have other ids now: everything kept per person gets them, also for people whose Lightcone isn't open.</summary>
+    public async Task RenameAsync(IReadOnlyDictionary<string, string> ids)
+    {
+        var source = Lightcone.Host.Jellyfin.JellyfinSource.SourceIdFor(_jellyfin.ServerId ?? "") + ":";
+        var users = Path.Combine(_base.DataDir, "users");
+        foreach (var dir in Directory.Exists(users) ? Directory.GetDirectories(users) : [])
+        {
+            try
+            {
+                var subtitles = new SubtitleStore(Path.Combine(dir, "subtitles"));
+                foreach (var (was, now) in ids)
+                {
+                    subtitles.Rename(source + was, source + now);
+                }
+                if (_all.TryGetValue(Path.GetFileName(dir), out var h))
+                {
+                    h.Host.Library.Progress.Rename(ids);
+                    h.Host.Library.Lists.Rename(ids);
+                    h.Host.Library.History.Rename(ids);
+                    h.Host.Tickets.Rename(ids);
+                    continue;
+                }
+                foreach (var file in Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories))
+                {
+                    var text = await File.ReadAllTextAsync(file);
+                    if (Lightcone.Host.Library.Renamed.Text(text, ids) is var next && next != text)
+                    {
+                        await File.WriteAllTextAsync(file + ".tmp", next);
+                        if (!OperatingSystem.IsWindows())
+                        {
+                            File.SetUnixFileMode(file + ".tmp", File.GetUnixFileMode(file));
+                        }
+                        File.Move(file + ".tmp", file, overwrite: true);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                AppLog.Warn($"server: new ids in {dir}: {e.Message}");
+            }
+        }
+    }
+
     /// <summary>Picks up library changes right away (after a scan or a file was filed).</summary>
     public void RefreshAll()
     {
@@ -172,6 +219,9 @@ public sealed class Households
             _ = h.Host.Jellyfin.RefreshAllAsync();
         }
     }
+
+    /// <summary>The same, and waits for it.</summary>
+    public Task RefreshedAsync() => Task.WhenAll(_all.Values.Select(h => h.Host.Jellyfin.RefreshAllAsync()));
 
     public void Remove(string accountId)
     {

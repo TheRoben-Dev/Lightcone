@@ -91,6 +91,20 @@ public sealed class WatchHistory
         }
     }
 
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(_entries, ids) is { } next)
+            {
+                _entries.Clear();
+                _entries.AddRange(next);
+                Save();
+            }
+        }
+    }
+
     private void Save()
     {
         _savedAt = DateTime.UtcNow;

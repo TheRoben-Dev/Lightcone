@@ -157,7 +157,10 @@ public sealed partial class MediaLibrary
     public MediaItem? Find(string id) =>
         IsCollection(id) ? Collections().FirstOrDefault(c => c.Id == id)
         : id.StartsWith(WatchlistSourceId + ":", StringComparison.Ordinal) ? NotInLibrary().FirstOrDefault(i => i.Id == id)
-        : (_byId ??= BuildById()).GetValueOrDefault(id);
+        : (_byId ??= BuildById()).GetValueOrDefault(id) ?? (Moved?.Invoke(id) is { } now ? _byId?.GetValueOrDefault(now) : null);
+
+    /// <summary>The id a title has now, for one from before it was moved (an old link, say). Null when it wasn't.</summary>
+    public Func<string, string?>? Moved { get; set; }
 
     // Every item by id, first source wins (rebuilt when sources change): Find is called per item
     // in loops (an episode's show), which was a scan of the whole library each time.

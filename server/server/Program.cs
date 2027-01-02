@@ -88,7 +88,9 @@ ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, 
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Reports(Path.Combine(opts.DataDir, "reports.json")), new Space(jellyfin, accounts),
     new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new Marks(Path.Combine(opts.DataDir, "film-marks.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")), new Scenes(opts.DataDir),
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)),
-    new CheckUp(Path.Combine(opts.DataDir, "checkup.json"), new CheckWorld(() => ctxs!, tmdb)));
+    new CheckUp(Path.Combine(opts.DataDir, "checkup.json"), new CheckWorld(() => ctxs!, tmdb)),
+    new Mover(Path.Combine(opts.DataDir, "moves.json"), new MoveWorld(() => ctxs!)) { Beat = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("LIGHTCONE_MOVE_BEAT"), out var beat) && beat > 0 ? beat : 5) }, animeLists);
+households.Moved = ctxs.Mover.Now;
 
 MessagesApi.TidyScenes(ctxs);
 
@@ -1334,6 +1336,7 @@ _ = Task.Run(() => PollsApi.RunAsync(ctxs, app.Lifetime.ApplicationStopping));
 clips.StandBack = () => households.Loaded.Any(h => h.Streams.Busy);
 ctxs.Space.Replaced = path => ctxs.Shrinker.SizeNow(path);
 _ = Task.Run(() => ctxs.Shrinker.RunAsync(app.Lifetime.ApplicationStopping));
+_ = Task.Run(() => ctxs.Mover.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => ctxs.CheckUp.RunAsync(app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------

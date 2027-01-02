@@ -18,7 +18,7 @@
     companion: { version: string; install: string; accounts: number; devices: number };
     jellyfin: { state: string; error?: string | null; system?: { version: string; os?: string | null; restartPending: boolean } | null; tasks?: { key: string; name: string; state: string; progress?: number | null; lastEnded?: string | null; lastStatus?: string | null }[] | null; sessions?: { user?: string; device?: string; title?: string; transcoding: boolean; hardware?: string | null }[] | null };
     transcoding: { hwAccel: string; gpu?: string | null };
-    disks: { path: string; total: number; free: number; network: boolean }[];
+    disks: { path: string; total: number; free: number; network: boolean; uses: string[]; online: boolean }[];
     helper?: { error?: string; helper?: string; tag?: string; channel?: string } | null;
     inbox: { dir: string; waiting: number; review: number };
   };
@@ -178,9 +178,9 @@
         <div transition:fold class="srow">
           <span class="ico"><Icon name={d.network ? 'wifi' : 'disk'} size={18} /></span>
           <span class="stext">
-            <span>{d.path}</span>
-            <span class="meter"><i style="width: {Math.round(((d.total - d.free) / Math.max(1, d.total)) * 100)}%"></i></span>
-            <span class="dim small">{fmtBytes(d.free)} free of {fmtBytes(d.total)}</span>
+            <span translate="no">{d.path}</span>
+            {#if d.online}<span class="meter"><i style="width: {Math.round(((d.total - d.free) / Math.max(1, d.total)) * 100)}%"></i></span>{/if}
+            <span class="dim small">{d.online ? `${fmtBytes(d.free)} free of ${fmtBytes(d.total)}` : 'Not connected right now. Is the NAS or disk on?'}{#if d.uses.length}{` · ${d.uses.join(', ')}`}{/if}</span>
           </span>
         </div>
       {/each}

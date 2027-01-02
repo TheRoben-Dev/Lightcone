@@ -283,6 +283,21 @@ public sealed class UserLists
         Changed?.Invoke();
     }
 
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(new FileModel(_watchlist, _collections, _tracks, _putAway), ids) is not { } m)
+            {
+                return;
+            }
+            (_watchlist, _collections, _tracks, _putAway) = (m.Watchlist ?? new(), m.Collections ?? new(), m.Tracks ?? new(), m.PutAway ?? new());
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
     private void Save()
     {
         if (_file == null)

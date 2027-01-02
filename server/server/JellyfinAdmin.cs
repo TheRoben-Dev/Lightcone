@@ -494,6 +494,33 @@ public sealed class JellyfinAdmin
         res.EnsureSuccessStatusCode();
     }
 
+    /// <summary>One of an item's pictures as it is kept, or null.</summary>
+    public async Task<(byte[] Data, string Type)?> PictureAsync(string itemId, string type, int index, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Url}/Items/{Uri.EscapeDataString(itemId)}/Images/{Uri.EscapeDataString(type)}/{index}");
+        Auth(req, _secrets.ApiKey);
+        using var res = await _http.SendAsync(req, ct);
+        return res.IsSuccessStatusCode ? (await res.Content.ReadAsByteArrayAsync(ct), res.Content.Headers.ContentType?.MediaType ?? "image/jpeg") : null;
+    }
+
+    public async Task RemovePictureAsync(string itemId, string type, int index, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Delete, $"/Items/{Uri.EscapeDataString(itemId)}/Images/{Uri.EscapeDataString(type)}/{index}", _secrets.ApiKey, null, ct);
+    }
+
+    /// <summary>Everything Jellyfin says about one title, for giving it to another.</summary>
+    public Task SetItemAsync(string id, JsonObject item, CancellationToken ct) => SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", item.ToJsonString(), ct);
+
+    public async Task SetUserDataAsync(string userId, string itemId, object data, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, $"/UserItems/{Uri.EscapeDataString(itemId)}/UserData?userId={Uri.EscapeDataString(userId)}", _secrets.ApiKey, data, ct);
+    }
+
+    public async Task AddToCollectionAsync(string collectionId, IEnumerable<string> ids, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, $"/Collections/{Uri.EscapeDataString(collectionId)}/Items?ids={string.Join(',', ids)}", _secrets.ApiKey, null, ct);
+    }
+
     public async Task RefreshItemAsync(string itemId, bool replaceAll, CancellationToken ct)
     {
         var q = $"/Items/{Uri.EscapeDataString(itemId)}/Refresh?metadataRefreshMode=FullRefresh&imageRefreshMode=FullRefresh&replaceAllMetadata={(replaceAll ? "true" : "false")}&replaceAllImages={(replaceAll ? "true" : "false")}";

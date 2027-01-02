@@ -32,7 +32,7 @@ public static class PollsApi
             {
                 var titles = await s.Space.TitlesAsync(ct);
                 var here = Library();
-                return Results.Ok(new { titles = titles.Values.Where(t => t.Size > 0).OrderByDescending(t => t.Size).Select(t => TitleDto(s, here, t)), disks = Stats.Disks(s) });
+                return Results.Ok(new { titles = titles.Values.Where(t => t.Size > 0).OrderByDescending(t => t.Size).Select(t => TitleDto(s, here, t)), disks = (await StorageApi.DisksAsync(s, ct)).Where(d => d.Online) });
             }
             catch (HttpRequestException e)
             {

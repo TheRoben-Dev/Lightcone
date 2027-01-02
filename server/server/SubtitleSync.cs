@@ -298,6 +298,18 @@ public sealed class SubtitleStore(string dir)
 
     private string DirOf(string itemId) => Path.Combine(dir, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(itemId)))[..24].ToLowerInvariant());
 
+    /// <summary>A title has another id now: its subtitles go with it.</summary>
+    public void Rename(string was, string now)
+    {
+        lock (_gate)
+        {
+            if (Directory.Exists(DirOf(was)) && !Directory.Exists(DirOf(now)))
+            {
+                Directory.Move(DirOf(was), DirOf(now));
+            }
+        }
+    }
+
     public string FileOf(string itemId, int index) => Path.Combine(DirOf(itemId), $"sub{index}.ass");
 
     public Notes Of(string itemId)

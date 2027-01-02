@@ -188,6 +188,22 @@ public static class StorageApi
         });
     }
 
+    /// <summary>Checks both ends of a move from the file browser. No is why it can't be; null when it can.</summary>
+    internal static async Task<(string From, string To, string? No)> MayMoveAsync(ServerContext s, string? path, string? to, CancellationToken ct)
+    {
+        var places = await PlacesAsync(s, ct);
+        if (MayGo(path, places, StorageCheck.ReadMounts(), out var from) is { } no)
+        {
+            return ("", "", no.Replace("deleted", "moved", StringComparison.Ordinal).Replace("delete", "move", StringComparison.Ordinal));
+        }
+        if (Locate(to, Roots(places)) is not { } dir || !Directory.Exists(dir))
+        {
+            return ("", "", "That is outside the folders Lightcone uses.");
+        }
+        return Path.GetDirectoryName(from) == dir ? ("", "", "It is in that folder already.")
+            : !Ingest.Writable(dir) ? ("", "", $"Lightcone may not write in {dir}. Settings › Storage shows why and what to do.") : (from, dir, null);
+    }
+
     private static Account Me(HttpContext ctx) => (Account)ctx.Items["account"]!;
 
     // ------------------------------------------------------------------ places
@@ -268,6 +284,55 @@ public static class StorageApi
         var mounts = StorageCheck.ReadMounts();
         var all = places.Select(p => StorageCheck.MountOf(p.Path, mounts) is { } m && m.Target is not ("/" or "/srv" or "/mnt" or "/media") ? m.Target : p.Path).Distinct().ToList();
         return all.Where(a => !all.Any(b => b != a && StorageCheck.Inside(a, b))).Order(StringComparer.Ordinal).ToList();
+    }
+
+    // ------------------------------------------------------------------ how much room there is
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<(long Total, long Free)?>> Asked = new();
+
+    /// <summary>Every disk and share Lightcone uses, once each, with its free space. A NAS that is off doesn't hold it up.</summary>
+    internal static async Task<List<StatsDisk>> DisksAsync(ServerContext s, CancellationToken ct)
+    {
+        var places = await PlacesAsync(s, ct);
+        var (origins, _, _) = await OriginsAsync(s, places.Select(p => p.Path), ct);
+        var mounts = StorageCheck.ReadMounts();
+        var found = await Task.WhenAll(places.Select<StoragePlace, Task<(string Key, StatsDisk Disk)>>(async p =>
+        {
+            var (origin, mount) = (origins.GetValueOrDefault(p.Path), StorageCheck.MountOf(p.Path, mounts));
+            if (origin is { Mounted: false })
+            {
+                return (origin.Target, new StatsDisk(origin.Target, 0, 0, true, p.Uses, false));
+            }
+            var path = mount is { Target: not "/" } ? mount.Target : s.Server.BrowseRoots.FirstOrDefault(r => StorageCheck.Inside(p.Path, r)) ?? p.Path;
+            var room = await RoomAsync(p.Path);
+            // The same disk can be shared into the container in several places, and one share be mounted twice.
+            return room is var (total, free) ? (mount is { Network: true } ? mount.Source : $"{total}:{free >> 26}", new StatsDisk(path, total, free, mount?.Network ?? false, p.Uses))
+                : (path, new StatsDisk(path, 0, 0, mount?.Network ?? false, p.Uses, false));
+        }));
+        return found.GroupBy(f => f.Key).Select(g => g.MinBy(f => f.Disk.Path.Length).Disk with { Uses = g.SelectMany(f => f.Disk.Uses).Distinct().ToList() })
+            .OrderBy(d => d.Path, StringComparer.Ordinal).ToList();
+    }
+
+    private static async Task<(long Total, long Free)?> RoomAsync(string path)
+    {
+        // A share that hangs is asked once, not again with every look at the page.
+        var ask = Asked.GetOrAdd(path, p => Task.Factory.StartNew<(long, long)?>(() =>
+        {
+            try
+            {
+                return Directory.Exists(p) && new DriveInfo(p) is var d ? (d.TotalSize, d.AvailableFreeSpace) : null;
+            }
+            catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+        if (await Task.WhenAny(ask, Task.Delay(TimeSpan.FromSeconds(4))) != ask)
+        {
+            return null;
+        }
+        Asked.TryRemove(new(path, ask));
+        return await ask;
     }
 
     // ------------------------------------------------------------------ the check

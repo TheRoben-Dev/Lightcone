@@ -1,3 +1,4 @@
+using Lightcone.Host.Library;
 using System.Text.Json;
 
 namespace Lightcone.Web;
@@ -118,6 +119,20 @@ public sealed class Polls
                 Json.Save(_file, _all);
             }
             return last;
+        }
+    }
+
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(_all, ids, Json.Options) is { } next)
+            {
+                _all.Clear();
+                _all.AddRange(next);
+                Json.Save(_file, _all);
+            }
         }
     }
 }

@@ -221,6 +221,21 @@ public sealed class Shrinker
         }
     }
 
+    /// <summary>Files have other places and ids now.</summary>
+    public void Moved(Func<string, string> place, IReadOnlyDictionary<string, string> ids)
+    {
+        string Id(string id) => ids.GetValueOrDefault(id, id);
+        lock (_gate)
+        {
+            for (var i = 0; i < _jobs.Count; i++)
+            {
+                var j = _jobs[i];
+                _jobs[i] = j with { Path = place(j.Path), TitleId = Id(j.TitleId), ItemId = Id(j.ItemId), VersionId = Id(j.VersionId) };
+            }
+            Save();
+        }
+    }
+
     private void Save() => Json.Save(_file, new Saved(_paused, _jobs, _freed));
 
     /// <summary>False when the job was cancelled meanwhile.</summary>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Lightcone.Host;
+using Lightcone.Host.Library;
 
 namespace Lightcone.Web;
 
@@ -32,6 +33,18 @@ public abstract class Shelf<T>
             lock (Gate)
             {
                 return Rows.ToList();
+            }
+        }
+    }
+
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (Gate)
+        {
+            if (Renamed.In(Rows, ids, Json.Options) is { } next)
+            {
+                Put(next);
             }
         }
     }

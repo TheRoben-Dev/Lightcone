@@ -203,6 +203,35 @@ public sealed class CheckUp
         }
     }
 
+    /// <summary>Files have other places and ids now: what was found in them stays found.</summary>
+    public void Moved(Func<string, string> place, IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            foreach (var (path, result) in _results.ToList())
+            {
+                if (place(path) is var now && now != path)
+                {
+                    _results.Remove(path);
+                    _results[now] = result;
+                }
+            }
+            foreach (var key in _hidden.ToList())
+            {
+                var at = key.IndexOf('|') + 1;
+                _hidden.Remove(key);
+                _hidden.Add(key[..at] + place(key[at..]));
+            }
+            for (var i = 0; i < _asks.Count; i++)
+            {
+                _asks[i] = _asks[i] with { TitleId = ids.GetValueOrDefault(_asks[i].TitleId, _asks[i].TitleId), Files = _asks[i].Files.Select(place).ToList() };
+            }
+            _list = _list?.Select(f => f with { Path = place(f.Path), Id = ids.GetValueOrDefault(f.Id, f.Id), ItemId = ids.GetValueOrDefault(f.ItemId, f.ItemId), TitleId = ids.GetValueOrDefault(f.TitleId, f.TitleId) }).ToList();
+            _again = true;
+            Save(true);
+        }
+    }
+
     private void Save(bool now = false)
     {
         // Under the lock. A big library is a megabyte of results, so not after every file.
