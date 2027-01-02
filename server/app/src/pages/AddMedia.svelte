@@ -7,7 +7,7 @@
   import { onDestroy } from 'svelte';
   import { get, post, del } from '../lib/api';
   import { app } from '../lib/store.svelte';
-  import { uploads, fmtBytes, type Upload, type UploadKind, type LibraryType, type UploadTarget } from '../lib/uploads.svelte';
+  import { uploads, fmtBytes, type Upload, type UploadHome, type UploadKind, type LibraryType, type UploadTarget } from '../lib/uploads.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
@@ -35,6 +35,8 @@
 
   // ---- where uploads go
   let dests = $state<Dest[] | null>(null);
+  /** The one place uploads go, when an admin set one; then there is nothing to pick here. */
+  let home = $state<UploadHome | null>(null);
   let best = $state<Partial<Record<LibraryType, string | null>>>({});
   const DEST_KEY = 'lc-upload-dest';
   const saved = ((): UploadTarget => {
@@ -49,9 +51,10 @@
 
   async function loadDests() {
     try {
-      const r = await get<{ destinations: Dest[]; best: Partial<Record<LibraryType, string | null>> }>('/api/media/destinations');
+      const r = await get<{ destinations: Dest[]; best: Partial<Record<LibraryType, string | null>>; home?: UploadHome | null }>('/api/media/destinations');
       dests = r.destinations;
       best = r.best;
+      home = r.home ?? null;
     } catch {
       /* the next tick tries again */
     }
@@ -73,10 +76,11 @@
     { k: 'episode', label: 'TV show' },
   ]);
   const typeLabel: Record<LibraryType, string> = { movies: 'Movies', tvshows: 'TV shows' };
-  const missing = $derived(dests ? typesFor(kind).filter((t) => !ofType(t).length) : []);
-  const ready = $derived(!!dests && typesFor(kind).some((t) => pathFor(t)));
+  const missing = $derived(dests && !home ? typesFor(kind).filter((t) => !ofType(t).length) : []);
+  const ready = $derived(!!dests && (home ? typesFor(kind).some((t) => (t === 'movies' ? home!.canMovies : home!.canShows)) : typesFor(kind).some((t) => pathFor(t))));
 
   function target(): UploadTarget {
+    if (home) return { kind };
     return { kind, movies: pathFor('movies'), tvshows: pathFor('tvshows') };
   }
   function save() {
@@ -101,7 +105,7 @@
   const used = (d: Dest) => (d.total && d.free != null ? Math.min(100, Math.max(0, Math.round((1 - d.free / d.total) * 100))) : 0);
   const destOf = (path?: string | null) => dests?.find((d) => d.path === path);
   const where = (u: Upload) => {
-    const d = destOf(u.library ?? (u.target.kind === 'auto' ? null : pathFor(typesFor(u.target.kind)[0])));
+    const d = destOf(u.library ?? (home || u.target.kind === 'auto' ? null : pathFor(typesFor(u.target.kind)[0])));
     return d ? ` → ${d.library} · ${shortPath(d.path)}` : '';
   };
 
@@ -120,7 +124,7 @@
   function pick(files: FileList | null) {
     if (!files?.length) return;
     if (!ready) {
-      app.notify(missing.length ? `Add a ${typeLabel[missing[0]]} library first.` : 'Lightcone can’t write to any of these folders yet. Settings, Storage shows why.', 'error');
+      app.notify(home?.text ? home.text : missing.length ? `Add a ${typeLabel[missing[0]]} library first.` : 'Lightcone can’t write to any of these folders yet. Settings, Storage shows why.', 'error');
       return;
     }
     uploads.add(files, target());
@@ -188,7 +192,7 @@
         episode: fKind === 'episode' ? Number(fEpisode) || 1 : null,
         pick: fPick,
         mode,
-        library: fLibrary && ofType(fType).some((d) => d.path === fLibrary) ? fLibrary : pathFor(fType),
+        library: home ? null : fLibrary && ofType(fType).some((d) => d.path === fLibrary) ? fLibrary : pathFor(fType),
       });
       if (r.status === 'filed') {
         app.notify('Filed. It shows up in your library in a minute.', 'good');
@@ -226,6 +230,20 @@
     </div>
     {#if !dests}
       <p in:appear class="dim small">Looking at your library folders…</p>
+    {:else if home}
+      <div in:appear class="home">
+        <span class="ico" class:warn={home.state !== 'ok'}><Icon name={home.state !== 'ok' ? 'info' : home.network ? 'wifi' : 'disk'} size={18} /></span>
+        <span class="text">
+          {#if home.state === 'ok'}
+            <span class="name">Goes to <span translate="no">{home.folder}</span></span>
+            <span class="dim small">{home.free != null ? `${fmtBytes(home.free)} free · ` : ''}{kind === 'auto' ? 'sorted into movies and shows' : kind === 'movie' ? 'filed under movies' : 'filed under shows'}</span>
+          {:else}
+            <span class="name">Uploads can’t go in right now</span>
+            <span class="small warn-text">{home.text}</span>
+          {/if}
+        </span>
+        {#if app.isAdmin}<button class="btn ghost small" onclick={() => app.navigate('/settings/storage')}>Change</button>{/if}
+      </div>
     {:else}
       {#each typesFor(kind) as t (t)}
         <div transition:fold class="drives">
@@ -271,7 +289,7 @@
     <div class="cone" aria-hidden="true"></div>
     <Icon name="upload" size={34} />
     <h2>{kind === 'movie' ? 'Drop movies here' : kind === 'episode' ? 'Drop episodes or a season folder here' : 'Drop movies and episodes here'}</h2>
-    <p class="dim">Lightcone recognises each file, names it properly and files it in the folder picked above. Files go straight to that drive, and an upload picks up where it stopped.</p>
+    <p class="dim">Lightcone recognises each file, names it properly and files it in {home ? 'the right folder' : 'the folder picked above'}. Files go straight to that drive, and an upload picks up where it stopped.</p>
     <div class="btns">
       <button class="btn primary" onclick={() => fileInput.click()}><Icon name="plus" size={18} />Choose files</button>
       <button class="btn" onclick={() => folderInput.click()}><Icon name="folder" size={18} />Choose a folder</button>
@@ -333,7 +351,7 @@
       {#each sorting as e (e.id)}
         <div transition:fold class="row">
           <span class="ico spin"><Icon name="refresh" size={18} /></span>
-          <span class="text"><span class="name" translate="no">{e.name}</span><span class="dim small">{fmtBytes(e.size)} · finding out what it is</span></span>
+          <span class="text"><span class="name" translate="no">{e.name}</span><span class="dim small">{fmtBytes(e.size)} · {e.message ?? 'finding out what it is'}</span></span>
         </div>
       {/each}
     </div>
@@ -384,7 +402,7 @@
           <label class="mini"><span class="dim">Episode</span><input class="input" bind:value={fEpisode} inputmode="numeric" maxlength="3" /></label>
         </div>
       {/if}
-      {#if ofType(fType).length > 1}
+      {#if !home && ofType(fType).length > 1}
         <label transition:fold class="mini"><span class="dim">Goes to</span>
           <select class="input" value={fLibrary && ofType(fType).some((d) => d.path === fLibrary) ? fLibrary : pathFor(fType)} onchange={(e) => (fLibrary = (e.target as HTMLSelectElement).value)}>
             {#each ofType(fType) as d (d.path)}
@@ -443,6 +461,15 @@
   }
   .dest .seg button {
     min-width: 96px;
+  }
+  .home {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .home .name {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .drive-list {
     display: grid;

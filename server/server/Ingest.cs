@@ -155,8 +155,20 @@ public sealed record Destination(string Type, string Library, string Path, long?
 
 public sealed record MatchCandidate(string Name, int? Year, string? Overview, string? Image, string? TmdbId, string? TvdbId, string? ImdbId);
 
+/// <summary>
+/// The one place uploads go, picked by an admin: an Uploads folder with a folder for movies and one for shows, each
+/// of them in the library for its kind. Mount is the disk or share it was on then, to tell when that is gone.
+/// </summary>
+public sealed record UploadHome(string Folder, string Movies, string Shows, string? Mount)
+{
+    public string For(string type) => type == "tvshows" ? Shows : Movies;
+}
+
 public sealed record IngestSettings
 {
+    /// <summary>Where uploads go; null lets the uploader pick a library folder.</summary>
+    public UploadHome? Home { get; init; }
+
     /// <summary>Extra folders the sorter watches like the Inbox (files there are moved into libraries).</summary>
     public List<string> Watched { get; init; } = [];
 
@@ -316,12 +328,16 @@ public sealed class Ingest
         var type = (want ?? guess.Kind) == "episode" ? "tvshows" : "movies";
         var dests = await DestinationsAsync(ct);
         picks.TryGetValue(type, out var picked);
-        var dest = Choose(dests, type, picked, type == "tvshows" ? guess.Title : null);
+        var (dest, why) = Place(dests, type, picked, type == "tvshows" ? guess.Title : null);
+        if (why != null)
+        {
+            throw new InvalidOperationException(why);
+        }
         if (dest == null)
         {
             throw new InvalidOperationException(NoLibrary(type));
         }
-        if (picked is { Length: > 0 } && !SamePath(dest.Path, picked))
+        if (Settings.Home == null && picked is { Length: > 0 } && !SamePath(dest.Path, picked))
         {
             throw new InvalidOperationException($"{picked} isn't a {TypeName(type)} library folder any more. Pick another one.");
         }
@@ -349,7 +365,7 @@ public sealed class Ingest
         var free = FreeBytes(staging);
         if (free != null && free < size + 512L * 1024 * 1024)
         {
-            throw new InvalidOperationException($"Not enough space on {dest.Path} for this file ({Gb(size)} needed, {Gb(free.Value)} free). Pick another drive.");
+            throw new InvalidOperationException($"Not enough space on {dest.Path} for this file ({Gb(size)} needed, {Gb(free.Value)} free).{(Settings.Home == null ? " Pick another drive." : "")}");
         }
         if (!Settings.Staging.Contains(staging))
         {
@@ -408,24 +424,146 @@ public sealed class Ingest
         {
             return p;
         }
-        if (show is { Length: > 0 })
+        return WithShow(ofType.Where(d => d.Writable), show) ?? ofType.OrderByDescending(d => d.Writable).ThenByDescending(d => d.Free ?? -1).FirstOrDefault();
+    }
+
+    private static Destination? WithShow(IEnumerable<Destination> dests, string? show)
+    {
+        if (show is not { Length: > 0 })
         {
-            var want = NameParser.Normalize(show);
-            foreach (var d in ofType.Where(d => d.Writable))
+            return null;
+        }
+        var want = NameParser.Normalize(show);
+        foreach (var d in dests)
+        {
+            try
             {
-                try
+                if (Directory.EnumerateDirectories(d.Path).Any(x => NameParser.Normalize(ShowFolderTitle(Path.GetFileName(x))) == want))
                 {
-                    if (Directory.EnumerateDirectories(d.Path).Any(x => NameParser.Normalize(ShowFolderTitle(Path.GetFileName(x))) == want))
-                    {
-                        return d;
-                    }
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
+                    return d;
                 }
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
         }
-        return ofType.OrderByDescending(d => d.Writable).ThenByDescending(d => d.Free ?? -1).FirstOrDefault();
+        return null;
+    }
+
+    // ------------------------------------------------------------------ the upload location
+
+    /// <summary>Where a file goes: the upload location when there is one (or why it can't go there), else <see cref="Choose"/>.</summary>
+    private (Destination? Dest, string? Why) Place(IReadOnlyList<Destination> dests, string type, string? picked, string? show)
+    {
+        if (Settings.Home is not { } home)
+        {
+            return (Choose(dests, type, picked, show), null);
+        }
+        return HomeTrouble(home, dests, type) is { } t ? (null, t.Text) : (AtHome(dests, home, type, show, ClipsApi.Device), null);
+    }
+
+    /// <summary>
+    /// The upload location's folder for this type. An episode of a show that already has a folder in another library
+    /// folder on the same disk or share goes there instead, so a show isn't spread over two folders.
+    /// </summary>
+    internal static Destination? AtHome(IReadOnlyList<Destination> dests, UploadHome home, string type, string? show, Func<string, string?> drive)
+    {
+        var at = dests.FirstOrDefault(d => d.Type == type && SamePath(d.Path, home.For(type)));
+        if (at == null || show is not { Length: > 0 })
+        {
+            return at;
+        }
+        var on = drive(at.Path);
+        return WithShow([at], show) ?? WithShow(dests.Where(d => d.Type == type && d.Writable && d != at && on != null && drive(d.Path) == on), show) ?? at;
+    }
+
+    /// <summary>Why nothing can go to the upload location now, or null. Nothing goes anywhere else instead.</summary>
+    public (string State, string Text)? HomeTrouble(UploadHome home, IReadOnlyList<Destination> dests, string type)
+    {
+        // Without its share, the path can still be there as an empty folder on the system disk.
+        if (home.Mount is { } m && OperatingSystem.IsLinux() && StorageCheck.ReadMounts().All(x => x.Target != m) || !Directory.Exists(home.Folder))
+        {
+            return ("offline", $"The place for uploads, {home.Folder}, can’t be reached right now. Check that the NAS or disk is on and connected.");
+        }
+        var folder = home.For(type);
+        if (!Directory.Exists(folder) || dests.FirstOrDefault(d => d.Type == type && SamePath(d.Path, folder)) is not { } dest)
+        {
+            return ("gone", $"{folder} is gone or not in the {TypeName(type)} library any more. An admin can choose the place for uploads again under Settings › Storage.");
+        }
+        return dest.Writable ? null : ("readonly", $"Lightcone can only read {folder}. Settings › Storage shows why and how to change it.");
+    }
+
+    public void SetHome(UploadHome? home)
+    {
+        Mutate(s => s with { Home = home });
+        Kick();
+    }
+
+    private static string? NoRoom(string folder, long size) =>
+        FreeBytes(folder) is { } free && free < size + 512L * 1024 * 1024 ? $"Not enough space on {folder} for this file ({Gb(size)} needed, {Gb(free)} free)." : null;
+
+    /// <summary>The show's own folder and season folder when it has them ("The Bear/Season 1"), else the ones Lightcone names itself.</summary>
+    internal static string SeasonFolder(string library, string showFolder, string title, int? year, int season)
+    {
+        static List<string> In(string dir) => Directory.Exists(dir) ? Directory.EnumerateDirectories(dir).Select(d => Path.GetFileName(d)).Where(d => !d.StartsWith('.')).ToList() : [];
+        var want = NameParser.Normalize(title);
+        var show = In(library).Where(d => NameParser.Normalize(ShowFolderTitle(d)) == want)
+            .Where(d => Regex.Match(d, @"\(((?:19|20)\d{2})\)") is not { Success: true } m || year == null || m.Groups[1].Value == $"{year}")
+            .OrderByDescending(d => d == showFolder).ThenByDescending(d => year != null && d.Contains($"({year})", StringComparison.Ordinal)).FirstOrDefault() ?? showFolder;
+        var at = Path.Combine(library, show);
+        var own = In(at).FirstOrDefault(d => season == 0 ? d.Equals("Specials", StringComparison.OrdinalIgnoreCase)
+            : Regex.Match(d, @"^(?:Season|S)\s*0*(\d{1,2})$", RegexOptions.IgnoreCase) is { Success: true } m && int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) == season);
+        return Path.Combine(at, own ?? (season == 0 ? "Specials" : $"Season {season:00}"));
+    }
+
+    /// <summary>
+    /// Copies of the same film or episode in the other library folders, whatever those call it: "Heat.1995.1080p/…",
+    /// "Heat (1995).mkv", "The Bear/S02/The.Bear.S02E03.mkv".
+    /// </summary>
+    internal static List<string> Elsewhere(IEnumerable<Destination> dests, string dir, NameGuess g, string title, int? year)
+    {
+        var found = new List<string>();
+        var want = NameParser.Normalize(title);
+        var series = g.Kind == "episode";
+        foreach (var d in dests.Where(d => d.Type == (series ? "tvshows" : "movies")))
+        {
+            try
+            {
+                foreach (var x in new DirectoryInfo(d.Path).EnumerateFileSystemInfos())
+                {
+                    var folder = x is DirectoryInfo;
+                    if (x.Name.StartsWith('.') || !folder && (series || !VideoExt.Contains(x.Extension)))
+                    {
+                        continue;
+                    }
+                    var p = NameParser.Parse(folder ? x.Name + ".mkv" : x.Name);
+                    var name = series ? ShowFolderTitle(x.Name) : p.Title;
+                    if (NameParser.Normalize(name) != want || p.Year != null && year != null && p.Year != year)
+                    {
+                        continue;
+                    }
+                    if (!folder)
+                    {
+                        found.Add(x.FullName);
+                        continue;
+                    }
+                    var deep = new EnumerationOptions { RecurseSubdirectories = series, MaxRecursionDepth = 2, IgnoreInaccessible = true };
+                    var files = Directory.EnumerateFiles(x.FullName, "*", deep).Where(f => VideoExt.Contains(Path.GetExtension(f)) && Path.GetDirectoryName(f) != dir);
+                    if (series)
+                    {
+                        found.AddRange(files.Where(f => NameParser.Parse(f) is { Kind: "episode" } e && e.Season == (g.Season ?? 1) && e.Episode <= (g.Episode ?? 1) && (e.EpisodeEnd ?? e.Episode) >= (g.Episode ?? 1)));
+                    }
+                    else if (files.OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault() is { } film)
+                    {
+                        found.Add(film);   // the others are trailers and the like
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return found;
     }
 
     /// <summary>"The Bear (2022) [tvdbid-1]" → "The Bear".</summary>
@@ -666,6 +804,18 @@ public sealed class Ingest
         {
             return e with { Status = InboxStatus.Review, Message = "Couldn't read a title from the file name." };
         }
+        if (Settings.Home != null)
+        {
+            // It waits where it is until the upload location is back, rather than going somewhere nobody picked.
+            var type = guess.Kind == "episode" ? "tvshows" : "movies";
+            var (at, why) = Place(await DestinationsAsync(ct), type, null, null);
+            why ??= at == null || ClipsApi.Device(at.Path) == ClipsApi.Device(e.Path) ? null : NoRoom(at.Path, e.Size);
+            if (why != null)
+            {
+                return e with { Status = InboxStatus.Waiting, Message = why };
+            }
+            e = e with { Message = null };
+        }
         List<MatchCandidate> candidates;
         try
         {
@@ -766,7 +916,13 @@ public sealed class Ingest
     public async Task<InboxEntry> FileAsync(InboxEntry e, NameGuess g, MatchCandidate pick, bool replace, bool keepBoth, CancellationToken ct)
     {
         var type = g.Kind == "episode" ? "tvshows" : "movies";
-        var library = Choose(await DestinationsAsync(ct), type, e.WantLibrary, g.Kind == "episode" ? pick.Name.Length > 0 ? pick.Name : g.Title : null)?.Path;
+        var dests = await DestinationsAsync(ct);
+        var (dest, why) = Place(dests, type, e.WantLibrary, g.Kind == "episode" ? pick.Name.Length > 0 ? pick.Name : g.Title : null);
+        var library = dest?.Path;
+        if (why != null)
+        {
+            return e with { Status = InboxStatus.Review, Message = why };
+        }
         if (library == null)
         {
             return e with { Status = InboxStatus.Review, Message = NoLibrary(type) };
@@ -787,7 +943,7 @@ public sealed class Ingest
                 showFolder += $" [tmdbid-{tm}]";
             }
             var season = g.Season ?? 1;
-            dir = Path.Combine(library, showFolder, season == 0 ? "Specials" : $"Season {season:00}");
+            dir = SeasonFolder(library, showFolder, title, year, season);
             baseName = $"{title} - S{season:00}E{g.Episode ?? 1:00}" + (g.EpisodeEnd is { } end && end != g.Episode ? $"-E{end:00}" : "");
         }
         else
@@ -799,9 +955,15 @@ public sealed class Ingest
         }
         var target = Path.Combine(dir, baseName + ext);
         var existing = Directory.Exists(dir) ? Directory.EnumerateFiles(dir).Where(f => VideoExt.Contains(Path.GetExtension(f)) && Path.GetFileNameWithoutExtension(f).StartsWith(baseName, StringComparison.Ordinal)).ToList() : [];
-        if (existing.Count > 0 && !replace && !keepBoth)
+        // With one place for uploads, what's already there is often in another folder.
+        var elsewhere = Settings.Home != null ? Elsewhere(dests, dir, g, title, year) : [];
+        if (existing.Count + elsewhere.Count > 0 && !replace && !keepBoth)
         {
-            return e with { Status = InboxStatus.Review, Duplicate = true, Target = target, Message = $"Already in your library: {Path.GetFileName(existing[0])}." };
+            return e with { Status = InboxStatus.Review, Duplicate = true, Target = target, Message = existing.Count > 0 ? $"Already in your library: {Path.GetFileName(existing[0])}." : $"Already in your library: {elsewhere[0]}." };
+        }
+        if (Settings.Home != null && ClipsApi.Device(library) != ClipsApi.Device(e.Path) && NoRoom(library, e.Size) is { } full)
+        {
+            return e with { Status = InboxStatus.Review, Message = full };
         }
         if (keepBoth && existing.Count > 0)
         {
@@ -837,6 +999,14 @@ public sealed class Ingest
                 Own(subTarget);
             }
             CleanEmpty(srcDir);
+            if (replace)
+            {
+                foreach (var old in elsewhere)
+                {
+                    TryDelete(old);
+                    AppLog.Info($"server: {(File.Exists(old) ? "couldn't delete" : "deleted")} {old}, replaced by {target}");
+                }
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -852,6 +1022,10 @@ public sealed class Ingest
             else
             {
                 await _jellyfin.MediaUpdatedAsync([dir], ct);
+            }
+            if (replace && elsewhere.Count > 0)
+            {
+                await _jellyfin.MediaUpdatedAsync(elsewhere, ct, "Deleted");
             }
         }
         catch (HttpRequestException ex)
