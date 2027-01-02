@@ -28,6 +28,8 @@
   import MessagesPanel from './components/MessagesPanel.svelte';
   import { notices } from './lib/notices.svelte';
   import { live } from './lib/live';
+  import { hearGuesses } from './lib/guesses';
+  hearGuesses();
   import { messages } from './lib/messages.svelte';
   import { cards, joinParty } from './lib/party.svelte';
   import { swiping } from './lib/swipe.svelte';

@@ -25,6 +25,7 @@ public sealed record ServerContext(
     WebPush Push,
     Notices Notices,
     Messages Messages,
+    Guesses Guesses,
     Parties Parties,
     Swipes Swipes,
     Live Live,
@@ -126,6 +127,7 @@ public static class ServerApi
         SocialApi.Map(app, c);
         NoticesApi.Map(app, c);
         MessagesApi.Map(app, c);
+        GuessesApi.Map(app, c);
         PartiesApi.Map(app, c);
         GroupPicksApi.Map(app, c);
         SwipesApi.Map(app, c);
@@ -700,6 +702,7 @@ public static class ServerApi
             c.Notices.ForgetAccount(id);
             c.Scenes.ForgetAccount(id);
             c.Messages.ForgetAccount(id);
+            c.Guesses.ForgetAccount(id);
             MessagesApi.TidyScenes(c);
             c.Parties.ForgetAccount(id);
             c.Swipes.ForgetAccount(id);

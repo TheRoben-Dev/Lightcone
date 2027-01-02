@@ -10,6 +10,7 @@
   import { starsOf, wholeOf } from '../lib/stars';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import GuessNote from './GuessNote.svelte';
   import Stars from './Stars.svelte';
   import TicketStub from './TicketStub.svelte';
   import Toggle from './Toggle.svelte';
@@ -146,6 +147,7 @@
       <div class="stars"><Stars value={points} size={42} disabled={busy} onrate={rate} onhover={(n) => (hover = n)} /></div>
       <p class="words">{#if shown}<span>{words[wholeOf(shown)]}</span><span translate="no">{` · ${shown}/10`}</span>{:else}{' '}{/if}</p>
       {#if suggest && !season && suggest !== points}<button transition:fold class="btn sug" disabled={busy} onclick={() => rate(suggest)}><Icon name="star" size={17} /><span>{`Your seasons’ median: ${starsOf(suggest)} stars`}</span><b>Use it</b></button>{/if}
+      {#if !season}<GuessNote id={ticket?.itemId ?? r.item.id} />{/if}
     {/if}
     {#if writing}
       <div transition:fold class="write">

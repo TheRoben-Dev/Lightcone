@@ -1,6 +1,6 @@
 namespace Lightcone.Web;
 
-public sealed record MessageBody(string? Text, string? ItemId, string? Key = null, Gif? Gif = null);
+public sealed record MessageBody(string? Text, string? ItemId, string? Key = null, Gif? Gif = null, int? Guess = null);
 public sealed record MessageMarkBody(string? Kind, bool On, uint? Seed);
 
 /// <summary>Messages between people who follow each other. Nobody else, admins included, can open them here.</summary>
@@ -73,7 +73,7 @@ public static class MessagesApi
             {
                 return Error("Write something first.");
             }
-            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null, gif: gif) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
+            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null, gif: gif, guess: b.Guess) is { } m ? Results.Ok(Dto(s, me, m)) : Full();
         });
 
         app.MapPost("/api/messages/{id}/seen", (HttpContext ctx, string id, SeenBody b) =>
@@ -114,7 +114,8 @@ public static class MessagesApi
 
         app.MapDelete("/api/messages/{id}/{message}", (HttpContext ctx, string id, string message) =>
         {
-            var scene = s.Messages.Between(Me(ctx).Id, id).Messages.FirstOrDefault(m => m.Id == message)?.Scene;
+            var was = s.Messages.Between(Me(ctx).Id, id).Messages.FirstOrDefault(m => m.Id == message);
+            var scene = was?.Scene;
             if (!s.Messages.Remove(Me(ctx).Id, id, message))
             {
                 return Error("That message isn't here any more.", 404);
@@ -122,6 +123,10 @@ public static class MessagesApi
             if (scene != null && s.Scenes.Get(scene) is { Shared: false } && !s.Messages.HasScene(scene))
             {
                 s.Scenes.Remove(scene);
+            }
+            if (was?.Guess is { } guess && !s.Messages.HasGuess(Me(ctx).Id, id, guess))
+            {
+                s.Guesses.Withdraw(guess);
             }
             TellBoth(s, Me(ctx).Id, id);
             return Results.Ok();
@@ -142,14 +147,15 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, Gif? gif = null, string? swipe = null, Scene? scene = null)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, Gif? gif = null, string? swipe = null, Scene? scene = null, int? guess = null)
     {
         var unread = s.Messages.Between(me.Id, to).Unread(to).Where(m => title == null || m.Sent?.Id != title.Sent.Id).ToList();
         if (unread.Count >= MaxUnread || title != null && !MayWrite(s, me.Id, to) && unread.Count(m => m.Sent != null) >= MaxUnreadTitles)
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, scene?.Title ?? title?.Title, scene?.PosterUrl ?? title?.Poster, key, party, gif, swipe, scene?.Id);
+        var guessed = title == null || party != null ? null : GuessesApi.Make(s, me, to, title, guess);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, scene?.Title ?? title?.Title, scene?.PosterUrl ?? title?.Poster, key, party, gif, swipe, scene?.Id, guessed?.Id);
         TellBoth(s, me.Id, to, m);
         // A kids account may not be allowed this title: it only shows in the chat, and only if it is.
         if (swipe != null)
@@ -173,7 +179,7 @@ public static class MessagesApi
     private static void Tell(ServerContext s, string to, string with, Message? m = null) =>
         s.Live.Send(to, "chat", me => m != null && !Shows(me, m) ? null : new { with, message = m == null ? null : Dto(s, me, m) });
 
-    private static void TellBoth(ServerContext s, string a, string b, Message? m = null)
+    internal static void TellBoth(ServerContext s, string a, string b, Message? m = null)
     {
         Tell(s, a, b, m);
         Tell(s, b, a, m);
@@ -244,6 +250,7 @@ public static class MessagesApi
             url = "/item/" + Uri.EscapeDataString(SocialApi.Here(t.Id, t.Kind, m.Title ?? "", t.Year)?.Id ?? t.Id),
         },
         scene = m.Scene != null && s.Scenes.Get(m.Scene) is { } x && ScenesApi.MaySee(s, me, x) ? ScenesApi.Brief(me, x) : null,
+        guess = m.Guess == null ? null : GuessesApi.Dto(s, me, m.Guess),
         // Whether it can still be joined.
         party = m.Party == null ? null : new { id = m.Party, open = s.Parties.Read(m.Party, me.Id, _ => true) },
         swipe = m.Swipe == null ? null : new { id = m.Swipe, open = s.Swipes.Read(m.Swipe, me.Id, x => x.Party == null) },
