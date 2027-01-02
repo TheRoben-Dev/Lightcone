@@ -1,7 +1,7 @@
 <script lang="ts">
   // An admin picks titles to ask everyone about: each with the room it takes and how much it is watched.
   import { app } from '../lib/store.svelte';
-  import { notices, pollApi, type SpaceTitle } from '../lib/notices.svelte';
+  import { notices, pollApi, type SpaceDisk, type SpaceTitle } from '../lib/notices.svelte';
   import { ballot } from '../lib/places';
   import { appear, flow, fold } from '../lib/motion';
   import { fmtBytes } from '../lib/uploads.svelte';
@@ -12,7 +12,7 @@
 
   const MOST = 12;
   let titles = $state.raw<SpaceTitle[] | null>(null);
-  let disks = $state.raw<{ path: string; total: number; free: number }[]>([]);
+  let disks = $state.raw<SpaceDisk[]>([]);
   let trouble = $state('');
   let picked = $state<string[]>([]);
   let q = $state('');
@@ -63,7 +63,7 @@
 <Sheet open={notices.asking} onclose={() => (notices.asking = false)} title="Ask what to remove" wide>
   <div class="box">
     <p class="dim lead">Everyone gets a notification and ticks what they can do without. Nothing is deleted by voting.</p>
-    {#if disks.length}<p in:appear class="dim disks">{#each disks as d (d.path)}<span><span translate="no">{d.path}</span>{': '}<span>{fmtBytes(d.free)} free of {fmtBytes(d.total)}</span></span>{/each}</p>{/if}
+    {#if disks.length}<p in:appear class="dim disks">{#each disks as d (d.path)}<span><span translate="no">{d.path}</span>{': '}<span>{d.online ? `${fmtBytes(d.free)} free of ${fmtBytes(d.total)}` : 'not connected right now'}</span></span>{/each}</p>{/if}
     <label class="find"><Icon name="search" size={18} /><input class="input" type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" autocomplete="off" spellcheck="false" bind:value={q} /></label>
     <div class="chips" role="radiogroup" aria-label="Order">
       {#each [['size', 'Largest'], ['never', 'Never watched'], ['last', 'Longest since watched']] as const as [id, label]}<button class="chip" role="radio" aria-checked={sort === id} class:on={sort === id} onclick={() => { sort = id; shown = 40; }}>{label}</button>{/each}

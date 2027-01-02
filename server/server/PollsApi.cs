@@ -32,7 +32,7 @@ public static class PollsApi
             {
                 var titles = await s.Space.TitlesAsync(ct);
                 var here = Library();
-                return Results.Ok(new { titles = titles.Values.Where(t => t.Size > 0).OrderByDescending(t => t.Size).Select(t => TitleDto(s, here, t)), disks = (await StorageApi.DisksAsync(s, ct)).Where(d => d.Online) });
+                return Results.Ok(new { titles = titles.Values.Where(t => t.Size > 0 || t.Folders != null).OrderByDescending(t => t.Size).Select(t => TitleDto(s, here, t)), disks = await StorageApi.DisksAsync(s, ct) });
             }
             catch (HttpRequestException e)
             {
@@ -159,7 +159,7 @@ public static class PollsApi
     private static object TitleDto(ServerContext s, Dictionary<string, MediaItem> here, SpaceTitle t, int? votes = null)
     {
         var i = here.GetValueOrDefault(t.Id);
-        return new { t.Id, t.Title, t.Year, t.Kind, t.Size, t.Episodes, t.People, t.Midway, t.Plays, t.Last, t.Added, t.Removed, votes, itemId = i?.Id, poster = SocialApi.Poster(s, i?.PosterUrl) };
+        return new { t.Id, t.Title, t.Year, t.Kind, t.Size, t.Episodes, t.People, t.Midway, t.Plays, t.Last, t.Added, t.Removed, t.Folders, votes, itemId = i?.Id, poster = SocialApi.Poster(s, i?.PosterUrl) };
     }
 
     private static object Dto(ServerContext s, Account me, Dictionary<string, MediaItem> here, Poll p)

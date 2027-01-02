@@ -154,6 +154,10 @@ public static class StorageApi
             {
                 return Error(no, 409);
             }
+            if (s.Mover.Touches(full))
+            {
+                return Error("It’s being moved, or something in it is. Wait for that, or cancel it.", 409);
+            }
             try
             {
                 var w = await Task.Run(() => Weigh(full, CancellationToken.None));
@@ -296,20 +300,20 @@ public static class StorageApi
         var places = await PlacesAsync(s, ct);
         var (origins, _, _) = await OriginsAsync(s, places.Select(p => p.Path), ct);
         var mounts = StorageCheck.ReadMounts();
-        var found = await Task.WhenAll(places.Select<StoragePlace, Task<(string Key, StatsDisk Disk)>>(async p =>
+        var found = await Task.WhenAll(places.Select<StoragePlace, Task<(string Key, StatsDisk Disk, string Folder)>>(async p =>
         {
             var (origin, mount) = (origins.GetValueOrDefault(p.Path), StorageCheck.MountOf(p.Path, mounts));
             if (origin is { Mounted: false })
             {
-                return (origin.Target, new StatsDisk(origin.Target, 0, 0, true, p.Uses, false));
+                return (origin.Target, new StatsDisk(origin.Target, 0, 0, true, p.Uses, false), p.Path);
             }
             var path = mount is { Target: not "/" } ? mount.Target : s.Server.BrowseRoots.FirstOrDefault(r => StorageCheck.Inside(p.Path, r)) ?? p.Path;
-            var room = await RoomAsync(p.Path);
             // The same disk can be shared into the container in several places, and one share be mounted twice.
-            return room is var (total, free) ? (mount is { Network: true } ? mount.Source : $"{total}:{free >> 26}", new StatsDisk(path, total, free, mount?.Network ?? false, p.Uses))
-                : (path, new StatsDisk(path, 0, 0, mount?.Network ?? false, p.Uses, false));
+            return await RoomAsync(p.Path) is var (total, free)
+                ? (mount is { Network: true } ? mount.Source : $"{total}:{free >> 26}", new StatsDisk(path, total, free, mount?.Network ?? false, p.Uses), p.Path)
+                : (path, new StatsDisk(path, 0, 0, mount?.Network ?? false, p.Uses, false), p.Path);
         }));
-        return found.GroupBy(f => f.Key).Select(g => g.MinBy(f => f.Disk.Path.Length).Disk with { Uses = g.SelectMany(f => f.Disk.Uses).Distinct().ToList() })
+        return found.GroupBy(f => f.Key).Select(g => g.MinBy(f => f.Disk.Path.Length).Disk with { Uses = g.SelectMany(f => f.Disk.Uses).Distinct().ToList(), Folders = g.Select(f => f.Folder).ToList() })
             .OrderBy(d => d.Path, StringComparer.Ordinal).ToList();
     }
 

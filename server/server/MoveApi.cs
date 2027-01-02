@@ -120,6 +120,38 @@ public static class MoveApi
             }
         });
 
+        // What would happen, for the folder picker: why not, and what to know before.
+        app.MapPost("/api/admin/moves/files/plan", async (MoveFilesBody b, CancellationToken ct) =>
+        {
+            var (from, to, no) = await StorageApi.MayMoveAsync(s, b.Path, b.To, ct);
+            if (no == null)
+            {
+                no = Bad(s, [new(from, Path.Combine(to, Path.GetFileName(from)))]);
+            }
+            string? warn = null;
+            if (no == null)
+            {
+                try
+                {
+                    var libraries = (await s.Jellyfin.LibrariesAsync(ct)).EnumerateArray().Where(l => l.TryGetProperty("Locations", out _)).Select(l => (Type: MoveWorld.Str(l, "CollectionType"),
+                        Roots: l.GetProperty("Locations").EnumerateArray().Select(x => x.GetString()?.TrimEnd('/') ?? "/").ToList())).ToList();
+                    string? Kind(string p) => libraries.SelectMany(l => l.Roots.Where(r => StorageCheck.Inside(p, r)).Select(r => (l.Type, r))).OrderByDescending(x => x.r.Length).Select(x => x.Type ?? "").FirstOrDefault();
+                    warn = (Kind(from), Kind(to)) switch
+                    {
+                        (null, _) => null,
+                        (_, null) => "None of your libraries look in that folder, so what’s in this disappears from Lightcone.",
+                        ("movies", "tvshows") => "That folder is for TV shows, and this one is for movies.",
+                        ("tvshows", "movies") => "That folder is for movies, and this one is for TV shows.",
+                        _ => null,
+                    };
+                }
+                catch (Exception e) when (e is HttpRequestException or JsonException)
+                {
+                }
+            }
+            return Results.Ok(new { no, warn });
+        });
+
         // A file or folder from Settings › Files.
         app.MapPost("/api/admin/moves/files", async (HttpContext ctx, MoveFilesBody b, CancellationToken ct) =>
         {
@@ -240,14 +272,14 @@ public static class MoveApi
 
     private static async Task<Title?> TitleAsync(ServerContext s, Shelf shelf, string id, CancellationToken ct)
     {
-        var r = await s.Jellyfin.QueryAsync($"/Items?Ids={Uri.EscapeDataString(id)}&Fields=MediaSources,Path&EnableImages=false&EnableUserData=false", ct);
-        if (!r.TryGetProperty("Items", out var found) || found.GetArrayLength() == 0)
+        var r = await s.Jellyfin.QueryAsync($"/Items?Ids={string.Join(',', (await s.Space.IdsAsync(id, ct)).Select(Uri.EscapeDataString))}&Fields=MediaSources,Path&EnableImages=false&EnableUserData=false", ct);
+        if (!r.TryGetProperty("Items", out var got) || got.EnumerateArray().ToList() is not { Count: > 0 } found)
         {
             return null;
         }
-        var item = found[0];
+        var item = found.FirstOrDefault(i => MoveWorld.Str(i, "Id") == id) is { ValueKind: JsonValueKind.Object } main ? main : found[0];
         var (show, name) = (MoveWorld.Str(item, "Type") == "Series", MoveWorld.Str(item, "Name") ?? "");
-        var paths = show ? [MoveWorld.Str(item, "Path")] : MoveWorld.Sources(item).Select(m => (string?)m.Path).ToList();
+        var paths = show ? found.Select(i => MoveWorld.Str(i, "Path")).ToList() : found.SelectMany(MoveWorld.Sources).Select(m => (string?)m.Path).Distinct().ToList();
         try
         {
             var (parts, why) = Parts(paths.OfType<string>().ToList(), show, shelf.Roots, shelf.Movies);
@@ -354,6 +386,13 @@ public sealed class MoveWorld(Func<ServerContext> server) : IMoveWorld
                 return all;
             }
         }
+    }
+
+    /// <summary>Where a title's files are; nothing when Jellyfin can't say.</summary>
+    internal static async Task<List<string>> PathsAsync(ServerContext s, string id, CancellationToken ct)
+    {
+        var r = await s.Jellyfin.QueryAsync($"/Items?Ids={Uri.EscapeDataString(id)}&Fields=MediaSources,Path&EnableImages=false&EnableUserData=false", ct);
+        return r.TryGetProperty("Items", out var found) && found.GetArrayLength() > 0 ? Sources(found[0]).Select(x => x.Path).Append(Str(found[0], "Path") ?? "").Where(p => p.StartsWith('/')).Distinct().ToList() : [];
     }
 
     /// <summary>What Jellyfin has in these places.</summary>
@@ -575,20 +614,26 @@ public sealed class MoveWorld(Func<ServerContext> server) : IMoveWorld
     /// </summary>
     private async Task EmptiedAsync(MoveJob job, CancellationToken ct)
     {
+        var off = new List<string>();
         foreach (var old in (await InAsync(job.Trees.Select(t => t.From).ToList(), ct)).OrderBy(o => o.Path?.Length ?? int.MaxValue))
         {
             var dir = Path.GetDirectoryName(old.Path ?? "");
-            if (old.Path != null && job.Ids.ContainsKey(old.Id) && !Path.Exists(old.Path) && (!Directory.Exists(dir) || !Directory.EnumerateFileSystemEntries(dir).Any()))
+            if (old.Path != null && !off.Any(o => StorageCheck.Inside(old.Path, o)) && job.Ids.ContainsKey(old.Id) && !Path.Exists(old.Path) && (!Directory.Exists(dir) || !Directory.EnumerateFileSystemEntries(dir).Any()))
             {
                 try
                 {
                     await S.Jellyfin.DeleteItemAsync(old.Id, ct);
+                    off.Add(old.Path);   // and everything in it
                 }
                 catch (HttpRequestException e)
                 {
                     AppLog.Info($"move: {old.Path} was off Jellyfin's list already: {e.Message}");
                 }
             }
+        }
+        if (off.Count > 0)
+        {
+            await ScanAsync(ct);   // or it keeps turning up in lists until the next one
         }
     }
 

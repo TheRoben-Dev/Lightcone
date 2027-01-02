@@ -38,7 +38,11 @@ public sealed record StatsWarning(string Level, string Code, string Message);
 
 /// <param name="Uses">What is on it: the libraries' names, Game clips, Inbox.</param>
 /// <param name="Online">False for a NAS or disk that should be there and doesn't answer; its sizes are 0 then.</param>
-public sealed record StatsDisk(string Path, long Total, long Free, bool Network, IReadOnlyList<string> Uses, bool Online = true);
+public sealed record StatsDisk(string Path, long Total, long Free, bool Network, IReadOnlyList<string> Uses, bool Online = true)
+{
+    /// <summary>The folders on it that Lightcone uses.</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
+}
 
 /// <summary>
 /// The read-only stats API: who is watching what (Jellyfin's sessions merged with the companion's own

@@ -8,7 +8,7 @@
   const day = (d: string) => new Date(d).toLocaleDateString(locale(), { dateStyle: 'medium' });
 </script>
 
-<span class="f"><b>{plain ? fmtBytes(t.size) : t.removed ? `Freed ${fmtBytes(t.size)}` : `Frees ${fmtBytes(t.size)}`}</b><span>{t.kind === 'movie' ? 'Movie' : t.episodes === 1 ? '1 episode' : `${t.episodes} episodes`}</span>{#if t.year}<span translate="no">{t.year}</span>{/if}</span>
+<span class="f"><b>{!t.size ? 'Size unknown' : plain ? fmtBytes(t.size) : t.removed ? `Freed ${fmtBytes(t.size)}` : `Frees ${fmtBytes(t.size)}`}</b><span>{t.kind === 'movie' ? 'Movie' : t.episodes === 1 ? '1 episode' : `${t.episodes} episodes`}</span>{#if t.year}<span translate="no">{t.year}</span>{/if}</span>
 <span class="f dim">
   {#if !t.people}<span>Nobody has watched it</span>{#if t.added}<span>Added {day(t.added)}</span>{/if}
   {:else}

@@ -7,6 +7,8 @@
   import { fmtBytes } from '../../lib/uploads.svelte';
   import { filesAt, storage, type FileRow, type Folder, type Weight } from '../../lib/storage';
   import Icon from '../Icon.svelte';
+  import MoveList from '../MoveList.svelte';
+  import MoveFileSheet from '../MoveFileSheet.svelte';
   import Sheet from '../Sheet.svelte';
 
   const at = $derived(app.route.name === 'settings' ? (app.route.query.get('in') ?? '') : '');
@@ -66,6 +68,8 @@
     }
   }
 
+  let moving = $state.raw<FileRow | null>(null);
+
   // ---- deleting
   let going = $state.raw<FileRow | null>(null);
   let weight = $state.raw<Weight | null>(null);
@@ -105,6 +109,7 @@
 
 <div class="sp">
   <p class="dim lead">The folders Lightcone uses, as they are on the server and the NAS.</p>
+  <MoveList ondone={() => load(at)} />
 
   <div class="group panel" aria-busy={loading}>
     <div class="top">
@@ -141,6 +146,7 @@
                 {#if may(r)}<span class="tag bad">{may(r)}</span>{/if}
               </div>
             {/if}
+            {#if at && r.kind !== 'link'}<button class="btn ghost small bin" aria-label={`Move ${r.name}`} title="Move to another folder" onclick={() => (moving = r)}><Icon name="move" size={16} /></button>{/if}
             {#if at}<button class="btn ghost small bin" aria-label={`Delete ${r.name}`} title="Delete" onclick={() => ask(r)}><Icon name="trash" size={16} /></button>{/if}
           </div>
         {/each}
@@ -151,6 +157,7 @@
   </div>
 </div>
 
+<MoveFileSheet row={moving} onclose={() => (moving = null)} />
 <Sheet open={!!going} onclose={() => { if (!deleting) going = null; }} title="Delete from disk">
   {#if going}
     <form class="del" onsubmit={remove}>

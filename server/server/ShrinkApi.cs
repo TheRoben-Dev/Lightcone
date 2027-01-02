@@ -88,6 +88,10 @@ public static class ShrinkApi
                 {
                     return Error("Nothing here gets enough smaller to be worth it.", 409);
                 }
+                if (jobs.Any(j => s.Mover.Touches(j.Path)))
+                {
+                    return Error("Something you picked is being moved to another folder. Shrink it after that.", 409);
+                }
                 // A folder that can't be written to is better known now than in the middle of the night.
                 foreach (var dir in jobs.Select(j => Path.GetDirectoryName(j.Path)!).Distinct())
                 {
@@ -158,16 +162,23 @@ public static class ShrinkApi
     private static async Task<(string Name, bool Show, List<Entry> Files)?> TitleAsync(ServerContext s, string id, CancellationToken ct)
     {
         const string fields = "&Fields=MediaSources,Path&EnableImages=false&EnableUserData=false";
-        var r = await s.Jellyfin.QueryAsync($"/Items?Ids={Uri.EscapeDataString(id)}{fields}", ct);
-        if (!r.TryGetProperty("Items", out var found) || found.GetArrayLength() == 0)
+        var ids = await s.Space.IdsAsync(id, ct);
+        var r = await s.Jellyfin.QueryAsync($"/Items?Ids={string.Join(',', ids.Select(Uri.EscapeDataString))}{fields}", ct);
+        if (!r.TryGetProperty("Items", out var found) || found.EnumerateArray().ToList() is not { Count: > 0 } titles)
         {
             return null;
         }
-        var title = found[0];
+        var title = titles.FirstOrDefault(t => Str(t, "Id") == id) is { ValueKind: JsonValueKind.Object } main ? main : titles[0];
         var show = Str(title, "Type") == "Series";
-        var items = show
-            ? (await s.Jellyfin.QueryAsync($"/Items?ParentId={Uri.EscapeDataString(id)}&Recursive=true&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber{fields}", ct)).GetProperty("Items").EnumerateArray().ToList()
-            : [title];
+        var items = titles;
+        if (show)
+        {
+            items = [];
+            foreach (var t in ids)
+            {
+                items.AddRange((await s.Jellyfin.QueryAsync($"/Items?ParentId={Uri.EscapeDataString(t)}&Recursive=true&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber{fields}", ct)).GetProperty("Items").EnumerateArray());
+            }
+        }
         return (Str(title, "Name") ?? "", show, Files(items));
     }
 

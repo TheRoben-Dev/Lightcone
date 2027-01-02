@@ -8,6 +8,7 @@
   import { checkup } from '../lib/checkup.svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
+  import MoveSheet from './MoveSheet.svelte';
   import ShrinkSheet from './ShrinkSheet.svelte';
 
   let { item, open, onclose }: { item: Item; open: boolean; onclose: () => void } = $props();
@@ -174,6 +175,7 @@
     }
   }
   let shrinking = $state(false);
+  let moving = $state(false);
   let delPw = $state('');
   let delError = $state('');   // shown in the box itself: a toast covers it on a phone
   let deleting = $state(false);
@@ -283,6 +285,7 @@
         </div>
         {#if dto.Type === 'Movie' || dto.Type === 'Series'}
           <button in:appear class="row" onclick={() => (shrinking = true)}><Icon name="shrink" size={18} /><span><b>Shrink</b><span class="dim small">A smaller copy replaces the files and frees up space</span></span></button>
+          <button in:appear class="row" onclick={() => (moving = true)}><Icon name="move" size={18} /><span><b>Move to another folder</b><span class="dim small">To the NAS or another disk. Everything about it stays.</span></span></button>
         {/if}
         {#if dto.Type === 'Movie' || dto.Type === 'Series'}
           <button in:appear class="row" disabled={asked} onclick={checkFiles}><Icon name="checkup" size={18} /><span><b>Check the files</b><span class="dim small">Plays all of it in the background and looks for damage. Changes nothing.</span></span></button>
@@ -300,6 +303,7 @@
     {/if}
   </div>
 </Sheet>
+{#if jfId}<MoveSheet ids={[jfId]} open={moving} onclose={() => (moving = false)} onstart={onclose} />{/if}
 {#if jfId}<ShrinkSheet ids={[jfId]} open={shrinking} onclose={() => (shrinking = false)} onstart={onclose} />{/if}
 
 <style>

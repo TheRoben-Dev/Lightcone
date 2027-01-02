@@ -957,6 +957,10 @@ public static class ServerApi
             }
             try
             {
+                if (await MoveWorld.PathsAsync(c, id, ctx.RequestAborted) is var on && on.Any(c.Mover.Touches))
+                {
+                    return Error("It’s being moved to another folder. Wait for that, or cancel it in Settings › Files.", 409);
+                }
                 await c.Jellyfin.DeleteItemAsync(id, ctx.RequestAborted);
             }
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.InternalServerError)

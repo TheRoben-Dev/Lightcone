@@ -231,6 +231,10 @@ public sealed class Mover
 
     public async Task RunAsync(CancellationToken ct)
     {
+        foreach (var j in Jobs.Where(j => !j.Open && Directory.Exists(StageOf(j))))
+        {
+            TryDelete(StageOf(j));   // stopped while its drive was off
+        }
         while (!ct.IsCancellationRequested)
         {
             MoveJob? job;
@@ -267,7 +271,7 @@ public sealed class Mover
             catch (Exception e)
             {
                 AppLog.Warn($"move: {job.Title}: {e.GetType().Name}: {e.Message}");
-                Set(job.Id, j => j with { State = "failed", Ready = [], Error = e is MoveFailed ? e.Message : Say(e), Ended = DateTime.UtcNow });
+                Set(job.Id, j => j with { State = "failed", Ready = [], Error = e is MoveFailed ? e.Message : Say(e) + (j.State == "settling" ? $" There can be a second copy in {j.Root}: delete that before you try again." : ""), Ended = DateTime.UtcNow });
             }
             finally
             {
@@ -349,7 +353,7 @@ public sealed class Mover
     public static Dictionary<string, string> DrivesOf(IEnumerable<string> paths)
     {
         var mounts = StorageCheck.ReadMounts();
-        return paths.Distinct().ToDictionary(p => p, p => StorageCheck.MountOf(p, mounts) is { } m ? $"{m.Source} on {m.Target}" : "");
+        return paths.Distinct().ToDictionary(p => p, p => StorageCheck.MountOf(p, mounts) is { } m ? (m.Network ? $"{m.Source} on {m.Target}" : m.Target) : "");   // a local disk can come back as sdc instead of sdb
     }
 
     private static void AllThere(MoveJob j)
@@ -359,9 +363,11 @@ public sealed class Mover
         {
             throw new IOException($"the drive under {gone} isn't connected");
         }
-        if (!Directory.Exists(j.Root))
+        foreach (var dir in j.Drives.Keys.Append(j.Root))
         {
-            throw new IOException($"{j.Root} isn't there");
+            // Asks the drive itself. "Does it exist" says no for a file on a NAS that is off, as if it were gone.
+            using var e = Directory.EnumerateFileSystemEntries(dir).GetEnumerator();
+            e.MoveNext();
         }
     }
 
@@ -391,14 +397,32 @@ public sealed class Mover
             }, ct);
             TryDelete(StageOf(job));
             Dictionary<string, string> ids;
-            try
+            while (true)
             {
-                ids = await Steadily(job, () => _world.CarryAsync(job, ct), ct);
-            }
-            catch (MoveFailed)
-            {
-                Withdraw(job);
-                throw;
+                try
+                {
+                    ids = await Steadily(job, () => _world.CarryAsync(job, ct), ct);
+                    break;
+                }
+                catch (MoveFailed)
+                {
+                    try
+                    {
+                        AllThere(job);
+                    }
+                    catch (IOException)
+                    {
+                        // No wonder Jellyfin doesn't see it.
+                        await Patiently(id, () =>
+                        {
+                            AllThere(job);
+                            return Task.CompletedTask;
+                        }, ct);
+                        continue;
+                    }
+                    Withdraw(job);
+                    throw;
+                }
             }
             await UnwatchedAsync(job, ct);
             await Steadily(job, async () =>
@@ -420,6 +444,7 @@ public sealed class Mover
             {
                 AllThere(job);
                 left = await RemoveAsync(job, ct);
+                AllThere(job);   // or it dropped out halfway, and what seems gone isn't
             }, ct);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
