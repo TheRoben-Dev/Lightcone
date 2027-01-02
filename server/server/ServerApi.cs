@@ -724,8 +724,8 @@ public static class ServerApi
         app.MapGet("/api/admin/libraries", async (CancellationToken ct) =>
         {
             var libs = await c.Jellyfin.LibrariesAsync(ct);
-            // A music library stays as it is in Jellyfin; the site just doesn't deal with it.
-            return Results.Ok(libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() == "music")).Select(l => new
+            // A music library stays as it is in Jellyfin; the site just doesn't deal with it. Collections are Jellyfin's own folder.
+            return Results.Ok(libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() is "music" or "boxsets" or "playlists")).Select(l => new
             {
                 name = l.GetProperty("Name").GetString(),
                 type = l.TryGetProperty("CollectionType", out var t) ? t.GetString() : null,
@@ -735,6 +735,7 @@ public static class ServerApi
                     path = x.GetString(),
                     exists = Directory.Exists(x.GetString()),
                     readable = Readable(x.GetString()),
+                    writable = Ingest.Writable(x.GetString() ?? ""),
                     free = Ingest.FreeBytes(x.GetString() ?? "/"),
                     network = IsNetwork(x.GetString() ?? ""),
                 }).ToList() : null,

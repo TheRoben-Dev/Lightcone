@@ -5,10 +5,11 @@
   import { get, post, del } from '../../lib/api';
   import { app } from '../../lib/store.svelte';
   import { fmtBytes } from '../../lib/uploads.svelte';
+  import { filesAt } from '../../lib/storage';
   import Icon from '../Icon.svelte';
   import FolderPicker from '../FolderPicker.svelte';
 
-  type Lib = { name: string; type?: string | null; id?: string | null; paths: { path: string; exists: boolean; readable?: boolean; free?: number | null; network: boolean }[] };
+  type Lib = { name: string; type?: string | null; id?: string | null; paths: { path: string; exists: boolean; readable?: boolean; writable?: boolean; free?: number | null; network: boolean }[] };
   let libs = $state<Lib[] | null>(null);
   let error = $state('');
   let picking = $state<{ lib?: Lib; type?: string } | null>(null);
@@ -61,12 +62,20 @@
   }
   async function removePath(lib: Lib, path: string) {
     if (!confirm(`Stop reading ${path} for ${lib.name}? The files stay where they are.`)) return;
-    await del(`/api/admin/libraries/${encodeURIComponent(lib.name)}/paths?path=${encodeURIComponent(path)}`);
+    try {
+      await del(`/api/admin/libraries/${encodeURIComponent(lib.name)}/paths?path=${encodeURIComponent(path)}`);
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
     load();
   }
   async function removeLib(lib: Lib) {
     if (!confirm(`Remove the ${lib.name} library? Files stay on disk; everyone’s progress for it is kept by Jellyfin until it’s added again.`)) return;
-    await del(`/api/admin/libraries/${encodeURIComponent(lib.name)}`);
+    try {
+      await del(`/api/admin/libraries/${encodeURIComponent(lib.name)}`);
+    } catch (e) {
+      app.notify((e as Error).message, 'error');
+    }
     load();
   }
   async function scan() {
@@ -90,12 +99,13 @@
         <div transition:fold class="srow">
           <span class="ico"><Icon name={p.network ? 'wifi' : 'folder'} size={18} /></span>
           <span class="stext">
-            <span>{p.path}</span>
-            <span class="dim small">{#if !p.exists}<span in:appear class="tag bad">Missing</span> Not reachable right now{:else if p.readable === false}<span in:appear class="tag bad">No access</span> Lightcone Server isn’t allowed to read it{:else}{p.network ? 'Network share' : 'On this server'}{p.free ? ` · ${fmtBytes(p.free)} free` : ''}{/if}</span>
+            <span class="path" translate="no">{p.path}</span>
+            <span class="dim small">{#if !p.exists}<span in:appear class="tag bad">Missing</span> Not reachable right now{:else if p.readable === false}<span in:appear class="tag bad">No access</span> Lightcone Server isn’t allowed to read it{:else}{#if p.writable === false}Read only, <a href="/settings/storage" onclick={(e) => (e.preventDefault(), app.navigate('/settings/storage'))}>see why</a>{:else}Read and write{/if}{' · '}{p.network ? 'Network share' : 'On this server'}{p.free ? ` · ${fmtBytes(p.free)} free` : ''}{/if}</span>
           </span>
           {#if p.exists && p.readable === false && !p.network}
             <button transition:fold class="btn small" disabled={fixing === p.path} onclick={() => fixAccess(p.path)}>{fixing === p.path ? 'Fixing…' : 'Fix access'}</button>
           {/if}
+          {#if p.exists && p.readable !== false}<button class="btn ghost small" onclick={() => app.navigate(filesAt(p.path))} aria-label="Look inside" title="Look inside"><Icon name="folder" size={16} /></button>{/if}
           <button class="btn ghost small" onclick={() => removePath(lib, p.path)} aria-label="Remove folder"><Icon name="x" size={16} /></button>
         </div>
       {/each}
@@ -120,3 +130,15 @@
 </div>
 
 <FolderPicker open={!!picking} title={picking?.lib ? `Add a folder to ${picking.lib.name}` : 'Pick the folder'} onpick={picked} onclose={() => (picking = null)} />
+
+<style>
+  /* a folder's whole path, also on a phone */
+  .srow .stext .path {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
+</style>

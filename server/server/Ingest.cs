@@ -379,7 +379,7 @@ public sealed class Ingest
             var lib = l.TryGetProperty("Name", out var n) ? n.GetString() ?? type : type;
             foreach (var p in locs.EnumerateArray())
             {
-                if (p.GetString() is not { Length: > 0 } path || !Directory.Exists(path))
+                if (p.GetString() is not { Length: > 0 } path || !Directory.Exists(path) || list.Any(x => x.Type == type && SamePath(x.Path, path)))
                 {
                     continue;
                 }

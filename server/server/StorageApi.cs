@@ -75,6 +75,11 @@ public static class StorageApi
             return Results.Ok(await CheckAsync(s, ct));
         });
 
+        // Shares the server mounts by itself, in /etc/fstab say. Only what Linux knows, so a NAS that is off can't hold it up.
+        app.MapGet("/api/admin/storage/shares", () => Results.Ok(StorageCheck.ReadMounts()
+            .Where(m => m.Network && Worth(m, s.Server.BrowseRoots) && !StorageCheck.Inside(m.Target, "/mnt/lightcone")).DistinctBy(m => m.Target)
+            .Select(m => new { path = m.Target, source = m.Source, kind = m.Smb ? "smb" : m.Nfs ? "nfs" : "network", readOnly = m.ReadOnly })));
+
         // ---- the file browser
         app.MapGet("/api/admin/storage/files", async (string? path, CancellationToken ct) =>
         {

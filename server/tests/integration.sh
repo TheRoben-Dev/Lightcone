@@ -415,6 +415,24 @@ fixit "$SHARE" share-read >/dev/null || fail "the share couldn't be made read-on
 grep -q '^Options=.*,ro$' /etc/systemd/system/mnt-lightcone-ci*.mount || fail "the unit isn't read-only again"
 fixit "$SHARE" share-write >/dev/null
 
+step "A folder that is in a library twice, and a share the server mounts itself"
+jf() { docker exec lightcone-jellyfin curl -fsS -H "X-Emby-Token: $jkey" -H 'content-type: application/json' "$@"; }
+jf -X POST "http://127.0.0.1:8096/Library/VirtualFolders/Paths?refreshLibrary=false" -d "{\"Name\":\"Movies\",\"PathInfo\":{\"Path\":\"$LOCAL\"}}"
+twice() { jf http://127.0.0.1:8096/Library/VirtualFolders | grep -o "\"$LOCAL\"" | wc -l; }
+once() { api GET "$1" | grep -o "\"path\": *\"$LOCAL\"" | wc -l; }
+echo "Jellyfin has it $(twice) times"
+[ "$(once /api/admin/libraries)" = 1 ] || fail "Libraries lists the folder $(once /api/admin/libraries) times"
+[ "$(once /api/media/destinations)" = 1 ] || fail "Add media lists the folder $(once /api/media/destinations) times"
+api DELETE "/api/admin/libraries/Movies/paths?path=$LOCAL" >/dev/null || fail "the folder couldn't be taken out"
+[ "$(once /api/admin/libraries)" = 0 ] || fail "the folder is still in the library"
+[ -d "$LOCAL" ] || fail "taking a folder out of a library deleted it"
+for _ in 1 2; do api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" >/dev/null; done
+[ "$(once /api/admin/libraries)" = 1 ] || fail "adding it again went wrong"
+mkdir -p /mnt/own-nas; mount -t cifs "//127.0.0.1/CI Media" /mnt/own-nas -o "username=nasuser,password=nas-pass-1,ro" || fail "the server couldn't mount the share"
+api GET /api/admin/storage/shares | tee /dev/stderr | grep -q '"path": *"/mnt/own-nas"' || fail "the server's own share isn't listed"
+api POST /api/admin/storage/check -d '{}' | python3 -c 'import json,sys; p=next(x for x in json.load(sys.stdin)["places"] if x["path"]=="/mnt/own-nas"); assert (p["state"],p["kind"],p["fix"])==("readonly","smb",None) and p["steps"], p' || fail "the check got the server's own share wrong"
+umount /mnt/own-nas
+
 step "Storage access: this server's own folder, and looking through it by hand"
 now="$(api POST /api/admin/storage/check -d '{}')"
 [ "$(place "$now" "$LOCAL")" = "readonly folder-write False False" ] || { echo "$now"; fail "the local folder: $(place "$now" "$LOCAL")"; }

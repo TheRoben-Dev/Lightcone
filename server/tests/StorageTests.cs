@@ -116,3 +116,15 @@ public class StorageTests
         Directory.Delete(dir, true);
     }
 }
+
+public class LibraryFoldersTests
+{
+    [Fact]
+    public void AFolderAddedTwiceIsListedOnce()
+    {
+        using var d = System.Text.Json.JsonDocument.Parse("""[{"Name":"Movies","Locations":["/mnt/a","/mnt/b","/mnt/b/"]},{"Name":"Empty"}]""");
+        var l = JellyfinAdmin.Once(d.RootElement);
+        Assert.Equal(["/mnt/a", "/mnt/b"], l[0].GetProperty("Locations").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("Empty", l[1].GetProperty("Name").GetString());
+    }
+}

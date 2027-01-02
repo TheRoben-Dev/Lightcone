@@ -274,7 +274,21 @@ public sealed class JellyfinAdmin
     public async Task<JsonElement> LibrariesAsync(CancellationToken ct)
     {
         using var doc = await GetAsync("/Library/VirtualFolders", ct);
-        return doc.RootElement.Clone();
+        return Once(doc.RootElement);
+    }
+
+    /// <summary>Jellyfin lists a folder that was added to a library twice two times. Nobody here needs to know.</summary>
+    internal static JsonElement Once(JsonElement libraries)
+    {
+        var all = JsonNode.Parse(libraries.GetRawText())!.AsArray();
+        foreach (var l in all.OfType<JsonObject>())
+        {
+            if (l["Locations"] is JsonArray paths)
+            {
+                l["Locations"] = new JsonArray(paths.Select(p => p?.GetValue<string>()).OfType<string>().DistinctBy(p => p.TrimEnd('/')).Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+            }
+        }
+        return JsonSerializer.SerializeToElement(all);
     }
 
     /// <summary>"movies" or "tvshows".</summary>
@@ -300,12 +314,29 @@ public sealed class JellyfinAdmin
 
     public async Task AddLibraryPathAsync(string name, string path, CancellationToken ct)
     {
+        if (await CountAsync(name, path, ct) > 0)
+        {
+            return;   // Jellyfin would add it a second time
+        }
         using var _ = await SendJsonAsync(HttpMethod.Post, "/Library/VirtualFolders/Paths?refreshLibrary=true", _secrets.ApiKey,
             new { Name = name, PathInfo = new { Path = path } }, ct);
     }
 
+    /// <summary>How many times a folder is in a library.</summary>
+    private async Task<int> CountAsync(string name, string path, CancellationToken ct)
+    {
+        using var doc = await GetAsync("/Library/VirtualFolders", ct);
+        return doc.RootElement.EnumerateArray().Where(l => l.GetProperty("Name").GetString() == name && l.TryGetProperty("Locations", out _))
+            .SelectMany(l => l.GetProperty("Locations").EnumerateArray()).Count(x => x.GetString()?.TrimEnd('/') == path.TrimEnd('/'));
+    }
+
     public async Task RemoveLibraryPathAsync(string name, string path, CancellationToken ct)
     {
+        for (var left = await CountAsync(name, path, ct); left > 1; left--)   // each call takes one of them away
+        {
+            using var __ = await SendJsonAsync(HttpMethod.Delete,
+                $"/Library/VirtualFolders/Paths?name={Uri.EscapeDataString(name)}&path={Uri.EscapeDataString(path)}&refreshLibrary=false", _secrets.ApiKey, null, ct);
+        }
         using var _ = await SendJsonAsync(HttpMethod.Delete,
             $"/Library/VirtualFolders/Paths?name={Uri.EscapeDataString(name)}&path={Uri.EscapeDataString(path)}&refreshLibrary=true", _secrets.ApiKey, null, ct);
     }
