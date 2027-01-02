@@ -10,10 +10,12 @@
   import { filesAt } from '../../lib/storage';
   import Icon from '../Icon.svelte';
   import FolderPicker from '../FolderPicker.svelte';
+  import LibraryOptions from '../LibraryOptions.svelte';
 
   type Lib = { name: string; type?: string | null; id?: string | null; paths: { path: string; exists: boolean; readable?: boolean; writable?: boolean; free?: number | null; network: boolean }[] };
   let libs = $state<Lib[] | null>(null);
   let error = $state('');
+  let options = $state<Lib | null>(null);
   let picking = $state<{ lib?: Lib; type?: string } | null>(null);
   type Scan = { running: boolean; percent: number; stopping: boolean; ended?: string | null; result?: string | null; moving: boolean };
   let scan = $state<Scan | null>(null);
@@ -150,6 +152,7 @@
         </div>
       {/each}
       <button class="srow" onclick={() => (picking = { lib })}><span class="ico"><Icon name="plus" size={18} /></span><span class="stext"><span>Add a folder</span></span></button>
+      <button class="srow" onclick={() => (options = lib)}><span class="ico"><Icon name="settings" size={18} /></span><span class="stext"><span>Options</span><span class="dim small">Seek bar previews, new files, where film details come from</span></span><Icon name="forward" size={16} /></button>
       <button class="srow" onclick={() => removeLib(lib)}><span class="ico"><Icon name="trash" size={18} /></span><span class="stext"><span class="dim">Remove this library</span></span></button>
     </div>
   {/each}
@@ -179,6 +182,7 @@
   </div>
 </div>
 
+<LibraryOptions library={options && { name: options.name, type: options.type, network: options.paths.some((p) => p.network) }} onclose={() => (options = null)} />
 <FolderPicker open={!!picking} title={picking?.lib ? `Add a folder to ${picking.lib.name}` : 'Pick the folder'} onpick={picked} onclose={() => (picking = null)} />
 
 <style>

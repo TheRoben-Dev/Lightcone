@@ -44,6 +44,13 @@ public sealed record Account
     public int Color { get; init; }
 
     public bool MayUpload { get; init; } = true;
+
+    /// <summary>The best streaming quality this person gets (a QualityPolicy id); null for no limit.</summary>
+    public string? MaxQuality { get; init; }
+
+    /// <summary>The libraries this person sees, by Jellyfin's ids; null for all of them, also new ones.</summary>
+    public IReadOnlyList<string>? Libraries { get; init; }
+
     public DateTime Created { get; init; } = DateTime.UtcNow;
 
     // Jellyfin user behind the account.

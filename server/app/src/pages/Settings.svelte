@@ -4,6 +4,7 @@
   import { appear, fold } from '../lib/motion';
   import { api, get, post, del, type UpdateInfo } from '../lib/api';
   import { app } from '../lib/store.svelte';
+  import { capped, qualities, upTo } from '../lib/quality';
   import { themes, swatchesFor, findTheme, withSwatch } from '../lib/themes';
   import Toggle from '../components/Toggle.svelte';
   import Choice from '../components/Choice.svelte';
@@ -14,6 +15,7 @@
   import AccountPane from '../components/panes/AccountPane.svelte';
   import PeoplePane from '../components/panes/PeoplePane.svelte';
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
+  import CollectionsPane from '../components/panes/CollectionsPane.svelte';
   import CheckUpPane from '../components/panes/CheckUpPane.svelte';
   import IntrosPane from '../components/panes/IntrosPane.svelte';
   import SpacePane from '../components/panes/SpacePane.svelte';
@@ -45,6 +47,7 @@
       ? [
           { id: 'server', label: 'Server', icon: 'server', admin: true },
           { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
+          { id: 'collections', label: 'Collections', icon: 'collection', admin: true },
           { id: 'storage', label: 'Storage', icon: 'disk', admin: true },
           { id: 'files', label: 'Files', icon: 'list', admin: true },
           { id: 'space', label: 'Free up space', icon: 'shrink', admin: true },
@@ -219,15 +222,8 @@
   }
 
   const seekOptions = [5, 10, 15, 20, 30, 45, 60].map((v) => ({ value: v, label: `${v} seconds` }));
-  const qualityOptions = [
-    { value: 'original', label: 'Original (direct play)' },
-    { value: '20000', label: '20 Mbps · 1080p' },
-    { value: '12000', label: '12 Mbps · 1080p' },
-    { value: '8000', label: '8 Mbps · 1080p' },
-    { value: '4000', label: '4 Mbps · 720p' },
-    { value: '2000', label: '2 Mbps · 720p' },
-    { value: '1000', label: '1 Mbps · 480p' },
-  ];
+  const most = $derived(app.account?.maxQuality);
+  const qualityOptions = $derived(upTo(qualities.map((q) => (q.value === 'original' ? { ...q, label: 'Original (direct play)' } : q)), most));
   const langOptions = [
     { value: '', label: 'Off' },
     { value: 'en', label: 'English' },
@@ -278,6 +274,8 @@
           <ServerPane />
         {:else if active === 'libraries' && app.isAdmin}
           <LibrariesPane />
+        {:else if active === 'collections' && app.isAdmin}
+          <CollectionsPane />
         {:else if active === 'storage' && app.isAdmin}
           <StoragePane />
         {:else if active === 'files' && app.isAdmin}
@@ -352,8 +350,8 @@
             <Toggle label="Bold subtitles" checked={!!s.subtitleBold} onchange={(v) => app.save({ subtitleBold: v })} />
           </div>
           <div in:appear class="group panel">
-            <Choice label="Quality at home" value={s.quality} options={qualityOptions} onchange={(v) => app.save({ quality: v })} hint="Original plays the file as it is, or repackages it without re-encoding." />
-            <Choice label="Quality away from home" value={s.qualityAway} options={qualityOptions} onchange={(v) => app.save({ qualityAway: v })} hint="When the media server is reached from outside your network." />
+            <Choice label="Quality at home" value={capped(s.quality, most)} options={qualityOptions} onchange={(v) => app.save({ quality: v })} hint="Original plays the file as it is, or repackages it without re-encoding." />
+            <Choice label="Quality away from home" value={capped(s.qualityAway, most)} options={qualityOptions} onchange={(v) => app.save({ qualityAway: v })} hint="When the media server is reached from outside your network." />
           </div>
         {:else if active === 'cinema'}
           <h3 in:appear class="label dim">The show</h3>

@@ -688,7 +688,7 @@ public sealed class MoveWorld(Func<ServerContext> server) : IMoveWorld
         {
             () => s.Shrinker.Moved(Now, ids), () => s.CheckUp.Moved(Now, ids), () => s.Intros.Moved(Now, ids), () => s.Notices.Rename(ids), () => s.Messages.Rename(ids), () => s.Guesses.Rename(ids), () => s.Social.Rename(ids),
             () => s.Polls.Rename(ids), () => s.Reports.Rename(ids), () => s.Awards.Rename(ids), () => s.Episodes.Rename(ids), () => s.Marks.Rename(ids), () => s.Lists.Rename(ids), () => s.Scenes.Rename(ids),
-            () => s.AnimeLists.Rename(ids),
+            () => s.AnimeLists.Rename(ids), () => s.Arranged.Rename(ids),
         })
         {
             try

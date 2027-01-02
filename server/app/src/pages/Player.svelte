@@ -15,6 +15,7 @@
   import pgsWorker from 'libpgs/dist/libpgs.worker.js?url';
   import { api, ApiError, deviceCaps, fmtTime, type Item, type ItemPage, type PlayResponse, type Marker, type PreviewFrame, type SubResult, type SubtitleTrack } from '../lib/api';
   import { app, itemPath } from '../lib/store.svelte';
+  import { qualities, upTo } from '../lib/quality';
   import { sound } from '../lib/sound';
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
@@ -78,10 +79,6 @@
   let subSetup = $state(false);
   let subLang = $state(app.settings?.subtitleLanguages?.[0] || 'en');
   const subHeights = [{ value: 100, label: 'Bottom' }, { value: 95, label: 'A little higher' }, { value: 90, label: 'Higher' }, { value: 80, label: 'Much higher' }];
-  const qualities = [
-    { value: 'original', label: 'Original' }, { value: '20000', label: '20 Mbps · 1080p' }, { value: '12000', label: '12 Mbps · 1080p' }, { value: '8000', label: '8 Mbps · 1080p' },
-    { value: '4000', label: '4 Mbps · 720p' }, { value: '2000', label: '2 Mbps · 720p' }, { value: '1000', label: '1 Mbps · 480p' },
-  ];
   let subFound = $state<SubResult[] | null>(null);
   let subErr = $state('');
   let subBusy = $state('');
@@ -1714,7 +1711,7 @@
     {#if !native && !party}<Choice label="Speed" value={rate} options={speeds.map((v) => ({ value: v, label: v === 1 ? 'Normal' : `${v}×` }))} onchange={(v) => setRate(v)} />{/if}
     <Choice label="Sleep timer" value={session.sleepChoice} options={sleepOptions} onchange={(v) => session.setSleep(v)} hint="The sound fades out before it pauses." />
     {#if res?.canConvert}
-      <Choice label="Quality" value={res.quality} options={qualities} onchange={setQuality} hint="Lower it when the connection can’t keep up. Just for this title." />
+      <Choice label="Quality" value={res.quality} options={upTo(qualities, app.account?.maxQuality, res.quality)} onchange={setQuality} hint={app.account?.maxQuality ? 'An admin set the highest quality you get. Just for this title.' : 'Lower it when the connection can’t keep up. Just for this title.'} />
     {/if}
   </div>
   {#if res}<p transition:fold class="dim small pad">{res.reason}</p>{/if}

@@ -71,7 +71,12 @@ notices.MoveSent((to, n) =>
 var discover = new Discover(tmdb, new Requests(Path.Combine(opts.DataDir, "requests.json")), push, accounts, pairing, households, notices);
 var animeLists = new AnimeLists(http, opts.DataDir, opts.CacheDir, Environment.GetEnvironmentVariable("LIGHTCONE_ANIME_LISTS"));
 var anime = new Anime(animeLists, tmdb, discover, opts.CacheDir);
-households.Opened = anime.Attach;
+var arranged = new Arranged(Path.Combine(opts.DataDir, "collection-orders.json"));
+households.Opened = library =>
+{
+    anime.Attach(library);
+    library.Arranged = arranged.For;
+};
 animeLists.Changed += () =>
 {
     foreach (var h in households.Loaded)
@@ -95,7 +100,7 @@ ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, 
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)),
     new CheckUp(Path.Combine(opts.DataDir, "checkup.json"), new CheckWorld(() => ctxs!, tmdb)),
     new Intros(Path.Combine(opts.DataDir, "intros.json"), new IntroWorld(() => ctxs!, new CheckWorld(() => ctxs!, tmdb))),
-    new Mover(Path.Combine(opts.DataDir, "moves.json"), new MoveWorld(() => ctxs!)) { Beat = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("LIGHTCONE_MOVE_BEAT"), out var beat) && beat > 0 ? beat : 5) }, animeLists, new Restarter(jellyfin, hostHelper));
+    new Mover(Path.Combine(opts.DataDir, "moves.json"), new MoveWorld(() => ctxs!)) { Beat = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("LIGHTCONE_MOVE_BEAT"), out var beat) && beat > 0 ? beat : 5) }, animeLists, new Restarter(jellyfin, hostHelper), arranged);
 households.Moved = ctxs.Mover.Now;
 households.Made = h => IntrosApi.Attach(ctxs, h.Host.Library, h.Streams.ProbeOf);
 

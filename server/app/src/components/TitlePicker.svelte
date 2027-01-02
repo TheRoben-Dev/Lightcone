@@ -23,7 +23,7 @@
   import PeoplePicker from './PeoplePicker.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { open, title, party, group, onpick, onswipe, onclose }: { open: boolean; title: string; /** Who you watch with. They can be changed in the window. */ party?: string[]; /** The group in Messages it is for: then it's for everyone in it. */ group?: string; onpick: (p: Pick, to: string[]) => void; /** A round of swiping opens over where this was. */ onswipe?: () => void; onclose: () => void } = $props();
+  let { open, title, party, group, had, onpick, onswipe, onclose }: { open: boolean; title: string; /** Who you watch with. They can be changed in the window. */ party?: string[]; /** The group in Messages it is for: then it's for everyone in it. */ group?: string; /** For picking several: what is in already gets a mark, and picking it again takes it out. */ had?: string[]; onpick: (p: Pick, to: string[]) => void; /** A round of swiping opens over where this was. */ onswipe?: () => void; onclose: () => void } = $props();
 
   let q = $state('');
   let found = $state.raw<Pick[] | null>(null);
@@ -124,10 +124,11 @@
 </script>
 
 {#snippet tile(p: Pick, reason?: string)}
-  <button type="button" class="tile" onclick={() => onpick(p, to)} aria-label={p.title} data-raw>
+  <button type="button" class="tile" class:in={had?.includes(p.id)} aria-pressed={had ? had.includes(p.id) : undefined} onclick={() => onpick(p, to)} aria-label={p.title} data-raw>
     <span class="art chamfer" data-tilt style="--tile: {tileColor(p.title, app.theme)}">
       <span class="gen" translate="no">{p.title}</span>
       {#if p.poster}<Cover src={p.poster} />{/if}
+      {#if had?.includes(p.id)}<span in:appear class="mark"><Icon name="check" size={16} /></span>{/if}
     </span>
     <span class="t" translate="no">{p.title}</span>
     {#if reason}<span class="dim s">{reason}</span>{:else}<span class="dim s one">{#if p.year}<span translate="no">{p.year}</span>{/if}<span>{p.kind === 'movie' ? 'Movie' : 'Show'}</span></span>{/if}
@@ -199,6 +200,7 @@
 </Sheet>
 
 <style>
+  .mark { position: absolute; top: 6px; right: 6px; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
   .box { min-height: min(62vh, 560px); }
   .find { position: relative; display: block; color: var(--dim); }
   .find :global(svg) { position: absolute; left: 13px; top: 15px; }

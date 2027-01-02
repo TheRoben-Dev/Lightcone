@@ -44,7 +44,8 @@ public sealed record ServerContext(
     Intros Intros,
     Mover Mover,
     AnimeLists AnimeLists,
-    Restarter Restarter)
+    Restarter Restarter,
+    Arranged Arranged)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -67,7 +68,15 @@ public sealed record SelectBody(string? Id);
 public sealed record MeBody(string? DisplayName, int? Color);
 public sealed record PasswordBody(string? Current, string? Password);
 public sealed record ResetBody(string? Username);
-public sealed record AccountBody(string? Username, string? DisplayName, string? Password, string? Role, int? MaxRating, int? Color, bool? MayUpload);
+public sealed record AccountBody(string? Username, string? DisplayName, string? Password, string? Role, int? MaxRating, int? Color, bool? MayUpload)
+{
+    /// <summary>A QualityPolicy id, or "original" for no limit. Left out: as it was.</summary>
+    public string? MaxQuality { get; init; }
+
+    /// <summary>False with <see cref="Libraries"/>: only those. True: every library.</summary>
+    public bool? AllLibraries { get; init; }
+    public List<string>? Libraries { get; init; }
+}
 public sealed record LibraryBody(string? Name, string? Type, List<string>? Paths);
 public sealed record PathBody(string? Path);
 public sealed record ItemSearchBody(string? Name, int? Year, string? Kind);
@@ -106,6 +115,7 @@ public static class ServerApi
         needsPassword = a.NeedsPassword,
         maxRating = admin ? a.MaxRating : null,
         mayUpload = a.MayUpload || a.IsAdmin,
+        a.MaxQuality,
         created = admin ? a.Created : (DateTime?)null,
     };
 
@@ -142,6 +152,8 @@ public static class ServerApi
         ReportsApi.Map(app, c);
         TasksApi.Map(app, c);
         LogsApi.Map(app, c);
+        ControlsApi.Map(app, c);
+        CollectionsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         CheckUpApi.Map(app, c);
         IntrosApi.Map(app, c);
@@ -415,13 +427,13 @@ public static class ServerApi
     }
 
     internal static async Task<(Account? Account, string? Error)> CreateAccountAsync(ServerContext c, string username, string? displayName, string? password, Role role,
-        int? maxRating, int color, bool mayUpload, CancellationToken ct, bool mustChange = false, bool signedUp = false)
+        int? maxRating, int color, bool mayUpload, CancellationToken ct, bool mustChange = false, bool signedUp = false, string? maxQuality = null, IReadOnlyList<string>? libraries = null)
     {
         // One at a time: two people can't both get the same user name.
         await Creating.WaitAsync(ct);
         try
         {
-            return await CreateOneAsync(c, username, displayName, password, role, maxRating, color, mayUpload, mustChange, signedUp, ct);
+            return await CreateOneAsync(c, username, displayName, password, role, maxRating, color, mayUpload, mustChange, signedUp, maxQuality, libraries, ct);
         }
         finally
         {
@@ -430,7 +442,7 @@ public static class ServerApi
     }
 
     private static async Task<(Account? Account, string? Error)> CreateOneAsync(ServerContext c, string username, string? displayName, string? password, Role role,
-        int? maxRating, int color, bool mayUpload, bool mustChange, bool signedUp, CancellationToken ct)
+        int? maxRating, int color, bool mayUpload, bool mustChange, bool signedUp, string? maxQuality, IReadOnlyList<string>? libraries, CancellationToken ct)
     {
         var name = AccountStore.Normalize(username);
         if (AccountStore.CheckUsername(name) is { } ue)
@@ -449,7 +461,7 @@ public static class ServerApi
         string jfId;
         try
         {
-            jfId = await c.Jellyfin.CreateUserAsync(name, jfPassword, role == Role.Kids ? maxRating ?? 10 : null, ct);
+            jfId = await c.Jellyfin.CreateUserAsync(name, jfPassword, role == Role.Kids ? maxRating ?? 10 : null, libraries, ct);
         }
         catch (HttpRequestException e)
         {
@@ -467,6 +479,8 @@ public static class ServerApi
             MaxRating = role == Role.Kids ? maxRating ?? 10 : null,
             Color = Math.Clamp(color, 0, Colors.Length - 1),
             MayUpload = mayUpload && role != Role.Kids,
+            MaxQuality = maxQuality,
+            Libraries = libraries,
             JellyfinUserId = jfId,
             JellyfinPassword = jfPassword,
         });
@@ -599,6 +613,19 @@ public static class ServerApi
 
     // ================================================================== admin
 
+    /// <summary>Limits are for members and kids: an admin could take them off again.</summary>
+    private static string? Quality(string? asked, string? had, Role role) =>
+        role is Role.Owner or Role.Admin ? null
+        : asked == null ? had
+        : Lightcone.Playback.QualityPolicy.Find(asked) is { Original: false } q ? q.Id : null;
+
+    private static IReadOnlyList<string>? Seen(AccountBody b, IReadOnlyList<string>? had, Role role) =>
+        role is Role.Owner or Role.Admin || b.AllLibraries == true ? null : b.Libraries != null ? b.Libraries.Distinct().ToList() : had;
+
+    /// <summary>Tells Jellyfin what an account may see.</summary>
+    internal static Task PolicyAsync(ServerContext c, Account a, CancellationToken ct) =>
+        c.Jellyfin.SetPolicyAsync(a.JellyfinUserId, a.Role == Role.Kids ? a.MaxRating : null, a.Libraries, ct);
+
     private static void MapAdmin(WebApplication app, ServerContext c)
     {
         // ---- accounts
@@ -611,7 +638,7 @@ public static class ServerApi
                 return new
                 {
                     a.Id, a.Username, name = a.Name, role = a.Role.ToString().ToLowerInvariant(), a.Color, picture = Picture(a.Id),
-                    hasPin = a.PinOnly, hasPassword = a.PasswordHash.Length > 0, needsPassword = a.NeedsPassword, a.MaxRating, mayUpload = a.MayUpload || a.IsAdmin,
+                    hasPin = a.PinOnly, hasPassword = a.PasswordHash.Length > 0, needsPassword = a.NeedsPassword, a.MaxRating, mayUpload = a.MayUpload || a.IsAdmin, a.MaxQuality, a.Libraries,
                     a.Created, a.SignedUp, devices = own.Count, lastSeen = own.Count == 0 ? (DateTime?)null : own.Max(d => d.LastSeen),
                 };
             }));
@@ -628,7 +655,7 @@ public static class ServerApi
             {
                 return Error("Only the owner can add admins.", 403);
             }
-            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, role, b.MaxRating, b.Color ?? c.Accounts.All.Count % Colors.Length, b.MayUpload ?? false, ctx.RequestAborted, mustChange: true);
+            var r = await CreateAccountAsync(c, b.Username ?? "", b.DisplayName, b.Password, role, b.MaxRating, b.Color ?? c.Accounts.All.Count % Colors.Length, b.MayUpload ?? false, ctx.RequestAborted, mustChange: true, maxQuality: Quality(b.MaxQuality, null, role), libraries: Seen(b, null, role));
             return r.Error != null ? Error(r.Error) : Results.Ok(Public(r.Account!, true));
         });
 
@@ -654,18 +681,34 @@ public static class ServerApi
                 MaxRating = role == Role.Kids ? b.MaxRating ?? x.MaxRating ?? 10 : null,
                 Color = b.Color is { } col ? Math.Clamp(col, 0, Colors.Length - 1) : x.Color,
                 MayUpload = role != Role.Kids && (b.MayUpload ?? x.MayUpload),
+                MaxQuality = Quality(b.MaxQuality, x.MaxQuality, role),
+                Libraries = Seen(b, x.Libraries, role),
             })!;
             if (updated.MayUpload && !a.MayUpload && !a.IsAdmin && id != Me(ctx).Id)
             {
                 SocialApi.Tell(c, id, "upload", "", null, new PushMessage("You can add media now", "Movies and shows you add go straight to the library.", "/add", "upload"));
             }
+            static bool Same(IReadOnlyList<string>? one, IReadOnlyList<string>? other) => one == null ? other == null : other != null && one.ToHashSet().SetEquals(other);
+            var told = false;
             try
             {
-                await c.Jellyfin.SetPolicyAsync(updated.JellyfinUserId, updated.Role == Role.Kids ? updated.MaxRating : null, ctx.RequestAborted);
+                await PolicyAsync(c, updated, ctx.RequestAborted);
+                told = true;
             }
             catch (HttpRequestException e)
             {
                 AppLog.Warn($"server: policy for {updated.Username}: {e.Message}");
+            }
+            if (!told && (role != a.Role || updated.MaxRating != a.MaxRating || !Same(updated.Libraries, a.Libraries)))
+            {
+                // What the person sees is Jellyfin's doing: never say a limit is on when it isn't.
+                c.Accounts.Update(id, x => x with { Role = a.Role, MaxRating = a.MaxRating, Libraries = a.Libraries });
+                return Error("Jellyfin didn’t take that, so what they see stays as it was. Try again in a moment.", 502);
+            }
+            if (c.Households.Loaded.FirstOrDefault(h => h.Account.Id == id) is { } open)
+            {
+                open.Account = updated;
+                _ = open.Host.Jellyfin.RefreshAllAsync();
             }
             return Results.Ok(Public(updated, true));
         });

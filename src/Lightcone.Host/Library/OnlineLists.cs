@@ -32,7 +32,11 @@ public interface IOnlineWatchlist
 /// and (for smart collections and custom order) the titles themselves, as library item ids.
 /// </summary>
 /// <param name="Members">Item ids in the server's order, or null when the titles' own collection tags say who's in it.</param>
-public sealed record ServerCollection(string Title, string? Summary, string? PosterUrl, CollectionOrder Order, bool Smart, IReadOnlyList<string>? Members);
+public sealed record ServerCollection(string Title, string? Summary, string? PosterUrl, CollectionOrder Order, bool Smart, IReadOnlyList<string>? Members)
+{
+    /// <summary>The collection's own id on its server.</summary>
+    public string? Key { get; init; }
+}
 
 public enum CollectionOrder
 {

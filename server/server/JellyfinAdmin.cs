@@ -159,6 +159,18 @@ public sealed class JellyfinAdmin
         AppLog.Info("server: Jellyfin set up (admin + API key)");
     }
 
+    /// <summary>Reads Jellyfin's transcoding settings, changes some and writes them all back.</summary>
+    public async Task SetEncodingAsync(IReadOnlyDictionary<string, JsonNode?> changes, CancellationToken ct)
+    {
+        using var doc = await GetAsync("/System/Configuration/encoding", ct);
+        var enc = JsonNode.Parse(doc.RootElement.GetRawText())!.AsObject();
+        foreach (var (k, v) in changes)
+        {
+            enc[k] = v?.DeepClone();
+        }
+        await SendRawAsync(HttpMethod.Post, "/System/Configuration/encoding", enc.ToJsonString(), ct);
+    }
+
     private async Task<bool> KeyWorksAsync(CancellationToken ct)
     {
         try
@@ -209,16 +221,17 @@ public sealed class JellyfinAdmin
     // ------------------------------------------------------------------ users
 
     /// <summary>Creates the Jellyfin user behind an account and returns its id.</summary>
-    public async Task<string> CreateUserAsync(string name, string password, int? maxRating, CancellationToken ct)
+    public async Task<string> CreateUserAsync(string name, string password, int? maxRating, IReadOnlyList<string>? libraries, CancellationToken ct)
     {
         using var doc = await SendJsonAsync(HttpMethod.Post, "/Users/New", _secrets.ApiKey, new { Name = name, Password = password }, ct)
             ?? throw new InvalidOperationException("Jellyfin didn't create the user.");
         var id = doc.RootElement.GetProperty("Id").GetString()!;
-        await SetPolicyAsync(id, maxRating, ct);
+        await SetPolicyAsync(id, maxRating, libraries, ct);
         return id;
     }
 
-    public async Task SetPolicyAsync(string userId, int? maxRating, CancellationToken ct)
+    /// <param name="libraries">The ids of the libraries the person sees, or null for all of them. Collections always come along: they only show titles the person may see.</param>
+    public async Task SetPolicyAsync(string userId, int? maxRating, IReadOnlyList<string>? libraries, CancellationToken ct)
     {
         using var user = await GetAsync($"/Users/{userId}", ct);
         if (JsonNode.Parse(user.RootElement.GetProperty("Policy").GetRawText()) is not JsonObject p)
@@ -227,7 +240,21 @@ public sealed class JellyfinAdmin
         }
         p["IsAdministrator"] = false;
         p["IsHidden"] = true;
-        p["EnableAllFolders"] = true;
+        p["EnableAllFolders"] = libraries == null;
+        var folders = new JsonArray();
+        if (libraries != null)
+        {
+            using var all = await GetAsync("/Library/VirtualFolders", ct);
+            foreach (var l in all.RootElement.EnumerateArray())
+            {
+                if (l.TryGetProperty("ItemId", out var i) && i.GetString() is { Length: > 0 } id &&
+                    (libraries.Contains(id) || l.TryGetProperty("CollectionType", out var k) && k.GetString() == "boxsets"))
+                {
+                    folders.Add(id);
+                }
+            }
+        }
+        p["EnabledFolders"] = folders;
         p["EnableRemoteAccess"] = true;
         p["EnableContentDeletion"] = false;
         p["EnableMediaPlayback"] = true;
@@ -344,6 +371,27 @@ public sealed class JellyfinAdmin
     public async Task RemoveLibraryAsync(string name, CancellationToken ct)
     {
         using var _ = await SendJsonAsync(HttpMethod.Delete, $"/Library/VirtualFolders?name={Uri.EscapeDataString(name)}&refreshLibrary=true", _secrets.ApiKey, null, ct);
+    }
+
+    /// <summary>One library's settings as Jellyfin keeps them, with its id and type. Null when there is no such library.</summary>
+    public async Task<(string Id, string Type, JsonObject Options)?> LibraryOptionsAsync(string name, CancellationToken ct)
+    {
+        using var doc = await SoonAsync("/Library/VirtualFolders", 12, ct);
+        foreach (var l in doc.RootElement.EnumerateArray().Where(l => l.GetProperty("Name").GetString() == name))
+        {
+            return (l.GetProperty("ItemId").GetString()!, l.TryGetProperty("CollectionType", out var t) ? t.GetString() ?? "" : "", JsonNode.Parse(l.GetProperty("LibraryOptions").GetRawText())!.AsObject());
+        }
+        return null;
+    }
+
+    public Task SetLibraryOptionsAsync(string id, JsonObject options, CancellationToken ct) =>
+        SendRawAsync(HttpMethod.Post, "/Library/VirtualFolders/LibraryOptions", new JsonObject { ["Id"] = id, ["LibraryOptions"] = options.DeepClone() }.ToJsonString(), ct);
+
+    /// <summary>Where Jellyfin can get details and pictures from, per type of title.</summary>
+    public async Task<JsonElement> LibrarySourcesAsync(string type, CancellationToken ct)
+    {
+        using var doc = await SoonAsync($"/Libraries/AvailableOptions?libraryContentType={Uri.EscapeDataString(type)}&isNewLibrary=false", 12, ct);
+        return doc.RootElement.GetProperty("TypeOptions").Clone();
     }
 
     public async Task ScanAllAsync(CancellationToken ct)
@@ -533,6 +581,31 @@ public sealed class JellyfinAdmin
     public async Task AddToCollectionAsync(string collectionId, IEnumerable<string> ids, CancellationToken ct)
     {
         using var _ = await SendJsonAsync(HttpMethod.Post, $"/Collections/{Uri.EscapeDataString(collectionId)}/Items?ids={string.Join(',', ids)}", _secrets.ApiKey, null, ct);
+    }
+
+    public async Task RemoveFromCollectionAsync(string collectionId, IEnumerable<string> ids, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Delete, $"/Collections/{Uri.EscapeDataString(collectionId)}/Items?ids={string.Join(',', ids)}", _secrets.ApiKey, null, ct);
+    }
+
+    public async Task<string> CreateCollectionAsync(string name, IEnumerable<string> ids, CancellationToken ct)
+    {
+        using var doc = await SendJsonAsync(HttpMethod.Post, $"/Collections?name={Uri.EscapeDataString(name)}&ids={string.Join(',', ids)}", _secrets.ApiKey, null, ct)
+            ?? throw new InvalidOperationException("Jellyfin didn't make the collection.");
+        return doc.RootElement.GetProperty("Id").GetString()!;
+    }
+
+    public async Task<List<JsonElement>> CollectionsAsync(CancellationToken ct)
+    {
+        using var doc = await SoonAsync($"/Items?Recursive=true&IncludeItemTypes=BoxSet&Fields=Overview,DisplayOrder,Path&EnableImages=false&SortBy=SortName&userId={await AdminUserIdAsync(ct)}", 12, ct);
+        return doc.RootElement.GetProperty("Items").EnumerateArray().Select(x => x.Clone()).ToList();
+    }
+
+    /// <summary>What is in a collection. Without a user Jellyfin says every collection is empty.</summary>
+    public async Task<List<JsonElement>> InCollectionAsync(string id, CancellationToken ct)
+    {
+        using var doc = await SoonAsync($"/Items?ParentId={Uri.EscapeDataString(id)}&userId={await AdminUserIdAsync(ct)}&EnableImages=false&EnableUserData=false&Fields=SortName", 12, ct);
+        return doc.RootElement.GetProperty("Items").EnumerateArray().Select(x => x.Clone()).ToList();
     }
 
     public async Task RefreshItemAsync(string itemId, bool replaceAll, CancellationToken ct)

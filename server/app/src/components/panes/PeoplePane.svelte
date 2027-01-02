@@ -3,6 +3,7 @@
   // someone who forgot their password. People make their own accounts; adding one here works too.
   import { appear, flow, fold } from '../../lib/motion';
   import { get, post, put, del, type Account } from '../../lib/api';
+  import { qualities } from '../../lib/quality';
   import { ago, copyText, fold as plain } from '../../lib/clips.svelte';
   import { locale } from '../../lib/i18n.svelte';
   import { app } from '../../lib/store.svelte';
@@ -11,7 +12,9 @@
   import Icon from '../Icon.svelte';
   import Sheet from '../Sheet.svelte';
 
-  type User = Account & { signedUp: boolean; devices: number; lastSeen?: string | null };
+  type User = Account & { signedUp: boolean; devices: number; lastSeen?: string | null; libraries?: string[] | null };
+  let libs = $state.raw<{ id: string; name: string }[]>([]);
+  get<{ id: string; name: string }[]>('/api/admin/libraries').then((l) => (libs = l)).catch(() => {});
   let people = $state<User[] | null>(null);
   const load = async () => {
     try {
@@ -34,7 +37,7 @@
   const stuck = $derived((people ?? []).filter((a) => !a.hasPassword && !a.hasPin && !a.devices));
   const waiting = $derived((people ?? []).filter((a) => a.needsPassword && !stuck.includes(a)));
 
-  type Form = { id?: string; username: string; displayName: string; password: string; role: string; maxRating: number; mayUpload: boolean };
+  type Form = { id?: string; username: string; displayName: string; password: string; role: string; maxRating: number; mayUpload: boolean; maxQuality: string; /** Null: all of them, also new ones. */ libraries: string[] | null };
   let form = $state<Form | null>(null);
   const edited = $derived(people?.find((a) => a.id === form?.id) ?? null);
   let busy = $state(false);
@@ -52,10 +55,10 @@
   const mayReset = (a: User) => a.id !== app.account?.id && a.role !== 'owner' && (a.role !== 'admin' || app.account?.role === 'owner');
 
   function add() {
-    form = { username: '', displayName: '', password: '', role: 'member', maxRating: 7, mayUpload: false };
+    form = { username: '', displayName: '', password: '', role: 'member', maxRating: 7, mayUpload: false, maxQuality: 'original', libraries: null };
   }
   function edit(a: User) {
-    form = { id: a.id, username: a.username, displayName: a.name, password: '', role: a.role, maxRating: a.maxRating ?? 7, mayUpload: a.mayUpload };
+    form = { id: a.id, username: a.username, displayName: a.name, password: '', role: a.role, maxRating: a.maxRating ?? 7, mayUpload: a.mayUpload, maxQuality: a.maxQuality ?? 'original', libraries: a.libraries ? [...a.libraries] : null };
   }
   async function run(go: () => Promise<unknown>) {
     busy = true;
@@ -79,6 +82,9 @@
       role: f.role,
       maxRating: f.role === 'kids' ? f.maxRating : null,
       mayUpload: f.role === 'kids' ? false : f.mayUpload,
+      maxQuality: f.maxQuality,
+      allLibraries: !f.libraries,
+      libraries: f.libraries,
     };
     void run(() => (f.id ? put(`/api/admin/accounts/${f.id}`, body) : post('/api/admin/accounts', { ...body, password: f.password })));
   }
@@ -123,7 +129,7 @@
         <Avatar account={a} size={40} />
         <span class="stext">
           <span><span translate="no">{a.name}</span>{#if a.id === app.account?.id}<span class="tag">You</span>{/if}{#if standing(a)}<span class="tag hot">{standing(a)}</span>{/if}</span>
-          <span class="dim small facts"><span translate="no">{a.username}</span><span>{roleNames[a.role]}</span>{#if a.role === 'member' && a.mayUpload}<span>Adds movies and shows</span>{/if}{#if a.role === 'kids' && a.maxRating}<span>up to {a.maxRating}</span>{/if}{#if a.created}<span>{a.signedUp ? 'Joined' : 'Added'} {day(a.created)}</span>{/if}<span>{a.lastSeen ? `Here ${ago(a.lastSeen)}` : 'Not signed in anywhere'}</span>{#if a.devices > 1}<span>{a.devices} devices</span>{/if}</span>
+          <span class="dim small facts"><span translate="no">{a.username}</span><span>{roleNames[a.role]}</span>{#if a.role === 'member' && a.mayUpload}<span>Adds movies and shows</span>{/if}{#if a.role === 'kids' && a.maxRating}<span>up to {a.maxRating}</span>{/if}{#if a.maxQuality}<span>up to {qualities.find((x) => x.value === a.maxQuality)?.label.split(' · ')[0]}</span>{/if}{#if a.libraries}<span>{a.libraries.length ? `sees ${a.libraries.map((id) => libs.find((l) => l.id === id)?.name).filter(Boolean).join(', ') || 'no library'}` : 'sees no library'}</span>{/if}{#if a.created}<span>{a.signedUp ? 'Joined' : 'Added'} {day(a.created)}</span>{/if}<span>{a.lastSeen ? `Here ${ago(a.lastSeen)}` : 'Not signed in anywhere'}</span>{#if a.devices > 1}<span>{a.devices} devices</span>{/if}</span>
         </span>
         <Icon name="forward" size={16} />
       </button>
@@ -164,6 +170,21 @@
       {#if form.role === 'member' || form.role === 'admin'}
         <label transition:fold class="check"><input type="checkbox" bind:checked={form.mayUpload} /> May add movies and shows</label>
       {/if}
+      {#if form.role === 'member' || form.role === 'kids'}
+        <div transition:fold class="limits">
+          <label class="field"><span class="dim">Best streaming quality</span>
+            <select class="input" bind:value={form.maxQuality}>{#each qualities as x}<option value={x.value}>{x.value === 'original' ? 'No limit' : x.label}</option>{/each}</select>
+            {#if form.maxQuality !== 'original'}<span transition:fold class="dim small">Bigger files are converted for them, which keeps the server busy while they watch.</span>{/if}
+          </label>
+          <label class="check"><input type="checkbox" checked={!form.libraries} onchange={(e) => (form!.libraries = e.currentTarget.checked ? null : libs.map((l) => l.id))} /> Sees every library</label>
+          {#if form.libraries}
+            <div transition:fold class="libs">
+              {#each libs as l (l.id)}<label class="check"><input type="checkbox" value={l.id} bind:group={form.libraries} /> <span translate="no">{l.name}</span></label>{/each}
+              <span class="dim small">A library you add later stays hidden for them until you tick it here.</span>
+            </div>
+          {/if}
+        </div>
+      {/if}
       <div class="btns">
         <button class="btn primary" disabled={busy || !form.username || (!form.id && form.password.length < 8)}>{form.id ? 'Save' : 'Add'}</button>
         {#if edited}<button type="button" class="btn" onclick={() => { const who = edited!; form = null; openPerson(who); }}><Icon name="user" size={18} />See their page</button>{/if}
@@ -201,6 +222,8 @@
   .tag.hot { background: rgba(var(--accent-rgb), 0.2); color: var(--accent-text); }
   .none { margin: 0; padding: 18px 16px; }
   .sheet { display: flex; flex-direction: column; gap: 12px; padding: 0 2px 4px; }
+  .limits, .libs { display: flex; flex-direction: column; gap: 12px; }
+  .libs { padding-left: 30px; }
   .check { display: flex; align-items: center; gap: 10px; font-size: 15px; }
   .check input { width: 20px; height: 20px; accent-color: var(--accent); }
   select.input { appearance: auto; }
