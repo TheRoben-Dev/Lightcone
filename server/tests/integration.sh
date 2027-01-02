@@ -531,6 +531,31 @@ moved
 [ "$(sha256sum <"$big")" = "$sum" ] && [ ! -e "$NAS/Movies/Heavy Testreel (2015)" ] || fail "the film didn't come back whole"
 [ "$(movie Heavy)" = "$was" ] || fail "back in its old place it isn't what it was: $(movie Heavy)"
 
+step "A large file to an NFS share the server mounts itself, a connection that loses data, and a NAS that hangs"
+apt-get install -y -qq nfs-kernel-server >"$WORK/apt.log" 2>&1 || { tail -5 "$WORK/apt.log"; fail "the NFS server didn't install"; }
+modprobe nfsd 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >"$WORK/apt.log" 2>&1 && modprobe nfsd; } || fail "this kernel has no NFS server"
+install -d -m 777 "$WORK/nfs" "$WORK/nfs/Movies"; echo "$WORK/nfs 127.0.0.1(rw,sync,no_subtree_check,all_squash,insecure,fsid=77)" >/etc/exports; systemctl restart nfs-server; exportfs -ra
+NFS=/mnt/own-nfs; mkdir -p "$NFS"
+mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,soft,nfsvers=3,timeo=30,retrans=3 || fail "the NFS share couldn't be mounted"
+api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$NFS/Movies\"}" >/dev/null || fail "the NFS share couldn't be added to a library"
+api POST /api/admin/storage/check -d '{}' | python3 -c 'import json,sys; p=next(x for x in json.load(sys.stdin)["places"] if x["path"]=="/mnt/own-nfs/Movies"); assert (p["state"],p["kind"],p["write"])==("risky","nfs",True) and any("hard,timeo=600" in (x["cmd"] or "") for x in p["steps"]), p' || fail "the connection that can lose data wasn't noticed"
+install -d -m 777 "$LOCAL/Large"; head -c 1500000001 /dev/urandom >"$LOCAL/Large/large.bin"; sum="$(sha256sum <"$LOCAL/Large/large.bin")"
+api POST /api/admin/moves/files -d "{\"path\":\"$LOCAL/Large\",\"to\":\"$NFS/Movies\"}" >/dev/null || fail "moving to the NFS share didn't start"
+moved
+[ "$(sha256sum <"$WORK/nfs/Movies/Large/large.bin")" = "$sum" ] && [ ! -e "$LOCAL/Large" ] || fail "the large file isn't whole on the NFS share"
+umount "$NFS" && mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,hard,nfsvers=3,timeo=600 || fail "the NFS share couldn't be mounted again"
+iptables -I INPUT -i lo -p tcp --dport 2049 -j DROP   # the NAS is off, and "hard" waits for it
+( cd "$NFS" && ls >/dev/null ) & waits=$!
+sleep 25
+for u in health libraries storage/shares storage/files moves space uploads "fs?path=$NFS/Movies"; do
+  for _ in 1 2 3; do t="$(curl -s -m 30 -b "$JAR" -o /dev/null -w '%{time_total}' "$URL/api/admin/$u")" || { iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; fail "/api/admin/$u hangs along with the NAS"; }; done; echo "$u: $t s"
+done
+curl -sf -m 10 -b "$JAR" -o /dev/null "$URL/api/media/destinations" && curl -sf -m 10 -b "$JAR" -o /dev/null "$URL/api/library/movie" || { iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; fail "the site hangs along with the NAS"; }
+iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; wait "$waits" || true
+for _ in $(seq 1 60); do api GET "/api/admin/fs?path=$NFS/Movies" >/dev/null 2>&1 && break; sleep 2; done
+api GET "/api/admin/fs?path=$NFS/Movies" | grep -q Large || fail "the NAS came back, but Lightcone didn't notice"
+api DELETE "/api/admin/libraries/Movies/paths?path=$NFS/Movies" >/dev/null || fail "the NFS folder couldn't be taken out"
+
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
 as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)

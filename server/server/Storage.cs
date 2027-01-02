@@ -339,7 +339,56 @@ public static partial class StorageCheck
             return Denied("partly", "inside", "Some folders are read-only",
                 $"New files can be added, but {t.Shut.Count} of the {t.Inside} folders tried inside are closed to changes ({some}{(t.Shut.Count > 3 ? "…" : "")}). Titles in them can’t be deleted or shrunk.", path, t, m, o, me);
         }
+        if (m is { Nfs: true } && Patience(m) is { } secs and < 120)
+        {
+            return Loses(secs, m, o, ours);
+        }
         return new("ok", "ok", "Reads and writes", "Lightcone can read, add and delete files here.");
+    }
+
+    /// <summary>After how many seconds Linux gives up on a NAS that is busy and drops what it was writing. Null when it never does.</summary>
+    public static int? Patience(MountPoint m)
+    {
+        if (!m.Nfs || !m.Options.ContainsKey("soft") && !m.Options.ContainsKey("softerr"))
+        {
+            return null;
+        }
+        int N(string name, int or) => m.Options.TryGetValue(name, out var v) && int.TryParse(v, out var n) ? n : or;
+        var (tenths, again) = (N("timeo", 600), N("retrans", 2));
+        // Over TCP each wait is one timeo longer than the one before, 10 minutes at most.
+        return Enumerable.Range(1, again + 1).Sum(i => Math.Min(tenths * i, 6000)) / 10;
+    }
+
+    /// <summary>The same options, but waiting for the NAS for as long as it takes.</summary>
+    public static string PatientOptions(string? options)
+    {
+        var drop = new HashSet<string>(StringComparer.Ordinal) { "soft", "softerr", "softreval", "hard", "timeo", "retrans" };
+        return string.Join(',', Split(options).Where(x => !drop.Contains(x.Split('=')[0])).Concat(["hard", "timeo=600"]));
+    }
+
+    private static StorageAdvice Loses(int secs, MountPoint m, MountOrigin? o, bool ours)
+    {
+        var text = $"Lightcone can read, add and delete files here, but this connection gives up when the NAS is busy for about {secs} seconds and then drops what was being written. Large files can end up damaged. “hard” makes the server wait instead.";
+        var steps = new List<StorageStep>();
+        if (o?.By == "fstab")
+        {
+            steps.Add(new($"Open /etc/fstab and find the line with {o.Target}.", "sudo nano /etc/fstab"));
+            steps.Add(new("Make the options, the fourth part of the line, read like this.", PatientOptions(o.Options)));
+        }
+        else if (o is { By: "unit", Unit: not null })
+        {
+            steps.Add(new("Open the unit and, in the line that starts with Options=, take out soft, timeo and retrans and add hard,timeo=600.", $"sudo systemctl edit --full {Quote(o.Unit)}"));
+        }
+        else
+        {
+            steps.Add(new("Where this share is mounted on the server, take out soft, timeo and retrans and add these options.", "hard,timeo=600"));
+        }
+        steps.AddRange(Remount(m, o));
+        return new("risky", "nfs-soft", "Can lose data", text)
+        {
+            Steps = ours ? [] : steps,
+            Fix = ours ? new("reconnect", "Connect it the safe way", $"Disconnect {o!.Name} and connect it again? Anything playing from it stops.") : null,
+        };
     }
 
     private static StorageAdvice NoRead(string path, FolderTrial t, MountPoint? m, MountOrigin? o, Runner me)

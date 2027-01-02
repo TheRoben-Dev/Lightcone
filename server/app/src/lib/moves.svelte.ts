@@ -8,7 +8,7 @@ export interface MoveJob {
   size: number; files: number; done: number; /** Seconds. */ left?: number | null; from: string; to: string;
   error?: string | null; /** Something to know about one that is done. */ note?: string | null; ended?: string | null; mayCancel: boolean;
 }
-interface State { steppedAside: boolean; jobs: MoveJob[] }
+interface State { steppedAside: boolean; /** Jellyfin's scan that a move waits for. */ scan?: { what: 'earlier' | 'scan'; percent: number } | null; jobs: MoveJob[] }
 export interface MoveTitle { id: string; name: string; kind: 'movie' | 'show'; from: string[]; size: number; files: number; /** Why it can't be moved. */ why?: string | null }
 export interface MovePlace { kind: 'movie' | 'show'; path: string; free?: number | null; total?: number | null; network: boolean; writable: boolean }
 export interface MovePlan { titles: MoveTitle[]; places: MovePlace[] }

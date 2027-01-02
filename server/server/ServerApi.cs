@@ -737,7 +737,7 @@ public static class ServerApi
                 paths = l.TryGetProperty("Locations", out var p) ? p.EnumerateArray().Select(x => new
                 {
                     path = x.GetString(),
-                    exists = Directory.Exists(x.GetString()),
+                    exists = Drives.Folder(x.GetString()),
                     readable = Readable(x.GetString()),
                     writable = Ingest.Writable(x.GetString() ?? ""),
                     free = Ingest.FreeBytes(x.GetString() ?? "/"),
@@ -757,7 +757,7 @@ public static class ServerApi
             var paths = (b.Paths ?? []).Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             foreach (var p in paths)
             {
-                if (!c.Server.MayBrowse(p) || !Directory.Exists(p))
+                if (!c.Server.MayBrowse(p) || !Drives.Folder(p))
                 {
                     return Error($"Lightcone Server can't see {p}.");
                 }
@@ -774,7 +774,7 @@ public static class ServerApi
         app.MapPost("/api/admin/libraries/{name}/paths", async (string name, PathBody b, CancellationToken ct) =>
         {
             var p = (b.Path ?? "").Trim();
-            if (!c.Server.MayBrowse(p) || !Directory.Exists(p))
+            if (!c.Server.MayBrowse(p) || !Drives.Folder(p))
             {
                 return Error($"Lightcone Server can't see {p}.");
             }
@@ -825,11 +825,11 @@ public static class ServerApi
                 {
                     path = "",
                     parent = (string?)null,
-                    dirs = c.Server.BrowseRoots.Where(Directory.Exists).Select(r => new { name = r, path = r, free = Ingest.FreeBytes(r) }),
+                    dirs = c.Server.BrowseRoots.Where(Drives.Folder).Select(r => new { name = r, path = r, free = Ingest.FreeBytes(r) }),
                 });
             }
             var full = Path.GetFullPath(path);
-            if (!c.Server.MayBrowse(full) || !Directory.Exists(full))
+            if (!c.Server.MayBrowse(full) || !Drives.Folder(full))
             {
                 return Results.NotFound();
             }
@@ -1109,7 +1109,7 @@ public static class ServerApi
     /// <summary>Can this process (and so Jellyfin: same user and groups) list the folder?</summary>
     internal static bool Readable(string? path)
     {
-        if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+        if (string.IsNullOrEmpty(path) || !Drives.Folder(path))
         {
             return false;
         }
@@ -1245,6 +1245,10 @@ public static class ServerApi
 
     internal static bool IsNetwork(string path)
     {
+        if (Drives.Away(path))
+        {
+            return true;
+        }
         try
         {
             var fmt = new DriveInfo(path).DriveFormat.ToLowerInvariant();

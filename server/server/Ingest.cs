@@ -265,7 +265,7 @@ public sealed class Ingest
                 w.Dispose();
             }
             _watchers.Clear();
-            foreach (var dir in Roots().Where(Directory.Exists))
+            foreach (var dir in Roots().Where(Drives.Folder))
             {
                 try
                 {
@@ -376,6 +376,7 @@ public sealed class Ingest
         _uploads[info.Id] = info;
         File.WriteAllText(MetaPath(info.Id), JsonSerializer.Serialize(info, Json.Options));
         File.Create(PartPath(info)).Dispose();
+        _arriving.Started(PartPath(info));
         AppLog.Info($"server: upload started: {rel} ({Gb(size)}) to {dest.Path}");
         return info;
     }
@@ -395,7 +396,7 @@ public sealed class Ingest
             var lib = l.TryGetProperty("Name", out var n) ? n.GetString() ?? type : type;
             foreach (var p in locs.EnumerateArray())
             {
-                if (p.GetString() is not { Length: > 0 } path || !Directory.Exists(path) || list.Any(x => x.Type == type && SamePath(x.Path, path)))
+                if (p.GetString() is not { Length: > 0 } path || !Drives.Folder(path) || list.Any(x => x.Type == type && SamePath(x.Path, path)))
                 {
                     continue;
                 }
@@ -481,7 +482,7 @@ public sealed class Ingest
     public (string State, string Text)? HomeTrouble(UploadHome home, IReadOnlyList<Destination> dests, string type)
     {
         // Without its share, the path can still be there as an empty folder on the system disk.
-        if (home.Mount is { } m && OperatingSystem.IsLinux() && StorageCheck.ReadMounts().All(x => x.Target != m) || !Directory.Exists(home.Folder))
+        if (home.Mount is { } m && OperatingSystem.IsLinux() && StorageCheck.ReadMounts().All(x => x.Target != m) || !Drives.Folder(home.Folder))
         {
             return ("offline", $"The place for uploads, {home.Folder}, can’t be reached right now. Check that the NAS or disk is on and connected.");
         }
@@ -593,7 +594,7 @@ public sealed class Ingest
     [System.Runtime.InteropServices.DllImport("libc", SetLastError = true, EntryPoint = "access")]
     private static extern int AccessNative(string path, int mode);
 
-    internal static bool Writable(string path) => May(path, 2);
+    internal static bool Writable(string path) => !Drives.Away(path) && May(path, 2);
 
     /// <summary>What the system says we may do, without trying: 4 read, 2 write, 1 enter.</summary>
     internal static bool May(string path, int what)
@@ -635,31 +636,24 @@ public sealed class Ingest
         return null;
     }
 
-    public long Offset(string id) => Upload(id) is { } u && File.Exists(PartPath(u)) ? new FileInfo(PartPath(u)).Length : 0;
+    private readonly Arriving _arriving = new();
+
+    public long Offset(string id) => Upload(id) is { } u && !Drives.Away(PartPath(u)) ? _arriving.Offset(PartPath(u)) : 0;
 
     /// <summary>Appends a chunk at the given offset; returns the new offset and, when complete, the Inbox path.</summary>
     public async Task<(long Offset, string? Done)> AppendAsync(UploadInfo u, long offset, Stream body, CancellationToken ct)
     {
         var part = PartPath(u);
+        if (Drives.Away(part))
+        {
+            throw new IOException("the NAS or disk isn’t answering right now.");
+        }
         var have = Offset(u.Id);
         if (offset != have)
         {
             return (have, null);   // the client resumes from what we really have
         }
-        await using (var fs = new FileStream(part, FileMode.Append, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
-        {
-            var buf = new byte[1 << 20];
-            int n;
-            while ((n = await body.ReadAsync(buf, ct)) > 0)
-            {
-                if (fs.Length + n > u.Size)
-                {
-                    throw new InvalidOperationException("More data than the file's size.");
-                }
-                await fs.WriteAsync(buf.AsMemory(0, n), ct);
-            }
-        }
-        have = Offset(u.Id);
+        have = await _arriving.AppendAsync(part, offset, u.Size, body, () => new InvalidOperationException("More data than the file's size."), ct);
         if (have < u.Size)
         {
             return (have, null);
@@ -667,7 +661,8 @@ public sealed class Ingest
         var root = u.Dir != null ? Path.GetDirectoryName(u.Dir)! : InboxDir;
         var dest = Unique(Path.Combine(root, u.Dir != null ? u.Name : Path.GetFileName(u.Name)));
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-        File.Move(part, dest);
+        await Steady.MoveAsync(part, dest, null, CancellationToken.None);
+        _arriving.Gone(part);
         FinishUpload(u);
         Own(dest);
         AppLog.Info($"server: upload finished: {u.Name} ({Gb(u.Size)}) in {root}");
@@ -722,7 +717,7 @@ public sealed class Ingest
         {
             var known = Settings.Entries.ToDictionary(e => e.Path);
             var seen = new HashSet<string>();
-            foreach (var root in Roots().Where(Directory.Exists))
+            foreach (var root in Roots().Where(Drives.Folder))
             {
                 foreach (var f in SafeEnumerate(root))
                 {
@@ -747,7 +742,7 @@ public sealed class Ingest
             // Forget entries whose file is gone (filed long ago, or removed by hand), keeping recent filings for the list.
             Mutate(s => s with
             {
-                Entries = s.Entries.Where(e => seen.Contains(e.Path) || e.Status == InboxStatus.Filed && DateTime.UtcNow - e.Added < TimeSpan.FromDays(3)).ToList(),
+                Entries = s.Entries.Where(e => seen.Contains(e.Path) || Drives.Away(e.Path) || e.Status == InboxStatus.Filed && DateTime.UtcNow - e.Added < TimeSpan.FromDays(3)).ToList(),
             });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException)
@@ -979,14 +974,17 @@ public sealed class Ingest
         {
             Directory.CreateDirectory(dir);
             OwnDir(dir);
-            if (replace)
+            // What is there already goes only once the new one is safely next to it.
+            await Steady.MoveAsync(e.Path, target, () =>
             {
-                foreach (var old in existing)
+                if (replace)
                 {
-                    TryDelete(old);
+                    foreach (var old in existing)
+                    {
+                        TryDelete(old);
+                    }
                 }
-            }
-            MoveFile(e.Path, target);
+            }, ct);
             Own(target);
             // Subtitles that belong to the file: "Movie.2019.en.srt" → "Movie (2019).en.srt".
             var srcDir = Path.GetDirectoryName(e.Path)!;
@@ -995,7 +993,7 @@ public sealed class Ingest
             {
                 var rest = Path.GetFileName(sub)[stem.Length..];
                 var subTarget = Path.Combine(dir, Path.GetFileNameWithoutExtension(target) + rest);
-                MoveFile(sub, subTarget);
+                await Steady.MoveAsync(sub, subTarget, null, ct);
                 Own(subTarget);
             }
             CleanEmpty(srcDir);
@@ -1142,20 +1140,6 @@ public sealed class Ingest
         }
     }
 
-    private static void MoveFile(string from, string to)
-    {
-        try
-        {
-            File.Move(from, to, overwrite: false);
-        }
-        catch (IOException) when (File.Exists(from) && !File.Exists(to))
-        {
-            // Across file systems (Inbox on one disk, library on the NAS): copy, then remove.
-            File.Copy(from, to);
-            File.Delete(from);
-        }
-    }
-
     private void CleanEmpty(string dir)
     {
         var roots = Roots().Select(r => Path.GetFullPath(r).TrimEnd('/')).ToHashSet();
@@ -1243,6 +1227,10 @@ public sealed class Ingest
 
     public static long? FreeBytes(string path)
     {
+        if (Drives.Away(path))
+        {
+            return null;
+        }
         try
         {
             return new DriveInfo(Path.GetFullPath(path)).AvailableFreeSpace;

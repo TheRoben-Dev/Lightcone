@@ -27,7 +27,7 @@ import sys
 import threading
 import urllib.request
 
-VERSION = "5"
+VERSION = "6"
 SOCKET = os.environ.get("LIGHTCONE_HOST_SOCKET", "/run/lightcone/host.sock")
 INSTALL = os.environ.get("LIGHTCONE_INSTALL_DIR", "/opt/lightcone-server")
 ETC = "/etc/lightcone"
@@ -172,7 +172,7 @@ def mounts_add(req):
     else:
         apt_install("nfs-common")
         what = server + ":" + share
-        options = "_netdev,nofail,x-systemd.mount-timeout=20,soft,timeo=150"
+        options = "_netdev,nofail,x-systemd.mount-timeout=20,hard,timeo=600"
         fstype = "nfs"
     if read_only:
         options += ",ro"
@@ -242,8 +242,9 @@ def our_share(req):
 
 
 def mended(unit_text):
-    """Shares connected before helper version 5 have a mode without the 0 that makes it octal, which shut Lightcone out."""
-    return re.sub(r"\bdir_mode=2775\b", "dir_mode=02775", unit_text)
+    """Shares connected before helper version 5 have a mode without the 0 that makes it octal, which shut Lightcone out.
+    NFS shares from before version 6 gave up on a busy NAS after a while and lost what was being written."""
+    return re.sub(r"\bsoft,timeo=150\b", "hard,timeo=600", re.sub(r"\bdir_mode=2775\b", "dir_mode=02775", unit_text))
 
 
 def put_unit(path, text):

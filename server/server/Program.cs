@@ -37,6 +37,10 @@ var http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = Ti
     Timeout = TimeSpan.FromMinutes(5),
 };
 http.DefaultRequestHeaders.UserAgent.ParseAdd("lightcone-server");
+// A thread that waits for a NAS is a thread less for everyone else, and .NET adds new ones slowly.
+ThreadPool.GetMinThreads(out _, out var ioThreads);
+ThreadPool.SetMinThreads(128, ioThreads);
+Drives.Watch();
 var webSettingsFile = Path.Combine(opts.DataDir, "web.json");
 var webSettings = WebSettings.Load(webSettingsFile);
 var pairing = new Pairing(Path.Combine(opts.DataDir, "devices.json"));

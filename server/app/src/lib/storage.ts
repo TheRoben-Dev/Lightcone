@@ -6,7 +6,7 @@ export interface Place {
   path: string; /** Libraries and other things that use it; empty for a share or disk nothing uses. */ uses: string[];
   kind: 'smb' | 'nfs' | 'network' | 'disk'; source?: string | null; /** Its name when Lightcone connected it. */ share?: string | null;
   free?: number | null; read: boolean; write: boolean;
-  state: 'ok' | 'readonly' | 'partly' | 'blocked' | 'full' | 'slow' | 'offline'; title: string; text: string;
+  state: 'ok' | 'readonly' | 'partly' | 'blocked' | 'full' | 'slow' | 'offline' | 'risky'; title: string; text: string;
   steps: Step[]; guides: { name: string; steps: Step[] }[]; fix?: { do: string; label: string; ask: string } | null;
 }
 export interface Access { at?: string | null; /** False when the helper on the server is missing or too old. */ helper: boolean; places: Place[] }

@@ -211,7 +211,7 @@ public static class ShrinkApi
     {
         try
         {
-            return new FileInfo(path) is { Exists: true } f ? f.Length : null;
+            return !Drives.Away(path) && new FileInfo(path) is { Exists: true } f ? f.Length : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

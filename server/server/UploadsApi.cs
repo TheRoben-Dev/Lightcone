@@ -106,12 +106,12 @@ public static class UploadsApi
         }
         // The Uploads folder itself was picked, or the place to make it in.
         var (around, home) = Path.GetFileName(at).Equals(Name, StringComparison.OrdinalIgnoreCase) ? (Path.GetDirectoryName(at)!, at) : (at, Child(at, Name));
-        if (!Directory.Exists(home) && around is "/" or "/srv" or "/mnt" or "/media")
+        if (!Drives.Folder(home) && around is "/" or "/srv" or "/mnt" or "/media")
         {
             throw new InvalidOperationException($"{around} itself is on the server’s system disk. Pick a disk or share inside it.");
         }
-        var start = Directory.Exists(home) ? home : around;
-        if (!Directory.Exists(start))
+        var start = Drives.Folder(home) ? home : around;
+        if (!Drives.Folder(start))
         {
             throw new InvalidOperationException($"{start} isn’t there. Is the NAS or disk connected?");
         }
@@ -128,7 +128,7 @@ public static class UploadsApi
         {
             throw new InvalidOperationException(trouble);
         }
-        foreach (var dir in new[] { home, movies, shows }.Where(d => !Directory.Exists(d)))
+        foreach (var dir in new[] { home, movies, shows }.Where(d => !Drives.Folder(d)))
         {
             Directory.CreateDirectory(dir);
             s.Ingest.OwnDir(dir);
@@ -188,7 +188,7 @@ public static class UploadsApi
     /// <summary>The folder in here with one of these names, however it is capitalised, else where the first would be.</summary>
     internal static string Child(string dir, params string[] names)
     {
-        if (Directory.Exists(dir))
+        if (Drives.Folder(dir))
         {
             var have = Directory.EnumerateDirectories(dir).Where(d => !StorageCheck.IsLink(d)).ToList();
             foreach (var n in names)

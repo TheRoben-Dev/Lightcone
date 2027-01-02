@@ -31,12 +31,15 @@
   const ended = $derived((moves.now?.jobs ?? []).filter((j) => !isOpen(j)).reverse());
   const active = $derived(open.find((j) => j.state !== 'queued'));
   const waiting = $derived(open.filter((j) => j !== active));
-  const part = $derived(active ? (active.size ? Math.min(1, active.done / active.size) : 1) : 0);
+  // Copied, and now it's Jellyfin's turn: the bar is how far that is, not a full one that seems stuck.
+  const scan = $derived(active && (active.state === 'settling' || active.state === 'removing') ? moves.now?.scan : null);
+  const part = $derived(active?.state === 'settling' ? (scan?.what === 'scan' ? scan.percent / 100 : 0) : active ? (active.size ? Math.min(1, active.done / active.size) : 1) : 0);
   const says = (j: MoveJob) =>
     moves.now?.steppedAside ? 'Waiting while someone is watching'
     : j.state === 'waiting' ? 'Copied. The original goes once nobody is watching.'
     : j.state === 'away' ? 'A disk or the NAS doesn’t answer. It goes on when that’s back.'
-    : j.state === 'settling' ? 'Copied. Adding it to the library in its new place.'
+    : j.state === 'settling' ? (scan?.what === 'earlier' ? `Copied and checked. First Jellyfin finishes a scan that was already running (${scan.percent}%), then it looks for this one.`
+      : 'Copied and checked. Jellyfin is scanning your libraries to add it in its new place, which can take several minutes. The original goes after that.')
     : j.state === 'removing' ? 'Taking away the original'
     : `Copying and checking: ${fmtBytes(j.done)} of ${fmtBytes(j.size)}`;
   async function run(what: () => Promise<void>) {
@@ -61,7 +64,7 @@
             {#if active}<span translate="no">{active.title}</span>{@render way(active)}<span class="dim small"><span>{says(active)}</span>{#if active.left && !moves.now?.steppedAside}<span class="dot">{`About ${span(active.left)} left`}</span>{/if}</span>
             {:else}<span>Starting…</span>{/if}
           </span>
-          {#if active}<b class="pct">{Math.floor(part * 100)}%</b>{/if}
+          {#if active && (active.state !== 'settling' || scan?.what === 'scan')}<b class="pct">{Math.floor(part * 100)}%</b>{/if}
         </div>
         <div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.floor(part * 100)}><i style="transform: scaleX({part})"></i></div>
         <div class="acts">

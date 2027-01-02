@@ -88,6 +88,10 @@ public static class StorageApi
             {
                 return Results.Ok(new { path = "", parent = (string?)null, free = (long?)null, more = 0, items = roots.Select(r => new FileRow(r, r, "folder", null, null, null, null)) });
             }
+            if (Drives.Away(path))
+            {
+                return Error(Silent, 503);
+            }
             if (Locate(path, roots) is not { } full)
             {
                 return Error("That is outside the folders Lightcone uses.", 404);
@@ -114,6 +118,10 @@ public static class StorageApi
         app.MapPost("/api/admin/storage/try", async (PathBody b, CancellationToken ct) =>
         {
             var places = await PlacesAsync(s, ct);
+            if (Drives.Away(b.Path))
+            {
+                return Error(Silent, 503);
+            }
             if (Locate(b.Path, Roots(places)) is not { } full)
             {
                 return Error("That is outside the folders Lightcone uses.", 404);
@@ -200,7 +208,11 @@ public static class StorageApi
         {
             return ("", "", no.Replace("deleted", "moved", StringComparison.Ordinal).Replace("delete", "move", StringComparison.Ordinal));
         }
-        if (Locate(to, Roots(places)) is not { } dir || !Directory.Exists(dir))
+        if (Drives.Away(to))
+        {
+            return ("", "", Silent);
+        }
+        if (Locate(to, Roots(places)) is not { } dir || !Drives.Folder(dir))
         {
             return ("", "", "That is outside the folders Lightcone uses.");
         }
@@ -380,7 +392,7 @@ public static class StorageApi
     {
         var (origins, addresses, _) = await OriginsAsync(s, [path], ct);
         var a = (await LookAsync(s, path, StorageCheck.ReadMounts(), origins.GetValueOrDefault(path), addresses)).Advice;
-        return a.State == "ok" ? null : $"{path}: {a.Title}. {a.Text}";
+        return a.State is "ok" or "risky" ? null : $"{path}: {a.Title}. {a.Text}";
     }
 
     private static object Show(StoragePlace p, Looked x)
@@ -431,6 +443,8 @@ public static class StorageApi
     public sealed record FileRow(string Name, string Path, string Kind, long? Size, DateTime? Changed, bool? Read, bool? Write);
 
     private const int Most = 3000;
+
+    private const string Silent = "The NAS or disk with this folder isn’t answering right now.";
 
     /// <summary>The path when it's inside one of the places and no link leads to it, else null.</summary>
     internal static string? Locate(string? path, IReadOnlyList<string> roots)
@@ -501,6 +515,10 @@ public static class StorageApi
     private static string? MayGo(string? path, List<StoragePlace> places, List<MountPoint> mounts, out string full)
     {
         full = "";
+        if (Drives.Away(path))
+        {
+            return Silent;
+        }
         var roots = Roots(places);
         if (Locate(path, roots) is not { } p)
         {

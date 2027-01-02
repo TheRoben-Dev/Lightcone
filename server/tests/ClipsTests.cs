@@ -51,6 +51,8 @@ public sealed class ClipsTests : IDisposable
         c = new Clips(Path.Combine(_dir, "data"));   // the server restarted
         var (again, _) = c.StartUpload(Body(), Ann, null);
         Assert.Equal(u!.Id, again!.Id);
+        Assert.Equal(0, c.Offset(again));   // whether the last piece got to the disk isn't known any more, so it's sent again
+        Assert.Equal((4, null), await c.AppendAsync(again, 0, new MemoryStream([1, 2, 3, 4]), default));
         Assert.Equal(4, c.Offset(again));
         // A piece for the wrong place is not written; the answer says where to go on.
         Assert.Equal((4, null), await c.AppendAsync(again, 0, new MemoryStream([9, 9]), default));

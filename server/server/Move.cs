@@ -540,6 +540,7 @@ public sealed class Mover
             {
                 var f = todo[i];
                 var (from, to) = (In(job.Trees[f.Tree].From, f.Path), In(Stage(job, f.Tree), f.Path));
+                var lost = new Lost();
                 await Patiently(id, async () =>
                 {
                     await StandAsideAsync(ct);
@@ -556,7 +557,7 @@ public sealed class Mover
                     {
                         throw new MoveFailed($"There isn’t enough room: it needs {Ingest.Gb(todo.Sum(x => x.Size))}, and {job.Root} has {Ingest.Gb(free)} free.");
                     }
-                    await CopyAsync(from, to, f, ct);
+                    await CopyAsync(from, to, f, job.Root, lost, ct);
                     _world.Own(to, false);
                 }, ct);
                 if (!Set(id, j => j with { State = "copying", Ready = [.. j.Ready, f] }))
@@ -590,65 +591,65 @@ public sealed class Mover
     }
 
     /// <summary>One file, read back from the disk and compared with what was read from the original.</summary>
-    private async Task CopyAsync(string from, string to, MoveFile f, CancellationToken ct)
+    private async Task CopyAsync(string from, string to, MoveFile f, string root, Lost lost, CancellationToken ct)
     {
         var start = _done;
         for (var again = false; ; again = true)
         {
-            var buffer = new byte[4 * 1024 * 1024];
-            using var sum = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long both = 0;   // reading it back is the other half
+            string? differs;
             try
             {
-                await using (var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan))
-                await using (var dst = new FileStream(to, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1))
+                differs = await Steady.CopyAsync(from, to, f.Size, n =>
                 {
-                    for (int n; (n = await src.ReadAsync(buffer, ct)) > 0;)
+                    lock (_gate)
                     {
-                        sum.AppendData(buffer, 0, n);
-                        await dst.WriteAsync(buffer.AsMemory(0, n), ct);
-                        Did(n / 2);   // reading it back is the other half
-                        await StandAsideAsync(ct);
+                        _done = start + Math.Min(f.Size, (both += n) / 2);
                     }
-                    dst.Flush(flushToDisk: true);
-                    _ = posix_fadvise(dst.SafeFileHandle, 0, 0, 4);   // forget it, so that reading it back asks the disk
-                    dst.Position = 0;
-                    using var back = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                    for (int n; (n = await dst.ReadAsync(buffer, ct)) > 0;)
-                    {
-                        back.AppendData(buffer, 0, n);
-                        Did(n / 2);
-                        await StandAsideAsync(ct);
-                    }
-                    if (dst.Length == f.Size && sum.GetHashAndReset().AsSpan().SequenceEqual(back.GetHashAndReset()))
-                    {
-                        lock (_gate)
-                        {
-                            _done = start + f.Size;
-                        }
-                        break;
-                    }
-                }
+                }, () => StandAsideAsync(ct), ct);
             }
-            catch
+            catch (Exception e)
             {
                 lock (_gate)
                 {
                     _done = start;
                     Restart();
                 }
+                if (e is IOException && !Final(e))
+                {
+                    AppLog.Warn($"move: copying {from} to {to}: {e.Message}");
+                    if (++lost.Times >= 3)
+                    {
+                        throw new MoveFailed($"{Path.GetFileName(from)} couldn’t be copied to {root}: {e.Message.TrimEnd('.')}. Lightcone tried {lost.Times} times. If that is a NAS, Settings › Storage shows if its connection can lose data. The original is untouched.");
+                    }
+                }
                 throw;
             }
-            AppLog.Warn($"move: the copy of {from} isn't the same as the original{(again ? ", again" : "")}");
+            if (differs == null)
+            {
+                lock (_gate)
+                {
+                    _done = start + f.Size;
+                }
+                break;
+            }
+            AppLog.Warn($"move: the copy of {from} isn't the same as the original{(again ? ", again" : "")}: {differs}");
             lock (_gate)
             {
                 _done = start;
             }
             if (again)
             {
-                throw new MoveFailed($"The copy of {Path.GetFileName(from)} came out different from the original, twice. That can be a failing disk or network cable. The original is untouched.");
+                throw new MoveFailed($"The copy of {Path.GetFileName(from)} came out different from the original, twice: {differs}. The original is untouched.");
             }
         }
         File.SetLastWriteTimeUtc(to, f.Written);
+    }
+
+    /// <summary>How often a file went wrong halfway. A drive that is off is waited for; one that keeps losing things isn't.</summary>
+    private sealed class Lost
+    {
+        public int Times;
     }
 
     private async Task StandAsideAsync(CancellationToken ct)
@@ -892,7 +893,4 @@ public sealed class Mover
 
     [DllImport("libc", SetLastError = true)]
     private static extern int link([MarshalAs(UnmanagedType.LPUTF8Str)] string from, [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
-
-    [DllImport("libc")]
-    private static extern int posix_fadvise(Microsoft.Win32.SafeHandles.SafeFileHandle file, long offset, long length, int advice);
 }

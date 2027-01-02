@@ -209,6 +209,7 @@ public static class MoveApi
         return new
         {
             steppedAside = s.Mover.SteppedAside,
+            scan = MoveWorld.Scan is { } look ? new { what = look.What, percent = look.Percent } : null,
             jobs = s.Mover.Jobs.Select(j => new
             {
                 j.Id, j.TitleId, j.Title, j.State, j.Size, j.Files, j.Error, j.Note, j.Ended, j.MayCancel,
@@ -418,22 +419,49 @@ public sealed class MoveWorld(Func<ServerContext> server) : IMoveWorld
             i.TryGetProperty("IndexNumber", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetInt32() : null, sources.GetValueOrDefault(Str(i, "Id")!) ?? [])).ToList();
     }
 
-    private async Task<bool> ScanningAsync(CancellationToken ct) =>
-        (await S.Jellyfin.TasksAsync(ct)).EnumerateArray().Any(t => Str(t, "Key") == "RefreshLibrary" && Str(t, "State") != "Idle");
+    /// <summary>How far Jellyfin is with its scan, 0 to 100, or null when none runs.</summary>
+    private async Task<double?> ScanningAsync(CancellationToken ct) =>
+        (await S.Jellyfin.TasksAsync(ct)).EnumerateArray().Where(t => Str(t, "Key") == "RefreshLibrary" && Str(t, "State") != "Idle")
+            .Select(t => (double?)(t.TryGetProperty("CurrentProgressPercentage", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : 0)).FirstOrDefault();
+
+    /// <summary>What a move is waiting for: "earlier" for a scan that was running already, "scan" for its own, and how far that is.</summary>
+    internal static (string What, int Percent)? Scan { get; private set; }
+
+    /// <summary>A scan that gets no further for this long isn't waited for.</summary>
+    private static readonly TimeSpan Stuck = TimeSpan.FromMinutes(45);
+
+    private async Task ScannedAsync(string what, CancellationToken ct)
+    {
+        var (far, since) = (-1d, DateTime.UtcNow);
+        try
+        {
+            while (await ScanningAsync(ct) is { } at)
+            {
+                Scan = (what, (int)at);
+                if (at != far)
+                {
+                    (far, since) = (at, DateTime.UtcNow);
+                }
+                else if (DateTime.UtcNow - since > Stuck)
+                {
+                    throw new MoveFailed($"Jellyfin’s library scan has been stuck at {at:0}% for {Stuck.TotalMinutes:0} minutes, so the copy was taken away again. The original is untouched. Restart Jellyfin, then try again.");
+                }
+                await Task.Delay(1000, ct);
+            }
+        }
+        finally
+        {
+            Scan = null;
+        }
+    }
 
     /// <summary>A whole look at the libraries that starts now, and its end.</summary>
     private async Task ScanAsync(CancellationToken ct)
     {
-        while (await ScanningAsync(ct))
-        {
-            await Task.Delay(1000, ct);   // one that is running may have passed by already
-        }
+        await ScannedAsync("earlier", ct);   // one that is running may have passed by already
         await S.Jellyfin.ScanAllAsync(ct);
         await Task.Delay(1500, ct);
-        while (await ScanningAsync(ct))
-        {
-            await Task.Delay(1000, ct);
-        }
+        await ScannedAsync("scan", ct);
     }
 
     internal static string Place(IReadOnlyList<MoveTree> trees, string path) =>
@@ -637,7 +665,14 @@ public sealed class MoveWorld(Func<ServerContext> server) : IMoveWorld
         }
         if (off.Count > 0)
         {
-            await ScanAsync(ct);   // or it keeps turning up in lists until the next one
+            try
+            {
+                await ScanAsync(ct);   // or it keeps turning up in lists until the next one
+            }
+            catch (MoveFailed)
+            {
+                // The move itself is done.
+            }
         }
     }
 

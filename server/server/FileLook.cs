@@ -10,6 +10,10 @@ public sealed record FileLook(bool Here, string Key = "", long Size = 0, uint Li
     /// <summary>Null when it can't be told: a NAS that is off, a folder that is closed.</summary>
     public static FileLook? At(string path)
     {
+        if (Drives.Away(path))
+        {
+            return null;
+        }
         if (!OperatingSystem.IsLinux())
         {
             return new FileInfo(path) is { Exists: true } f ? new FileLook(true, path, f.Length) : Directory.Exists(path) ? new FileLook(true, path) : new FileLook(false);

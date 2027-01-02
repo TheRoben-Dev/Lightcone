@@ -315,7 +315,7 @@ public static class ClipsApi
             // A page from before the clip was made smaller may still ask for the copy; the clip itself plays everywhere now.
             var file = copy == true && c.Copy ? s.Clips.CopyPath(c) : s.Clips.PathOf(c);
             s.Clips.Played(id);
-            if (!File.Exists(file))
+            if (!Drives.File(file))
             {
                 return Clips.Online(c.Root) ? Error("The clip's file is gone from the clips folder.", 404) : Error("The clips drive isn't connected right now.", 503);
             }
@@ -332,7 +332,7 @@ public static class ClipsApi
             }
             var original = c.Original == "all" && (full == true || !c.Copy);
             var file = original ? s.Clips.PathOf(c) : c.Copy ? s.Clips.CopyPath(c) : s.Clips.ThumbPath(c);
-            if (!File.Exists(file))
+            if (!Drives.File(file))
             {
                 return Clips.Online(c.Root) ? Error("The screenshot's file is gone from the clips folder.", 404) : Error("The clips drive isn't connected right now.", 503);
             }
@@ -342,7 +342,7 @@ public static class ClipsApi
 
         app.MapGet("/api/clips/{id}/thumb", (HttpContext ctx, string id) =>
         {
-            if (s.Clips.Get(id) is not { } c || !MaySee(s, ctx, c) || !s.Clips.Enabled && !Me(ctx).IsAdmin || c.Deleted != null && !MayChange(s, ctx, c) || !File.Exists(s.Clips.ThumbPath(c)))
+            if (s.Clips.Get(id) is not { } c || !MaySee(s, ctx, c) || !s.Clips.Enabled && !Me(ctx).IsAdmin || c.Deleted != null && !MayChange(s, ctx, c) || !Drives.File(s.Clips.ThumbPath(c)))
             {
                 return Results.NotFound();
             }
@@ -534,7 +534,7 @@ public static class ClipsApi
         }
         var system = Device(s.Options.DataDir);
         var home = s.Ingest.Settings.Home?.Folder;
-        return libs.Where(l => Directory.Exists(l) && (home == null || !Inside(l, home)))
+        return libs.Where(l => Drives.Folder(l) && (home == null || !Inside(l, home)))
             .Select(l => (Lib: l, Parent: Path.GetDirectoryName(l), Drive: Device(l)))
             .Where(x => x.Parent != null && x.Drive != null && x.Drive != system && Device(x.Parent) == x.Drive && Ingest.Writable(x.Parent))
             .Select(x => (Path: Path.Combine(x.Parent!, name), x.Drive))
@@ -549,6 +549,10 @@ public static class ClipsApi
     /// <summary>The number of the drive a path is on (stat's st_dev, the same through bind mounts).</summary>
     internal static string? Device(string path)
     {
+        if (Drives.Away(path))
+        {
+            return null;
+        }
         try
         {
             var psi = new ProcessStartInfo("stat") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };

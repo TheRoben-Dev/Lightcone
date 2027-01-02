@@ -67,6 +67,20 @@ public class StorageTests
     }
 
     [Fact]
+    public void NfsThatGivesUpOnABusyNasIsARisk()
+    {
+        static MountPoint M(string o) => StorageCheck.ParseMounts([$"90 30 0:50 / /mnt/nas rw - nfs 192.168.0.2:/home/media rw,vers=3,{o}"])[0];
+        var a = Ask(Trial(), M("soft,proto=tcp,timeo=30,retrans=3"), From("fstab", ro: false, options: "rw,soft,nfsvers=3,timeo=30,retrans=3,_netdev,nofail"));
+        Assert.Equal(("risky", "nfs-soft"), (a.State, a.Cause));
+        Assert.Contains("about 30 seconds", a.Text);
+        Assert.Contains(a.Steps, s => s.Cmd == "rw,nfsvers=3,_netdev,nofail,hard,timeo=600");
+        Assert.Equal("reconnect", Ask(Trial(), M("soft,timeo=150,retrans=2"), From("lightcone", ro: false)).Fix?.Do);
+        Assert.Equal("ok", Ask(Trial(), M("hard,timeo=600,retrans=2"), From("fstab", ro: false)).State);
+        Assert.Equal("ok", Ask(Trial(), M("soft,timeo=600,retrans=2"), From("fstab", ro: false)).State);
+        Assert.Equal("readonly", Ask(Trial(write: StorageCheck.EROFS), M("soft,timeo=30,retrans=3"), From("fstab")).State);   // the bigger trouble first
+    }
+
+    [Fact]
     public void TheServersOwnFolders()
     {
         Assert.Equal("folder-write", Ask(Trial(write: StorageCheck.EACCES), Disk()).Fix?.Do);
