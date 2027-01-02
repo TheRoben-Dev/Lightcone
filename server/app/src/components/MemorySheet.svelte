@@ -8,6 +8,7 @@
   import { tv } from '../lib/tv';
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
+  import GuessNote from './GuessNote.svelte';
   import Stars from './Stars.svelte';
   import TicketStub from './TicketStub.svelte';
 
@@ -103,6 +104,7 @@
         <label transition:fold class="day dim">Watched on <input type="date" class="date" value={day} max={iso(new Date())} onchange={redate} /></label>
       {/if}
     </div>
+    <GuessNote id={ticket.itemId} />
     <div class="note">
       <textarea class="hand" rows="4" maxlength="1000" bind:value={note} oninput={typed} onblur={saveNote} aria-label="Your note"
         placeholder="Who were you with? What stuck with you?"></textarea>

@@ -19,6 +19,9 @@ public sealed record Message
     /// <summary>In the order they were put there.</summary>
     public List<MessageMark>? Marks { get; init; }
     public SentTitle? Sent { get; init; }
+
+    /// <summary>What the sender thinks the other will give it (<see cref="Lightcone.Web.Guess"/>).</summary>
+    public string? Guess { get; init; }
     public string? Title { get; init; }
     public string? Poster { get; init; }
 
@@ -234,7 +237,7 @@ public sealed class Messages
     /// Adds a message. The same title again, while the first is still unread, is one message with the new words:
     /// False in <c>News</c> then, as there is nothing more to tell.
     /// </summary>
-    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null, Gif? gif = null, string? swipe = null, string? scene = null)
+    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null, Gif? gif = null, string? swipe = null, string? scene = null, string? guess = null)
     {
         lock (_gate)
         {
@@ -249,7 +252,7 @@ public sealed class Messages
             }
             var again = sent == null ? null : c.Messages.FirstOrDefault(m => m.From == from && m.Sent?.Id == sent.Id && m.Party == party && c.Others(from).All(p => c.Unread(p).Contains(m)));
             var at = After(c);
-            var m = new Message { Id = Social.NewId(), From = from, Text = text, Gif = gif, Sent = sent, Title = title, Poster = poster, Party = party, Swipe = swipe, Scene = scene, At = at, Key = key };
+            var m = new Message { Id = Social.NewId(), From = from, Text = text, Gif = gif, Sent = sent, Title = title, Poster = poster, Party = party, Swipe = swipe, Scene = scene, Guess = guess ?? again?.Guess, At = at, Key = key };
             Save(c with { Messages = [.. c.Messages.Where(x => x != again).TakeLast(Most - 1), m] });
             return (m, again == null);
         }
@@ -337,6 +340,9 @@ public sealed class Messages
             return _all.Values.Any(c => c.People.Contains(accountId) && c.Messages.Any(m => m.Scene == scene && m.From == from && c.Sees(accountId, m)));
         }
     }
+
+    /// <summary>Whether a message still carries this guess.</summary>
+    public bool HasGuess(string a, string b, string guess) => Between(a, b).Messages.Any(m => m.Guess == guess);
 
     /// <summary>Whether a scene was sent to anyone, and not taken back.</summary>
     public bool HasScene(string scene)

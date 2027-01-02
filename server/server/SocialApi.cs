@@ -13,7 +13,7 @@ public sealed record PageBody(string? Bio, bool? Private, bool? HideDates, List<
 public sealed record ReviewBody(string ItemId, int? Number, int Stars, string? Text, bool Share, bool Spoiler = false, int? Points = null, int? Season = null);
 /// <param name="About">"review:…", "scene:…" or "clip:…".</param>
 public sealed record PinBody(string About, bool On);
-public sealed record SendBody(List<string>? To, string ItemId, string? Note);
+public sealed record SendBody(List<string>? To, string ItemId, string? Note, Dictionary<string, int>? Guesses = null);
 
 /// <summary>The Social tab: the feed, people and their pages, follow requests, and reviews with their tickets.</summary>
 public static class SocialApi
@@ -239,6 +239,7 @@ public static class SocialApi
                 favorites = open ? p.Favorites.Select(f => FavoriteDto(s, f)) : null,
                 shelf = open ? Shelf(s, ctx, a.Id, p) : null,
                 awards = open ? s.Awards.All.Where(x => x.To == a.Id).GroupBy(x => x.Kind).OrderByDescending(g => g.Count()).Select(g => new { kind = g.Key, count = g.Count() }) : null,
+                guesses = open ? GuessesApi.OnPage(s, a.Id, a.Id == Me(ctx).Id) : null,
                 taste = open && s.Social.Follows(Me(ctx).Id, a.Id) == true ? TasteOf(s, ctx, a.Id) : null,
             });
         });
@@ -465,6 +466,10 @@ public static class SocialApi
                     await RateAsync(item, points);
                 }
                 var r = s.Social.Put(OfShow(me.Id, item, points, season) with { Text = text, Shared = b.Share, Spoiler = b.Spoiler });
+                if (season == null)
+                {
+                    GuessesApi.Rated(s, me, item.Id, "show", item.Title, item.Year, points);
+                }
                 return Results.Ok(new { ticket = (object?)null, review = ReviewDto(s, ctx, r) });
             }
             var ticket = TicketOf(b.ItemId, b.Number);
@@ -488,6 +493,10 @@ public static class SocialApi
             if (item != null && latest)
             {
                 await RateAsync(item, points);
+            }
+            if (latest)
+            {
+                GuessesApi.Rated(s, me, ticket.ItemId, "movie", ticket.Title, ticket.Year, points);
             }
             if (!b.Share)
             {
@@ -588,7 +597,7 @@ public static class SocialApi
                 return Error("Only movies and shows can be sent.", 404);
             }
             var note = Clips.Clean(b.Note, MaxNote);
-            var sent = to.Count(x => MessagesApi.Send(s, me, x, note, title) != null);
+            var sent = to.Count(x => MessagesApi.Send(s, me, x, note, title, guess: b.Guesses != null && b.Guesses.TryGetValue(x, out var p) ? p : null) != null);
             return sent == 0 ? MessagesApi.Full() : Results.Ok(new { sent });
         });
     }

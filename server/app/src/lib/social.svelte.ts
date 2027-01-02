@@ -96,7 +96,9 @@ export type Post = { type: 'clip'; clip: Clip } | { type: 'review'; review: Revi
 /** What a post is about. */
 export const postOf = (p: Post): Clip | Review | Scene => (p.type === 'clip' ? p.clip : p.type === 'scene' ? p.scene : p.review);
 export interface Favorite { itemId: string; title: string; year?: number | null; poster?: string | null; page?: string | null }
-export interface Page { person: Person; bio: string; banner?: string | null; open: boolean; followers: number; following: number; clips?: number | null; /** Screenshots. */ shots?: number | null; reviews?: number | null; scenes?: number | null; favorites?: Favorite[] | null; shelf?: Post[] | null; awards?: { kind: string; count: number }[] | null; taste?: Taste | null }
+export interface Page { person: Person; bio: string; banner?: string | null; open: boolean; followers: number; following: number; clips?: number | null; /** Screenshots. */ shots?: number | null; reviews?: number | null; scenes?: number | null; favorites?: Favorite[] | null; shelf?: Post[] | null; awards?: { kind: string; count: number }[] | null; taste?: Taste | null; guesses?: HitRate | null }
+/** How often someone guesses what friends give a title; a hit is within half a star. `need`: so many more before others see it. */
+export interface HitRate { count: number; hits: number; spot: number; need: number; percent: number }
 export interface TasteTitle { title: string; year?: number | null; poster?: string | null; mine: number; theirs: number; page?: string | null }
 export interface Taste { common: number; /** So many more titles in common before there is a number. */ need: number; percent?: number | null; apart: TasteTitle[]; loved: TasteTitle[] }
 export interface ListTitle { itemId: string; kind: 'movie' | 'show'; title: string; year?: number | null; poster?: string | null; by: By; at: string; item?: Item | null; page?: string | null; mayRemove: boolean }
@@ -138,7 +140,7 @@ export const socialApi = {
   remove: (id: string) => del(`/api/social/reviews/${id}`),
   pin: (about: string, on: boolean) => post<{ pinned: boolean }>('/api/social/shelf', { about, on }),
   episode: (id: string, anyway = false) => get<EpisodeTalk>(`/api/social/episode?id=${encodeURIComponent(id)}${anyway ? '&anyway=true' : ''}`),
-  send: (b: { to: string[]; itemId: string; note: string }) => post<{ sent: number }>('/api/social/send', b),
+  send: (b: { to: string[]; itemId: string; note: string; guesses?: Record<string, number> }) => post<{ sent: number }>('/api/social/send', b),
 };
 
 const list = (id: string) => `/api/social/lists/${id}`;

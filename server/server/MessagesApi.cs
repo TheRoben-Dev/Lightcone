@@ -1,6 +1,6 @@
 namespace Lightcone.Web;
 
-public sealed record MessageBody(string? Text, string? ItemId, string? Key = null, Gif? Gif = null);
+public sealed record MessageBody(string? Text, string? ItemId, string? Key = null, Gif? Gif = null, int? Guess = null);
 public sealed record MessageMarkBody(string? Kind, bool On, uint? Seed);
 
 public sealed record GroupBody(List<string>? People, string? Name, bool? Muted);
@@ -220,7 +220,7 @@ public static class MessagesApi
             {
                 return Error("Write something first.");
             }
-            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null, gif: gif) is { } m ? Results.Ok(Dto(s, me, m, Messages.IsGroup(id))) : Full();
+            return Send(s, me, id, string.IsNullOrEmpty(text) ? null : text, title, b.Key is { Length: > 0 and <= 60 } ? b.Key : null, gif: gif, guess: Messages.IsGroup(id) ? null : b.Guess) is { } m ? Results.Ok(Dto(s, me, m, Messages.IsGroup(id))) : Full();
         });
 
         app.MapPost("/api/messages/{id}/seen", (HttpContext ctx, string id, SeenBody b) =>
@@ -263,7 +263,8 @@ public static class MessagesApi
 
         app.MapDelete("/api/messages/{id}/{message}", (HttpContext ctx, string id, string message) =>
         {
-            var scene = s.Messages.Between(Me(ctx).Id, id).Messages.FirstOrDefault(m => m.Id == message)?.Scene;
+            var was = s.Messages.Between(Me(ctx).Id, id).Messages.FirstOrDefault(m => m.Id == message);
+            var scene = was?.Scene;
             if (!s.Messages.Remove(Me(ctx).Id, id, message))
             {
                 return Error("That message isn't here any more.", 404);
@@ -271,6 +272,10 @@ public static class MessagesApi
             if (scene != null && s.Scenes.Get(scene) is { Shared: false } && !s.Messages.HasScene(scene))
             {
                 s.Scenes.Remove(scene);
+            }
+            if (was?.Guess is { } guess && !s.Messages.HasGuess(Me(ctx).Id, id, guess))
+            {
+                s.Guesses.Withdraw(guess);
             }
             TellAll(s, s.Messages.Between(Me(ctx).Id, id));
             return Results.Ok();
@@ -291,7 +296,7 @@ public static class MessagesApi
     }
 
     /// <summary>Puts it in the chat and on their devices. Null when too much of this person's waits unread there already.</summary>
-    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, Gif? gif = null, string? swipe = null, Scene? scene = null)
+    internal static Message? Send(ServerContext s, Account me, string to, string? text, TitleToSend? title, string? key = null, string? party = null, Gif? gif = null, string? swipe = null, Scene? scene = null, int? guess = null)
     {
         var c = s.Messages.Between(me.Id, to);
         var others = c.Others(me.Id).ToList();
@@ -306,7 +311,9 @@ public static class MessagesApi
         {
             return null;
         }
-        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, scene?.Title ?? title?.Title, scene?.PosterUrl ?? title?.Poster, key, party, gif, swipe, scene?.Id);
+        // A guess is between two people.
+        var guessed = title == null || party != null || group ? null : GuessesApi.Make(s, me, to, title, guess);
+        var (m, news) = s.Messages.Add(me.Id, to, text, title?.Sent, scene?.Title ?? title?.Title, scene?.PosterUrl ?? title?.Poster, key, party, gif, swipe, scene?.Id, guessed?.Id);
         TellAll(s, c, m);
         foreach (var other in others.Where(o => !c.Muted.Contains(o)))
         {
@@ -349,6 +356,8 @@ public static class MessagesApi
             Tell(s, p, c.Other(p), m);
         }
     }
+
+    internal static void TellBoth(ServerContext s, string a, string b) => TellAll(s, s.Messages.Between(a, b));
 
     /// <summary>Someone who has the chat open reads it at once, and needs no notification.</summary>
     private static async Task PushUnreadAsync(ServerContext s, string chat, string to, string id, PushMessage push)
@@ -418,6 +427,7 @@ public static class MessagesApi
             url = "/item/" + Uri.EscapeDataString(SocialApi.Here(t.Id, t.Kind, m.Title ?? "", t.Year)?.Id ?? t.Id),
         },
         scene = m.Scene != null && s.Scenes.Get(m.Scene) is { } x && ScenesApi.MaySee(s, me, x) ? ScenesApi.Brief(me, x) : null,
+        guess = m.Guess == null ? null : GuessesApi.Dto(s, me, m.Guess),
         // Whether it can still be joined.
         party = m.Party == null ? null : new { id = m.Party, open = s.Parties.Read(m.Party, me.Id, _ => true) },
         swipe = m.Swipe == null ? null : new { id = m.Swipe, open = s.Swipes.Read(m.Swipe, me.Id, x => x.Party == null) },

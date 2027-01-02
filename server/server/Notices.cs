@@ -7,7 +7,7 @@ public sealed record Notice
 {
     public required string Id { get; init; }
 
-    /// <summary>follow, accepted, like, comment, reply, mention, award, tagged, helper, listed, listfollow, ready, declined, joined, upload, report (a problem while watching, for admins), fixed (the one they reported), poll (the result is in), pollnew, pollsoon, wish (someone asked for a title) or checkup (broken files in the library).</summary>
+    /// <summary>follow, accepted, guess (a friend rated what you guessed they would), like, comment, reply, mention, award, tagged, helper, listed, listfollow, ready, declined, joined, upload, report (a problem while watching, for admins), fixed (the one they reported), poll (the result is in), pollnew, pollsoon, wish (someone asked for a title) or checkup (broken files in the library).</summary>
     public required string Kind { get; init; }
 
     /// <summary>"clip:…", "review:…" or a request's id. The same kind about the same thing is one line with more people.</summary>

@@ -3,6 +3,7 @@ import { del, post } from './api';
 import { fresh } from './cache';
 import { live } from './live';
 import type { Gif } from './gifs.svelte';
+import type { Guessed } from './guesses';
 import type { Throw } from './houseKinds';
 import { app } from './store.svelte';
 import type { By, SceneCard } from './social.svelte';
@@ -16,12 +17,12 @@ export interface Happened { kind: 'made' | 'added' | 'left' | 'removed' | 'named
 export const MOST = 12;
 /** `who`: names. */
 export interface Mark { kind: Throw; mine: boolean; count: number; who?: string[] }
-export interface Message { id: string; mine: boolean; /** Who wrote it, in a group. */ from?: By | null; event?: Happened | null; text?: string | null; gif?: Gif | null; marks?: Mark[]; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; /** An invitation to swipe for a title. */ swipe?: { id: string; open: boolean } | null; scene?: SceneCard | null }
+export interface Message { id: string; mine: boolean; /** Who wrote it, in a group. */ from?: By | null; event?: Happened | null; text?: string | null; gif?: Gif | null; marks?: Mark[]; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; /** An invitation to swipe for a title. */ swipe?: { id: string; open: boolean } | null; scene?: SceneCard | null; /** What the sender thinks the other will give the title. */ guess?: Guessed | null }
 export interface ChatLine { with: With; unread: number; mine: boolean; /** In a group, the first name of who wrote it. */ from?: string | null; event?: Happened | null; text?: string | null; gif?: boolean; swipe?: boolean; title?: string | null; at: string }
 /** The latest messages with someone, oldest first. `may`: you follow each other, so you can write. */
 export interface Chat { with: With; may: boolean; more: boolean; messages: Message[] }
 /** What's written or picked but not sent yet. */
-export interface Draft { text: string; item?: { id: string; title: string; kind: 'movie' | 'show'; year?: number | null; poster?: string | null } | null }
+export interface Draft { text: string; item?: { id: string; title: string; kind: 'movie' | 'show'; year?: number | null; poster?: string | null } | null; guess?: number }
 
 /** `message`: what was written. Without one, something else about the chat changed: read, or deleted. */
 export interface News { with: string; message: Message | null }
@@ -32,7 +33,7 @@ const at = (id: string) => `/api/messages/${encodeURIComponent(id)}`;
 export const messagesApi = {
   path: at,
   before: (id: string, message: string) => `${at(id)}?before=${encodeURIComponent(message)}`,
-  send: (id: string, b: { text: string; itemId?: string; gif?: Gif; /** The same one tried again is still one message. */ key: string }) => post<Message>(at(id), b, 15_000),
+  send: (id: string, b: { text: string; itemId?: string; guess?: number; gif?: Gif; /** The same one tried again is still one message. */ key: string }) => post<Message>(at(id), b, 15_000),
   see: (id: string, until: string) => post(`${at(id)}/seen`, { until }),
   mark: (id: string, message: string, b: { kind: Throw; on: boolean; seed: number }) => post<{ marks: Mark[] }>(`${at(id)}/${encodeURIComponent(message)}/mark`, b, 15_000),
   remove: (id: string, message: string) => del(`${at(id)}/${encodeURIComponent(message)}`),

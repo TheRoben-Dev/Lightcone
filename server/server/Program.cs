@@ -84,7 +84,7 @@ var googleCast = new GoogleCast(opts, hostHelper, http)
     Settle = discover.SettleAsync,
     Heard = (account, device, item, position, duration, state) => WatchingApi.Heard(ctxs!, account, device, item, position, duration, state, cast: true),
 };
-ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Swipes(), new Live(), new Watching(), discover,
+ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Guesses(Path.Combine(opts.DataDir, "guesses.json")), new Parties(), new Swipes(), new Live(), new Watching(), discover,
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Reports(Path.Combine(opts.DataDir, "reports.json")), new Space(jellyfin, accounts),
     new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new Marks(Path.Combine(opts.DataDir, "film-marks.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")), new Scenes(opts.DataDir),
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)),
@@ -679,6 +679,7 @@ app.MapPut("/api/memories", async (MemoryBody b) =>
     if ((b.Points ?? b.Stars * 2) is { } points && latest)
     {
         await RateOnServer(b.Id, Lightcone.Host.Cinema.Rating.Clamp(points));
+        GuessesApi.Rated(ctxs, Cur.Account, t.ItemId, "movie", t.Title, t.Year, t.Score);
     }
     social.Follow(Cur.Account.Id, t);
     return Results.Ok(TicketDto(t));
@@ -714,6 +715,11 @@ app.MapPost("/api/rate", async (RateBody b) =>
     if (Cur.Host.Tickets.Of(b.Id) is { } rated)
     {
         social.Follow(Cur.Account.Id, rated);
+        GuessesApi.Rated(ctxs, Cur.Account, rated.ItemId, "movie", rated.Title, rated.Year, points);
+    }
+    else if (season == null && Cur.Host.Library.Find(b.Id) is { Kind: MediaKind.Movie or MediaKind.Show } plain)
+    {
+        GuessesApi.Rated(ctxs, Cur.Account, plain.Id, plain.Kind == MediaKind.Show ? "show" : "movie", plain.Title, plain.Year, points);
     }
     return Results.Ok(Cur.Host.Tickets.Of(b.Id) is { } t ? TicketDto(t) : null);
 });
