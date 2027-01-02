@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Server: the KLIPY key that turns on GIFs in watch parties. Tried from here, as it is pages that use it.
+  // Settings › Server: the KLIPY key that turns on GIFs in Messages and watch parties. Tried from here, as it is pages that use it.
   import { appear } from '../lib/motion';
   import { del, post } from '../lib/api';
   import { gifs } from '../lib/gifs.svelte';
@@ -30,17 +30,17 @@
   }
 </script>
 
-<h3>GIFs in watch parties</h3>
+<h3>GIFs</h3>
 <div class="group panel">
   {#if gifs.key}
     <div in:appear class="srow">
       <span class="ico ok"><Icon name="check" size={18} /></span>
-      <span class="stext"><span>KLIPY connected</span><span class="dim small">People can search for GIFs in a watch party’s chat.</span></span>
+      <span class="stext"><span>KLIPY connected</span><span class="dim small">People can send GIFs in Messages and in watch parties.</span></span>
       <button class="btn ghost small" onclick={remove}>Disconnect</button>
     </div>
   {:else if gifs.key === null}
     <form in:appear onsubmit={save}>
-      <p>Paste a free KLIPY key and the chat in watch parties gets a GIF button. Searches and pictures go straight between each person’s browser and KLIPY.</p>
+      <p>Paste a free KLIPY key and Messages and the chat in watch parties get a GIF button. Searches and pictures go straight between each person’s browser and KLIPY.</p>
       <ol class="dim">
         <li><span>Log in at</span> <a href="https://partner.klipy.com/" target="_blank" rel="noopener" translate="no">partner.klipy.com</a></li>
         <li>Open API Keys and add a platform.</li>
