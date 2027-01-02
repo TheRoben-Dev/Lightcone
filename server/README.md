@@ -93,7 +93,9 @@ lightcone-server status | setup-code | pair | reset-password <user> | logs [help
 lightcone-server restart | update | backup [file] | restore <file> | uninstall [--purge]
 ```
 
-Updates also run from Settings › Updates; a version that doesn't start is rolled back.
+Updates also run from Settings › Updates; a version that doesn't start is rolled back. Updates are
+found through `versions.json` on the `server-install` release, which each release refreshes; GitHub's API, with its
+60 requests an hour per network, is only used when that file can't be read.
 
 ## How it fits together
 

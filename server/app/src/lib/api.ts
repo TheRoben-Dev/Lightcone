@@ -384,6 +384,8 @@ export interface UpdateInfo {
   install: string;
   checkedAt?: string | null;
   error?: string | null;
+  /** When GitHub answers again, if this network asked it too often. */
+  retryAt?: string | null;
 }
 
 // Settings mirror Lightcone's settings.json (camelCase over the wire).
