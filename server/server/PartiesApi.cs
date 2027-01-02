@@ -5,9 +5,11 @@ using Lightcone.Host.Library;
 namespace Lightcone.Web;
 
 public sealed record PartyBody(string? ItemId, List<string>? People, double? Position);
-public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, bool? Apart, int? Since);
+public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, bool? Apart, int? Since, string? Notes);
 public sealed record PartyDoBody(string? What, double? Position, string? ItemId, int? From, bool? ByItself, bool? HostOnly);
-public sealed record PartySayBody(string? Text);
+public sealed record PartySayBody(string? Text, Gif? Gif);
+public sealed record PartyMarkBody(int Seq, string? Kind, bool On);
+public sealed record PartyThrowBody(string? Kind, uint? Seed);
 
 /// <summary>Watch parties (<see cref="Parties"/>): starting one, asking people, and what the players say and hear.</summary>
 public static class PartiesApi
@@ -127,7 +129,7 @@ public static class PartiesApi
         app.MapPost("/api/parties/{id}/report", (HttpContext ctx, string id, PartyReportBody b) =>
         {
             var me = Me(ctx);
-            if (!s.Parties.Report(id, me.Id, Device(ctx), new(b.Ready, b.Jump, b.Position, b.Ended == true, b.Apart == true)))
+            if (!s.Parties.Report(id, me.Id, Device(ctx), new(b.Ready, b.Jump, b.Position, b.Ended == true, b.Apart == true, Clips.Clean(b.Notes, 120))))
             {
                 var there = s.Parties.Read(id, me.Id, p => p.Member(me.Id) == null ? "out" : "moved");
                 return there == "moved" ? Error("You’re watching this party on another device now.", 409) : Error(Over, there == null ? 404 : 410);
@@ -174,11 +176,32 @@ public static class PartiesApi
         app.MapPost("/api/parties/{id}/say", (HttpContext ctx, string id, PartySayBody b) =>
         {
             var text = b.Text?.Trim();
-            if (string.IsNullOrEmpty(text) || text.Length > Parties.MaxText)
+            var gif = Gifs.Check(b.Gif);
+            if (string.IsNullOrEmpty(text) && gif == null || text?.Length > Parties.MaxText)
             {
                 return Error(string.IsNullOrEmpty(text) ? "Write something first." : $"Keep it under {Parties.MaxText} characters.");
             }
-            return s.Parties.Say(id, Me(ctx).Id, text) ? Results.Ok(State(s, Me(ctx), id, 0)) : Error(Over, 410);
+            return s.Parties.Say(id, Me(ctx).Id, string.IsNullOrEmpty(text) ? null : text, gif) ? Results.Ok(State(s, Me(ctx), id, 0)) : Error(Over, 410);
+        });
+
+        app.MapPost("/api/parties/{id}/mark", (HttpContext ctx, string id, PartyMarkBody b) =>
+        {
+            s.Parties.Mark(id, Me(ctx).Id, b.Seq, b.Kind ?? "", b.On);
+            return State(s, Me(ctx), id, 0) is { } p ? Results.Ok(p) : Error(Over, 410);
+        });
+
+        // Goes straight to the others' pictures, and is kept nowhere. Too many at once are let go without a word.
+        app.MapPost("/api/parties/{id}/throw", (HttpContext ctx, string id, PartyThrowBody b) =>
+        {
+            var me = Me(ctx);
+            if (s.Parties.Throw(id, me.Id, b.Kind ?? "") is { } t)
+            {
+                foreach (var to in t.To)
+                {
+                    s.Live.Send(to, "throw", _ => new { id, kind = b.Kind, who = me.Id, name = me.Name, seed = b.Seed ?? 0, house = t.House });
+                }
+            }
+            return Results.Ok();
         });
 
         // Also sent by a page that is closing, which can only POST.
@@ -254,7 +277,7 @@ public static class PartiesApi
                 p.Title, p.Host, Invited = p.Invited.Where(x => p.Member(x) == null).ToList(),
                 Members = p.Members.Select(m => (m.Id, Here: p.IsHere(m, now), Ready: p.IsReady(m))).ToList(),
                 Lines = since < 0 ? p.Lines.TakeLast(-since).ToList() : p.Lines.Where(l => l.Seq > since).ToList(),
-                p.Last, p.HostOnly, p.Rev, p.Jump, p.Playing, p.Running, p.Started, p.Ended, p.Stay, p.Position, p.At, Waiting = waiting, Now = now,
+                Marks = p.Marks.ToList(), p.Last, p.HostOnly, p.Rev, p.Jump, p.Playing, p.Running, p.Started, p.Ended, p.Stay, p.Position, p.At, Waiting = waiting, Now = now,
             };
         });
         if (got == null)
@@ -274,7 +297,9 @@ public static class PartiesApi
             members = got.Members.Select(m => new { who = SocialApi.By(s, m.Id), here = m.Here, ready = m.Ready }),
             invited = got.Invited.Select(x => SocialApi.By(s, x)),
             last = got.Last == null ? null : new { got.Last.No, who = SocialApi.By(s, got.Last.Who), got.Last.What, got.Last.Position },
-            lines = got.Lines.Select(l => new { l.Seq, who = SocialApi.By(s, l.Who), mine = l.Who == me.Id, l.Text, @event = l.Event, at = l.At }),
+            lines = got.Lines.Select(l => new { l.Seq, who = SocialApi.By(s, l.Who), mine = l.Who == me.Id, l.Text, l.Gif, @event = l.Event, at = l.At }),
+            // All of them every time, as they also come to lines said long ago.
+            marks = got.Marks.GroupBy(m => (m.Seq, m.Kind)).Select(g => new { g.Key.Seq, g.Key.Kind, who = g.Select(m => m.Who) }),
         };
     }
 }

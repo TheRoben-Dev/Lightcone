@@ -2,6 +2,7 @@
   // An admin picks titles to ask everyone about: each with the room it takes and how much it is watched.
   import { app } from '../lib/store.svelte';
   import { notices, pollApi, type SpaceTitle } from '../lib/notices.svelte';
+  import { ballot } from '../lib/places';
   import { appear, flow, fold } from '../lib/motion';
   import { fmtBytes } from '../lib/uploads.svelte';
   import Cover from './Cover.svelte';
@@ -17,7 +18,7 @@
   let q = $state('');
   let sort = $state<'size' | 'never' | 'last'>('size');
   let message = $state('');
-  let days = $state<number | null>(7);
+  let days = $state(7);
   let shown = $state(40);
   let busy = $state(false);
 
@@ -50,7 +51,7 @@
       notices.put(await pollApi.ask(picked, message, days));
       notices.asking = false;
       app.notify('Sent to everyone.', 'good');
-      app.notices = true;
+      app.navigate(ballot.path);
     } catch (e) {
       app.notify((e as Error).message, 'error');
     } finally {
@@ -85,7 +86,7 @@
     <div transition:fold class="send">
       <input class="input" maxlength="300" placeholder="Say something about it. Optional." aria-label="Message" bind:value={message} />
       <div class="chips" role="radiogroup" aria-label="Open for">
-        {#each [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [null, 'Until I close it']] as const as [d, label]}<button class="chip" role="radio" aria-checked={days === d} class:on={days === d} onclick={() => (days = d)}>{label}</button>{/each}
+        {#each [[1, '1 day'], [3, '3 days'], [7, '1 week'], [14, '2 weeks']] as const as [d, label]}<button class="chip" role="radio" aria-checked={days === d} class:on={days === d} onclick={() => (days = d)}>{label}</button>{/each}
       </div>
       <div class="go"><span><b>{picked.length === 1 ? '1 title' : `${picked.length} titles`}</b><span class="dim">{fmtBytes(size)}</span></span><button class="btn primary" disabled={busy} onclick={send}>Send to everyone</button></div>
     </div>

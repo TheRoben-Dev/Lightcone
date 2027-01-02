@@ -9,7 +9,8 @@ namespace Lightcone.Web;
 public sealed record SpaceTitle(string Id, string Title, int? Year, string Kind, long Size, int Episodes, int People, int Midway, int Plays, DateTime? Last, DateTime? Added, bool Removed = false);
 
 /// <param name="Votes">Per account: the titles they can do without. An empty list keeps everything.</param>
-public sealed record Poll(string Id, string By, string? Message, DateTime Asked, DateTime? Ends, DateTime? Closed, List<SpaceTitle> Options, Dictionary<string, List<string>> Votes)
+/// <param name="Reminded">Everyone was told that it ends within a day. That happens once, or again when more time moved that day.</param>
+public sealed record Poll(string Id, string By, string? Message, DateTime Asked, DateTime? Ends, DateTime? Closed, List<SpaceTitle> Options, Dictionary<string, List<string>> Votes, bool Reminded = false)
 {
     public bool IsOpen => Closed == null && (Ends == null || Ends > DateTime.UtcNow);
 }
@@ -18,6 +19,7 @@ public sealed record Poll(string Id, string By, string? Message, DateTime Asked,
 public sealed class Polls
 {
     public const int MostOptions = 12;
+    public const int UsualDays = 7;
     private readonly string _file;
     private readonly object _gate = new();
     private readonly List<Poll> _all;
@@ -33,6 +35,8 @@ public sealed class Polls
         {
             _all = [];
         }
+        // Polls used to be able to stay open until someone closed them. Now every poll has an end, and those get a week from today.
+        Change(p => p.Closed == null && p.Ends == null, p => p with { Ends = DateTime.UtcNow.AddDays(UsualDays) });
     }
 
     /// <summary>Newest first.</summary>
@@ -56,7 +60,7 @@ public sealed class Polls
             {
                 return null;
             }
-            var poll = new Poll(Social.NewId(), by, message, DateTime.UtcNow, ends, null, options.Take(MostOptions).ToList(), []);
+            var poll = new Poll(Social.NewId(), by, message, DateTime.UtcNow, ends ?? DateTime.UtcNow.AddDays(UsualDays), null, options.Take(MostOptions).ToList(), []);
             _all.Add(poll);
             _all.RemoveAll(p => !p.IsOpen && p.Asked < DateTime.UtcNow.AddDays(-365));
             Json.Save(_file, _all);
@@ -66,6 +70,15 @@ public sealed class Polls
 
     public Poll? Vote(string id, string accountId, IReadOnlyCollection<string> titles) =>
         Change(p => p.Id == id && p.IsOpen, p => p with { Votes = new(p.Votes) { [accountId] = p.Options.Where(o => !o.Removed && titles.Contains(o.Id)).Select(o => o.Id).ToList() } });
+
+    /// <summary>More time for a poll that is still open. The reminder moves along with the end.</summary>
+    public Poll? Extend(string id, int days) => Change(p => p.Id == id && p.IsOpen, p => p.Ends!.Value.AddDays(days) is var end
+        ? p with { Ends = end, Reminded = p.Reminded && end - DateTime.UtcNow <= TimeSpan.FromDays(1) } : p);
+
+    /// <summary>The poll that has a day left, once, for a word to everyone. Not for one that runs a day or less. It is saved before anyone is told, so a restart can't tell them twice.</summary>
+    public Poll? LastDay(DateTime now) => Change(
+        p => p is { Closed: null, Reminded: false, Ends: { } end } && end > now && end - now <= TimeSpan.FromDays(1) && end - p.Asked > TimeSpan.FromDays(1),
+        p => p with { Reminded = true });
 
     public Poll? Close(string id) => Change(p => p.Id == id && p.Closed == null, p => p with { Closed = p.Ends < DateTime.UtcNow ? p.Ends : DateTime.UtcNow });
 

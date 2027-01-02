@@ -27,6 +27,7 @@ function parse(at = location.pathname + location.search): Route {
   if (seg[0] === 'messages') return { name: 'messages', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'requests') return { name: 'ballot', params: {}, query }; // what it was called before
   if (seg[0] === 'anime') return { name: 'anime', params: { section: seg[1] ?? '', pick: decodeURIComponent(seg.slice(2).join('/')) }, query };
   return { name: seg[0], params: {}, query };
 }
@@ -70,6 +71,8 @@ class AppState {
   search = $state('');
   /** The notifications pop-up is open. */
   notices = $state(false);
+  /** The menu on your own name is open. */
+  mine = $state(false);
   /** The messages pop-up: null while it is closed, '' for the list, or the id of who you're writing with. */
   chat = $state<string | null>(null);
   controller = $state(false);

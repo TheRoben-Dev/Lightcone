@@ -21,6 +21,7 @@
   import TmdbCredit from '../components/TmdbCredit.svelte';
   import ClipsPane from '../components/panes/ClipsPane.svelte';
   import TvAppPane from '../components/panes/TvAppPane.svelte';
+  import { updates } from '../lib/updates.svelte';
   import { tv } from '../lib/tv';
   import { clock } from '../lib/i18n.svelte';
 
@@ -177,14 +178,14 @@
   }
 
   // ---- updates ----
-  let upd = $state<UpdateInfo | null>(null);
+  const upd = $derived<UpdateInfo | null>(updates.info);
   let updating = $state(false);
   $effect(() => {
-    if (active === 'updates') api.update().then((u) => (upd = u));
+    if (active === 'updates') void updates.refresh();
   });
   async function checkNow() {
-    upd = await api.update(true);
-    if (!upd.available && !upd.error) app.notify('Lightcone Server is up to date.', 'good');
+    const now = (updates.info = await api.update(true));
+    if (!now.available && !now.error) app.notify('Lightcone Server is up to date.', 'good');
   }
   async function install() {
     updating = true;
@@ -252,6 +253,7 @@
         <button class="item" class:on={active === p.id} onclick={() => open(p.id)}>
           <span class="ico"><Icon name={p.icon} size={19} /></span>
           <span class="label">{p.label}</span>
+          {#if p.id === 'updates' && updates.ready}<span in:appear class="tag">Update ready</span>{/if}
           {#if app.size !== 'regular'}<span transition:fold class="chev dim"><Icon name="forward" size={16} /></span>{/if}
         </button>
       {/each}

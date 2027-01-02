@@ -3,7 +3,7 @@
   // controls and gestures on top. Styled subtitles render with libass (JASSUB) or the PGS renderer,
   // so nothing is burned in. Picture in Picture and AirPlay come from Safari itself.
   import { sideways } from '../lib/sideways';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Hls from 'hls.js';
   import JASSUB from 'jassub';
   import jassubWorker from 'jassub/dist/jassub-worker.js?url';
@@ -30,6 +30,9 @@
   import { room } from '../lib/party.svelte';
   import PartyPanel from '../components/PartyPanel.svelte';
   import PartyBubbles from '../components/PartyBubbles.svelte';
+  import HouseShow from '../components/HouseShow.svelte';
+  import HouseRow from '../components/HouseRow.svelte';
+  import { KINDS } from '../lib/house';
   let canCast = $state(false);
   let casting = $state(false);
   let castOn = false;
@@ -140,8 +143,8 @@
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
 
   // ---------------- watch party ----------------
-  // Everyone's player follows the party's clock (lib/party): a little off, it plays a few percent faster
-  // or slower; far off, it jumps. What is pressed here goes to the party first, and comes back to all.
+  // Everyone's player follows the party's clock (lib/party): clearly off, it plays a few percent faster or
+  // slower for a while; far off, it jumps. What is pressed here goes to the party first, and comes back to all.
 
   /** We paused it, so its pause event isn't someone pressing pause. */
   let holding = false;
@@ -149,8 +152,12 @@
   let blocked = $state(false);
   /** Loading for a reason of our own (another sound track, say): the others don't wait. */
   let apart = false;
+  /** Finding out whether it may play. */
+  let asking = false;
   let unready = 0;
-  let wentAt = 0;
+  /** A stream was asked for and isn't there yet. */
+  let starting = false;
+  let wentAt = -1e9;
   /** How long a stream takes to start over, to land where the party will be by then. */
   let lead = 2;
   let count = $state(0);
@@ -159,14 +166,14 @@
   const off = () => offset + video.currentTime - room.place();
   /** The picture can go on from where the party is. */
   function fits(): boolean {
-    return !!res && !loading && !restarting && !blocked && !video.seeking && video.readyState >= 3 && (room.p?.ended || video.ended || Math.abs(off()) < 1.6);
+    return !!res && !starting && !restarting && !blocked && !video.seeking && video.readyState >= 3 && (room.p?.ended || video.ended || Math.abs(off()) < (room.run ? 3.5 : 1.6));
   }
   function status() {
     if (fits()) unready = 0;
     else unready ||= performance.now();
     if (!unready) apart = false;
     // A hiccup too short to see stops nobody.
-    const ready = !unready || (!!room.p?.running && performance.now() - unready < 700);
+    const ready = !unready || (!!room.p?.running && performance.now() - unready < 1000);
     return { ready, position: offset + (video?.currentTime ?? 0), ended: !!video?.ended, apart };
   }
   function pauseHere() {
@@ -178,31 +185,89 @@
     video.play().then(() => (blocked = false), (e) => { if ((e as Error).name === 'NotAllowedError') blocked = true; });
   }
   function tune(r: number) {
-    if (!native && video.playbackRate !== r) video.playbackRate = r;
+    if (native || video.playbackRate === r) return;
+    video.playbackRate = r;
+    if (r !== 1) room.stats.tuned++;
   }
-  function goTo(t: number) {
-    if (performance.now() - wentAt < 1500) return;
+  /** How far off the last looks were: one look alone says little. */
+  let looks: number[] = [];
+  let tunedAt = -1e9;
+  /** What a jump costs here: the party has gone that much further when the picture is back. */
+  let cost = 0.25;
+  let pause = 3000;
+  let landed = true;
+  const middle = (n: number) => looks.slice(-n).sort((a, b) => a - b)[n >> 1];
+  function goTo(t: number, wait = 1500) {
+    if (performance.now() - wentAt < wait) return false;
     wentAt = performance.now();
+    looks = [];
     void go(t);
+    return true;
   }
+  function jump() {
+    const since = performance.now() - wentAt;
+    if (!goTo(room.place() + (remade(room.place()) ? lead : cost), pause)) return;
+    // Jumping over and over is worse than being behind: each one soon after another waits longer.
+    pause = since < 60_000 ? Math.min(30_000, pause * 2) : 3000;
+    landed = false;
+    room.stats.jumps++;
+  }
+  /**
+   * Nobody notices a quarter of a second between two homes, but everybody hears a player that keeps adjusting
+   * itself: in Safari each change of speed breaks up the sound. So it plays at its own pace until it is clearly
+   * off, then makes up for that in one go at one steady speed.
+   */
   function follow() {
     const p = room.p;
     if (!together || !p || !res || restarting || !video || p.item?.id !== id) return;
+    // (WebKit can say it waits and never that it goes on.)
+    if (loading && !starting && video.readyState >= 3 && !video.seeking) loading = false;
     count = p.running && !room.run && p.at - room.clock() > 400 ? Math.ceil((p.at - room.clock()) / 1000) : 0;
     if (p.ended || (video.ended && p.running)) return;
     if (!room.run) {
       tune(1);
+      looks = [];
+      if (asking) return;
       if (!video.paused) pauseHere();
-      if (Math.abs(off()) > 0.35 && !video.seeking && scrubbing == null) goTo(room.place());
+      if (Math.abs(off()) > 0.5 && !video.seeking && scrubbing == null) goTo(room.place());
       return;
     }
     if (blocked || video.seeking) return;
     const by = off();
-    // Ahead by a moment: stand still until the others are here.
-    if (by > 0.8 && by < 6) return void (video.paused || pauseHere());
-    if (video.paused && !(holding && by > 0.15)) playHere();
-    if (by < -1.2 || by >= 6) goTo(room.place() + (remade(room.place()) ? lead : 0.25));
-    else tune(Math.abs(by) < 0.05 ? 1 : 1 - Math.max(-0.08, Math.min(0.08, by * 0.4)));
+    if (by > 0.8 && by < 6) {
+      // Ahead by a moment: stand still until the others are here.
+      looks = [];
+      if (!video.paused) pauseHere();
+      return;
+    }
+    if (video.paused) {
+      looks = [];
+      if (!(holding && by > 0.15)) playHere();
+    }
+    if (by >= 6 || by < -6) return jump();
+    if (video.readyState < 3) return void (looks = []);
+    looks.push(by);
+    if (looks.length > 10) looks.shift();
+    if (video.playbackRate !== 1) {
+      const now = middle(3);
+      if (looks.length >= 3 && (video.playbackRate > 1 ? now > -0.04 : now < 0.04)) {
+        tune(1);
+        looks = [];
+        tunedAt = performance.now();
+      }
+      return;
+    }
+    if (looks.length < 10) return;
+    const far = middle(10);
+    if (!landed) {
+      landed = true;
+      cost = Math.max(0.1, Math.min(4, cost - far));
+    }
+    if (far < -3) jump();
+    else if (Math.abs(far) > 0.9 || (Math.abs(far) > 0.3 && performance.now() - tunedAt > 20_000)) {
+      looks = [];
+      tune(far < -0.9 ? 1.1 : far < 0 ? 1.05 : 0.95);
+    }
   }
   /** That place isn't in the stream yet: it would have to start over there. */
   function remade(t: number): boolean {
@@ -241,7 +306,7 @@
     if (tv.on) {
       focus.player = {
         shown: () => (controls && !intro) || !!recap || still,
-        show: poke,
+        show: () => poke(),
         hide: () => { if (!paused) controls = false; },
         toggle,
         skip: (d) => skip(d < 0 ? -(app.settings?.seekBack ?? 10) : app.settings?.seekForward ?? 30),
@@ -261,7 +326,15 @@
         return;
       }
       const typing = (e.target as HTMLElement | null)?.closest?.('input, textarea');
+      if (e.key === 'Shift') return;
       if (typing || sheet || casting || recap || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Shift and a number throws something, and the controls stay away.
+      const nr = together && e.shiftKey ? /^Digit([1-5])$/.exec(e.code) : null;
+      if (nr) {
+        e.preventDefault();
+        if (!e.repeat) room.throw(KINDS[Number(nr[1]) - 1]);
+        return;
+      }
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       // Space on a focused button presses that button.
       const onButton = document.activeElement instanceof HTMLButtonElement && document.activeElement.matches(':focus-visible');
@@ -401,6 +474,7 @@
 
   async function startStream(start: number, audio?: number | null) {
     loading = true;
+    starting = true;
     const first = !res || !!trailer;
     const keepSub = subIndex;
     firstFrame = false;
@@ -417,6 +491,7 @@
       audioDelay = r.choice?.audioDelay ?? 0;
     }
     local = 0;
+    starting = false;
     // A remux begins at the keyframe before the asked moment: go on to the moment itself.
     const ahead = r.mode === 'direct' || r.mode === 'server' ? start : Math.max(0, start - r.offset);
     if (r.mode !== 'direct' && r.mode !== 'server') local = ahead;
@@ -442,9 +517,13 @@
       video.addEventListener('canplay', () => { if (!first) lead = Math.min(8, Math.max(0.5, (performance.now() - began) / 1000)); follow(); }, { once: true });
       // Asks for the sound now, so the browser lets it start by itself later.
       if (!room.run) {
-        const may = video.play();
-        pauseHere();
-        may.catch((e) => { if ((e as Error).name === 'NotAllowedError') blocked = true; });
+        // (It has to get its answer: paused before that, Safari never says that it needs a tap.)
+        asking = true;
+        holding = true;
+        video.play().then(() => (blocked = false), (e) => { if ((e as Error).name === 'NotAllowedError') blocked = true; }).finally(() => {
+          asking = false;
+          if (!room.run) pauseHere();
+        });
       } else playHere();
     } else {
       try {
@@ -660,7 +739,7 @@
     if (!res) return;
     t = Math.max(0, Math.min(duration - 2, t));
     if (!together) return go(t);
-    wentAt = 0;
+    wentAt = -1e9;
     await room.act('seek', { position: t });
   }
   async function go(t: number) {
@@ -684,12 +763,29 @@
     }
   }
 
-  function poke() {
+  /** Shows the controls, for a moment: a remote or a finger needs longer than a mouse, which brings them back by moving. */
+  function poke(ms = 3200) {
+    linger = ms;
     controls = true;
+    rest();
+  }
+  let linger = 3200;
+  const busy = $derived(stopped || !!sheet || scrubbing != null);
+  function rest(ms = linger) {
     clearTimeout(hideTimer);
-    hideTimer = window.setTimeout(() => {
-      if ((!video?.paused || (together && room.p!.playing)) && !sheet && scrubbing == null) controls = false;
-    }, 3200);
+    hideTimer = window.setTimeout(() => { if (!busy) controls = false; }, ms);
+  }
+  // The film goes on, or a menu closed: nothing else would put them away.
+  $effect(() => {
+    if (!busy) untrack(() => controls && rest(tv.on || !matchMedia('(hover: hover)').matches ? 3200 : 1400));
+  });
+  let mouse = '';
+  function onMouse(e: PointerEvent) {
+    // Browsers also report a move when only the page under a resting cursor changed.
+    const at = `${e.screenX} ${e.screenY}`;
+    if (e.pointerType !== 'mouse' || at === mouse) return;
+    mouse = at;
+    poke((e.target as Element).closest?.('.topbar, .bottom, .center button, .sheet, .upnext') ? 3200 : 1400);
   }
 
   function close() {
@@ -1131,7 +1227,7 @@
     }
   }
 
-  const shortcuts: [string, string][] = [
+  const shortcuts = $derived<[string, string][]>([
     ['Space or K', 'Play or pause'],
     ['← → or J L', 'Skip back or forward'],
     ['Page Up, Page Down', 'Chapter back or forward'],
@@ -1142,8 +1238,9 @@
     ['C', 'Subtitles on or off'],
     ['< >', 'Slower or faster'],
     ['N', 'Next episode'],
+    ...(party ? ([['Shift and 1 to 5', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
     ['Esc', 'Leave full screen, then the player'],
-  ];
+  ]);
   function toggleSubs() {
     if (subIndex != null) pickSub(null);
     else {
@@ -1194,7 +1291,8 @@
   bind:this={stage}
   bind:clientWidth={sw}
   bind:clientHeight={sh}
-  onpointermove={(e) => { if (e.pointerType === 'mouse') poke(); }}
+  onpointermove={onMouse}
+  onpointerleave={(e) => { if (e.pointerType === 'mouse') rest(150); }}
   onpointerdowncapture={() => (session.run = 0)}
   onwheel={(e) => { if (!sheet) changeVolume(e.deltaY < 0 ? 0.05 : -0.05); }}
   role="application"
@@ -1210,7 +1308,7 @@
     preload="auto"
     onplay={onPlay}
     onpause={onPause}
-    onwaiting={() => (loading = true)}
+    onwaiting={() => { loading = true; if (together && room.run && !video.seeking) room.stats.stalls++; }}
     onplaying={onPlaying}
     onloadedmetadata={onSize}
     onresize={onSize}
@@ -1266,6 +1364,7 @@
     {:else if waits.length}<div transition:fold class="pnote" role="status">Waiting for <b translate="no">{waits.join(', ')}</b></div>
     {:else if lobby}<div transition:fold class="pnote" role="status">Press play when everyone is here</div>{/if}
     {#if said}{#key said.id}<div class="osd" role="status"><span translate="no">{said.who}</span> <span>{said.what}</span></div>{/key}{/if}
+    {#if room.air}<HouseShow />{/if}
     {#if !room.open}<PartyBubbles />{/if}
   {/if}
 
@@ -1305,6 +1404,7 @@
       {#if marker && !(marker.kind === 'intro' && skipIntro && !party)}
         <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
+      {#if together && !room.open}<div transition:fold class="throws"><HouseRow onpick={(k) => room.throw(k)} /></div>{/if}
       <div class="seek">
         <span class="time">{fmtTime(now)}</span>
         <div class="bar" bind:this={bar} onpointerdown={barDown} onpointermove={barMove} onpointerup={barUp} onpointercancel={barUp} onpointerleave={() => { hover = null; }} role="slider" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={now} aria-label="Position" tabindex="0">
@@ -1551,6 +1651,8 @@
   .party-under .center { scale: 0.72; }
   .party-under .bottom { padding-bottom: 4px; gap: 0; }
   .party-under .tools .btn { min-height: 34px; }
+  .throws { align-self: flex-end; margin-bottom: 4px; padding: 3px 6px; border-radius: 999px; background: rgba(20, 20, 20, 0.6); }
+  .throws :global(.row) { width: min(330px, calc(100vw - 50px)); }
   .pbtn { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .new { position: absolute; top: -5px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 12px; font-style: normal; font-weight: 700; }
   .pnote { position: absolute; z-index: 6; left: 50%; top: calc(50% + 62px); translate: -50% 0; max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px; background: rgba(20, 20, 20, 0.78); font-size: 14.5px; text-align: center; pointer-events: none; }

@@ -37,6 +37,7 @@ public static class NoticesApi
         var people = n.People.Select(s.Accounts.Get).OfType<Account>().ToList();
         string? kind = n.About.StartsWith("clip:", StringComparison.Ordinal) ? "clip" : n.About.StartsWith("review:", StringComparison.Ordinal) ? "review" : null, award = null, asks = null;
         object? gifts = null;
+        bool? voted = null;
         string? title = n.Title, picture = n.Poster, url = null, text = null;
         switch (n.Kind)
         {
@@ -76,8 +77,19 @@ public static class NoticesApi
             case "upload" when me.MayUpload:
                 url = "/add";
                 break;
+            case "pollnew" or "pollsoon":
+                if (me.Role == Role.Kids || s.Polls.All.FirstOrDefault(p => p.Id == n.About) is not { IsOpen: true } poll)
+                {
+                    return null;
+                }
+                voted = poll.Votes.ContainsKey(me.Id);
+                url = "/ballot";
+                break;
+            case "wish" when me.IsAdmin:
+                url = "/ballot";
+                break;
             case "poll" when me.IsAdmin:
-                url = "/notifications";
+                url = "/ballot";
                 break;
             case "reply" or "mention" or "award" or "tagged":
                 if (Talk.Find(s, me.Id, n.About) is not { } spot)
@@ -130,7 +142,7 @@ public static class NoticesApi
         }
         return new
         {
-            n.Id, n.Kind, n.At, n.Seen, about = kind, award, gifts, asks,
+            n.Id, n.Kind, n.At, n.Seen, about = kind, award, gifts, asks, voted,
             title, picture, text, url = url ?? "/u/" + people[0].Username,
             people = people.Take(2).Select(a => SocialApi.By(s, a.Id)), others = Math.Max(0, people.Count - 2),
         };

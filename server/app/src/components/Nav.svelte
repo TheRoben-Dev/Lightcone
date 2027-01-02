@@ -10,7 +10,9 @@
   import { notices } from '../lib/notices.svelte';
   import { live } from '../lib/live';
   import { messages } from '../lib/messages.svelte';
-  import { openPerson, social } from '../lib/social.svelte';
+  import { MENU, watchlist } from '../lib/places';
+  import { updates } from '../lib/updates.svelte';
+  import { social } from '../lib/social.svelte';
   import { appear, still } from '../lib/motion';
 
   /** Room for a search field under the logo. Elsewhere Search is an entry like the others. */
@@ -26,14 +28,15 @@
     { id: 'anime', path: '/anime', label: 'Anime', icon: 'anime' },
     { id: 'social', path: '/social', label: 'Social', icon: 'social' },
     ...(app.clips ? [{ id: 'clips', path: '/clips', label: 'Clips', icon: 'gamepad' }] : []),
-    { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
+    // What the menu on your name holds isn't here too (lib/places.ts).
+    ...(MENU.includes(watchlist) ? [] : [watchlist]),
     { id: 'scrapbook', path: '/scrapbook', label: 'Scrapbook', icon: 'ticket' },
     ...(app.size === 'compact' || tv.on ? [search] : []),
   ]);
   // A phone has room for six with their names. The rest are one tap away under More.
   const FEW = ['home', 'movies', 'shows', 'social', 'search'];
   const front = $derived(FEW.map((id) => tabs.find((t) => t.id === id)!));
-  const rest = $derived([...tabs.filter((t) => !FEW.includes(t.id)), ...(app.account?.mayUpload ? [{ id: 'add', path: '/add', label: 'Add media', icon: 'upload' }] : [])]);
+  const rest = $derived(tabs.filter((t) => !FEW.includes(t.id)));
   let moreOpen = $state(false);
   /** Your own page, and editing it, belong to your name at the bottom. On a phone it's under Social, like everyone's. */
   const mine = $derived(app.size !== 'compact' && !!app.account && (app.here.name === 'u'
@@ -41,7 +44,7 @@
     : app.here.name === 'social' && app.here.params.section === 'edit'));
   /** The menu entry a page a level down belongs to. */
   const under: Record<string, string> = { item: '', u: 'social', browse: 'search' };
-  const current = $derived(mine ? 'me' : app.here.name === 'clip' ? (app.here.params.shot ? 'social' : 'clips') : under[app.here.name] ?? app.here.name);
+  const current = $derived(mine || (app.size !== 'compact' && MENU.some((p) => p.id === app.here.name)) ? 'me' : app.here.name === 'clip' ? (app.here.params.shot ? 'social' : 'clips') : under[app.here.name] ?? app.here.name);
   /** On the entry's own page. From a page further down, its entry leads back up to it. */
   const atRoot = $derived(!(app.here.name in under) && app.here.name !== 'clip' && !(app.here.name === 'social' && app.here.params.section) && !(app.here.name === 'anime' && app.here.params.pick)
     && !(app.here.name === 'settings' && app.here.params.pane && app.size !== 'regular'));
@@ -55,16 +58,9 @@
     app.navigate(path);
   }
 
-  function goMe() {
-    if (app.here.name === 'u' && mine) {
-      if (app.titled) app.closeTitle();
-      else window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (app.account) openPerson(app.account);
-  }
-
   // The number on the bell, looked up now and then.
   $effect(() => {
-    const look = () => { if (!document.hidden) { void notices.refresh(); void social.refresh(); } };
+    const look = () => { if (!document.hidden) { void notices.refresh(); void social.refresh(); void updates.refresh(); } };
     look();
     const timer = setInterval(look, 60000);
     document.addEventListener('visibilitychange', look);
@@ -82,7 +78,7 @@
     void tabs;
     if (!side || !mark) return void (marked = false);
     const put = (glide: boolean) => {
-      const on = side?.querySelector<HTMLElement>('.item.on:not([data-pop])');
+      const on = side?.querySelector<HTMLElement>('.item.on:not([data-pop]), .who.on');
       if (!mark) return;
       mark.style.transition = glide ? '' : 'none';
       mark.style.opacity = on ? '1' : '0';
@@ -193,22 +189,18 @@
       {#if app.size === 'regular'}<span class="label">Notifications</span>{/if}
       {#if notices.count}<span in:appear class="count">{notices.count > 99 ? '99+' : notices.count}</span>{/if}
     </button>
-    {#if app.account?.mayUpload}
-      <button class="item" class:on={current === 'add'} onclick={() => go('/add', 'add')} aria-label="Add media" title="Add media">
-        <Icon name="upload" />
-        {#if app.size === 'regular'}<span class="label">Add media</span>{/if}
+    <div class="me">
+      {#if app.account}
+        <button class="item who" class:on={current === 'me'} class:open={app.mine} data-pop="me" onclick={() => (app.mine = !app.mine)} aria-label="You" title={app.size === 'regular' ? undefined : 'You'} aria-haspopup="menu" aria-expanded={app.mine}>
+          <span class="face"><Avatar account={app.account} size={app.size === 'regular' ? 28 : 30} />{#if notices.got?.polls}<span in:appear class="ready" title="A poll is waiting for your vote"></span>{/if}</span>
+          {#if app.size === 'regular'}<span class="label" translate="no">{app.account.name}</span>{/if}
+        </button>
+      {/if}
+      <button class="item cog" class:on={current === 'settings'} onclick={() => go('/settings', 'settings')} aria-label={updates.ready ? 'Settings, update ready' : 'Settings'} title={updates.ready ? 'Settings, update ready' : 'Settings'}>
+        <Icon name="settings" />
+        {#if updates.ready}<span in:appear class="ready"></span>{/if}
       </button>
-    {/if}
-    <button class="item" class:on={current === 'settings'} onclick={() => go('/settings', 'settings')} aria-label="Settings" title="Settings">
-      <Icon name="settings" />
-      {#if app.size === 'regular'}<span class="label">Settings</span>{/if}
-    </button>
-    {#if app.account}
-      <button class="item who" class:on={current === 'me'} onclick={goMe} aria-label="My page" title="My page">
-        <Avatar account={app.account} size={app.size === 'regular' ? 28 : 30} />
-        {#if app.size === 'regular'}<span class="label" translate="no">{app.account.name}</span>{/if}
-      </button>
-    {/if}
+    </div>
   </nav>
 {/if}
 
@@ -381,7 +373,21 @@
     font-weight: 600;
     background: rgba(var(--accent-rgb), 0.2);
   }
-  .side .item.on:not([data-pop]) { background: none; }
+  .side .item.on:not([data-pop]), .side .who.on { background: none; }
+  .side .who.open:not(.on) { color: var(--bright); background: rgba(var(--accent-rgb), 0.2); }
+  /* Your name, and the cogwheel beside it. On the icon rail it stands above your picture. */
+  .me { display: flex; gap: 3px; flex: none; }
+  .me .who { flex: 1; min-width: 0; }
+  .who .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .me .who { gap: 11px; }
+  .rail .me .who { gap: 0; }
+  .face { position: relative; display: flex; flex: none; }
+  .face .ready { top: -3px; left: auto; right: -3px; }
+  .me .cog { width: 42px; padding: 0; justify-content: center; }
+  .rail .me { flex-direction: column-reverse; }
+  .rail .me .who { flex: none; }
+  .rail .me .cog { width: 52px; }
+  .ready { position: absolute; top: 8px; left: calc(50% + 5px); width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
   .mark {
     position: absolute;
     top: 0;

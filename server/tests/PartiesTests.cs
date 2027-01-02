@@ -196,4 +196,52 @@ public sealed class PartiesTests
         _all.Next(id, "dan", 0, new("y", "Y", 0), true);
         Assert.Equal("y", _all.Read(id, "dan", p => p.Title.Id));
     }
+
+    [Fact]
+    public void EnoughOfTheSameBringsTheWholeHouse()
+    {
+        _all.Join(_id, "bo", "tv");
+        Assert.Null(_all.Throw(_id, "ann", "brick"));
+        Assert.Null(_all.Throw(_id, "dee", "tomato"));
+        var t = Enumerable.Range(0, 5).Select(i => _all.Throw(_id, i % 2 == 0 ? "ann" : "bo", "tomato")!).ToList();
+        Assert.Equal([false, false, false, false, true], t.Select(x => x.House));
+        Assert.Contains("bo", t[0].To);
+        // Not again right away, and nobody fills the air alone.
+        var alone = Enumerable.Range(0, 20).Select(_ => _all.Throw(_id, "ann", "popcorn")).ToList();
+        Assert.DoesNotContain(alone, x => x?.House == true);
+        Assert.Null(alone[^1]);
+    }
+
+    [Fact]
+    public void TheScreenBlowsUpOnceInAWhile()
+    {
+        _all.Join(_id, "bo", "tv");
+        Assert.False(_all.Throw(_id, "ann", "boom")!.House);
+        Assert.Null(_all.Throw(_id, "bo", "boom"));
+        Assert.NotNull(_all.Throw(_id, "bo", "popcorn"));
+        _now += Parties.Smoke;
+        Assert.Contains("ann", _all.Throw(_id, "bo", "boom")!.To);
+    }
+
+    [Fact]
+    public void ReactionsStayOnALineOnce()
+    {
+        _all.Say(_id, "ann", "Look out!");
+        var seq = Look(p => p.Lines[^1].Seq);
+        Assert.True(_all.Mark(_id, "ann", seq, "gasp", true));
+        Assert.False(_all.Mark(_id, "ann", seq, "gasp", true));
+        Assert.False(_all.Mark(_id, "ann", seq + 9, "gasp", true));
+        Assert.Single(Look(p => p.Marks)!);
+        Assert.True(_all.Mark(_id, "ann", seq, "gasp", false));
+        Assert.Empty(Look(p => p.Marks)!);
+    }
+
+    [Theory]
+    [InlineData("https://static.klipy.com/a/b.webp", true)]
+    [InlineData("http://static.klipy.com/a/b.webp", false)]
+    [InlineData("https://klipy.com.example.org/a.webp", false)]
+    [InlineData("https://notklipy.com/a.webp", false)]
+    [InlineData("https://static.klipy.com@example.org/a.webp", false)]
+    [InlineData("javascript:alert(1)", false)]
+    public void OnlyPicturesFromTheGifServiceAreShown(string url, bool ok) => Assert.Equal(ok, Gifs.Check(new(url, 200, 120, "x")) != null);
 }

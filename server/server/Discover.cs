@@ -615,7 +615,11 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             {
                 AppLog.Info($"requests: {me.Username} asked for {t.Key}");
                 var admins = accounts.All.Where(a => a.IsAdmin).Select(a => a.Id).ToList();
-                Notify(admins, new PushMessage("New request", $"{me.Name} would like {Describe(made with { Seasons = seasons })}", "/requests", "request:" + made.Id));
+                foreach (var a in admins.Where(a => a != me.Id))
+                {
+                    notices.Add(a, "wish", Prefix + made.Id, me.Id, title: Describe(made with { Seasons = seasons }), poster: made.Poster);
+                }
+                Notify(admins, new PushMessage("New request", $"{me.Name} would like {Describe(made with { Seasons = seasons })}", "/ballot", "request:" + made.Id));
             }
             return Results.Ok(RequestDto(made, me));
         });

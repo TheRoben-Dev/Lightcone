@@ -80,6 +80,36 @@ public sealed class NoticesTests : IDisposable
     }
 
     [Fact]
+    public void Every_poll_has_an_end_and_one_reminder_a_day_before()
+    {
+        var p = MakePolls();
+        var id = p.Ask("ann", null, null, [Title("a")])!.Id;
+        var end = p.All[0].Ends!.Value;
+        Assert.InRange((end - DateTime.UtcNow).TotalDays, 6.9, 7.1);
+        Assert.Null(p.LastDay(end.AddHours(-25)));
+        Assert.NotNull(p.LastDay(end.AddHours(-23)));
+        Assert.Null(p.LastDay(end.AddHours(-22)));
+        Assert.Null(MakePolls().LastDay(end.AddHours(-22)));         // nor after a restart
+
+        Assert.Equal(end.AddDays(1), p.Extend(id, 1)!.Ends);         // more time, and the reminder moves along
+        Assert.Null(p.LastDay(end.AddHours(-1)));
+        Assert.NotNull(p.LastDay(end.AddHours(1)));
+        p.Close(id);
+        Assert.Null(p.Extend(id, 1));
+
+        p.Ask("ann", null, DateTime.UtcNow.AddDays(1), [Title("b")]);
+        Assert.Null(p.LastDay(DateTime.UtcNow.AddHours(2)));         // a day or less: no second alert
+    }
+
+    [Fact]
+    public void A_poll_from_before_ends_were_needed_gets_a_week()
+    {
+        File.WriteAllText(Path.Combine(_dir, "p.json"), JsonSerializer.Serialize(new[] { new Poll("x", "ann", null, DateTime.UtcNow.AddDays(-30), null, null, [Title("a")], []) }, Json.Options));
+        Assert.InRange((MakePolls().All[0].Ends!.Value - DateTime.UtcNow).TotalDays, 6.9, 7.1);
+        Assert.True(MakePolls().All[0].IsOpen);
+    }
+
+    [Fact]
     public void Space_adds_up_files_and_views()
     {
         static JsonElement J(string s) => JsonDocument.Parse(s).RootElement.Clone();

@@ -231,7 +231,7 @@
   {/if}
 </div>
 <TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
-<TitlePicker open={partying} title="Watch together" onclose={() => (partying = false)} onpick={(p) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to: [who] }; } else void api.item(p.id).then((r) => { messages.close(); app.partying = { item: r.item, to: [who] }; }).catch((e) => app.notify((e as Error).message, 'error')); }} />
+<TitlePicker open={partying} title="Watch together" party={[who]} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
 
 <style>
   .party { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; font-size: 14px; color: var(--dim); }

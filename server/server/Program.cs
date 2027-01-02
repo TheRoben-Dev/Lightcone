@@ -1311,6 +1311,7 @@ app.MapGet("/api/log", () =>
 LibraryApi.Map(app);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
+new Gifs(opts.DataDir).Map(app);
 discover.Map(app);
 anime.Map(app);
 _ = Task.Run(() => animeLists.RunAsync(app.Lifetime.ApplicationStopping));

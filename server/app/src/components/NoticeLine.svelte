@@ -29,10 +29,13 @@
     : n.kind === 'ready' ? 'is in Lightcone now'
     : n.kind === 'declined' ? 'won’t be added'
     : n.kind === 'upload' ? 'You can add movies and shows now'
+    : n.kind === 'pollnew' ? 'opened a poll on what to remove'
+    : n.kind === 'wish' ? 'would like'
+    : n.kind === 'pollsoon' ? 'The poll on what to remove ends within a day'
     : 'The vote on what to remove is in',
   );
   /** The title ends the sentence. */
-  const after = $derived(['helper', 'listed', 'listfollow'].includes(n.kind));
+  const after = $derived(['helper', 'listed', 'listfollow', 'wish'].includes(n.kind));
   let busy = $state(false);
   async function answer(state: 'shown' | 'quiet') {
     busy = true;
@@ -46,10 +49,9 @@
       busy = false;
     }
   }
-  const icon = $derived(n.kind === 'upload' ? 'upload' : n.kind === 'poll' ? 'disk' : 'film');
+  const icon = $derived(n.kind === 'upload' ? 'upload' : n.kind.startsWith('poll') ? 'ballot' : 'film');
   const named = $derived(n.kind === 'ready' || n.kind === 'declined');
   function open() {
-    if (n.kind === 'poll') return document.querySelector('.poll')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     app.notices = false;
     app.navigate(n.url);
   }
@@ -62,7 +64,7 @@
       {#if n.people.length}<b translate="no">{n.people[0].name}</b>{#if n.people[1]}{#if n.others}<span>, </span>{:else}<span>{' and '}</span>{/if}<b translate="no">{n.people[1].name}</b>{/if}{#if n.others}<span>{n.others === 1 ? ' and 1 other' : ` and ${n.others} others`}</span>{/if}{' '}{:else if named}<b translate="no">{n.title}</b>{' '}{/if}<span>{many && n.kind === 'follow' ? 'follow you now' : did}</span>{#if after}{' '}<b translate="no">{n.title}</b>{/if}
     </span>
     {#if n.text}<span class="quote" translate="no">{n.text}</span>{/if}
-    <span class="dim s"><span>{ago(n.at)}</span>{#if n.award}<span>{awardOf(n.award)?.name}</span>{/if}{#if n.about && n.title}<span translate="no">{n.title}</span>{/if}{#if n.kind === 'joined'}<span>See People to let them add movies and shows</span>{/if}</span>
+    <span class="dim s"><span>{ago(n.at)}</span>{#if n.award}<span>{awardOf(n.award)?.name}</span>{/if}{#if n.about && n.title}<span translate="no">{n.title}</span>{/if}{#if n.voted != null}<span>{n.voted ? 'You’ve voted' : 'You haven’t voted yet'}</span>{/if}{#if n.kind === 'joined'}<span>See People to let them add movies and shows</span>{/if}</span>
   </span>
   {#if n.award}<AwardArt kind={n.award} size={46} />{:else if n.picture}<span class="pic" class:wide={n.about === 'clip' || shot}><Cover src={n.picture} /></span>{/if}
   <span class="dot" aria-label={fresh ? 'New' : undefined}></span>

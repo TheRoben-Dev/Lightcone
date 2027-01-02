@@ -11,6 +11,7 @@
   import Choice from '../Choice.svelte';
   import Sheet from '../Sheet.svelte';
   import SubtitleSetup from '../SubtitleSetup.svelte';
+  import GifSetup from '../GifSetup.svelte';
   import TmdbSetup from '../TmdbSetup.svelte';
 
   type Health = {
@@ -188,6 +189,7 @@
 
   <TmdbSetup />
   <SubtitleSetup />
+  <GifSetup />
 
   <h3>Monitoring</h3>
   <div class="group panel">
