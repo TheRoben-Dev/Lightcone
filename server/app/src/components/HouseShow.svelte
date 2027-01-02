@@ -1,15 +1,17 @@
 <script lang="ts">
-  // Over the film in a watch party: everything people throw, and who did it.
+  // Over the film: everything people throw in a watch party, or left in the film, and who did it.
   import { untrack } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { House, placeOf, type Throw } from '../lib/house';
   import { still } from '../lib/motion';
   import { room } from '../lib/party.svelte';
   import HouseArt from './HouseArt.svelte';
+  let { from = room }: { /** Who says what flies. */ from?: { thrown: typeof room.thrown } } = $props();
   let canvas: HTMLCanvasElement;
   let tags = $state<{ key: number; kind: Throw; name: string; x: number; calm: boolean; big: boolean }[]>([]);
   let keys = 0;
   $effect(() => {
+    const source = from;
     let house: House | null = null;
     // Without a graphics card to draw on, the picture and the name still show.
     try { if (!untrack(still)) house = new House(canvas); } catch { house = null; }
@@ -23,11 +25,11 @@
     };
     const lost = () => (house = null);
     canvas.addEventListener('webglcontextlost', lost);
-    room.thrown = hear;
+    source.thrown = hear;
     return () => {
       canvas.removeEventListener('webglcontextlost', lost);
       house?.stop();
-      if (room.thrown === hear) room.thrown = null;
+      if (source.thrown === hear) source.thrown = null;
     };
   });
 </script>
