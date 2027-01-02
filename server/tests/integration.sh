@@ -209,6 +209,10 @@ api GET /api/messages | grep -q '"text":"Watch this"' || fail "the title didn't 
 api POST "/api/social/people/$fid/follow" -d '{"on":true}' >/dev/null
 api POST "/api/messages/$fid" -d "{\"text\":\"On it\",\"itemId\":\"$sent_id\"}" | grep -q '"mine":true' || fail "couldn't write back"
 friend GET "/api/messages/$oid" | python3 -c 'import json,sys; d=json.load(sys.stdin); m=d["messages"]; assert d["may"] and [x["text"] for x in m]==["Watch this","On it"] and m[0]["mine"] and m[1]["title"]["url"], d' || fail "the chat isn't the same for both"
+mid=$(friend GET "/api/messages/$oid" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"][1]["id"])')
+friend POST "/api/messages/$oid/$mid/mark" -d '{"kind":"tomato","on":true,"seed":7}' | grep -q '"kind":"tomato","mine":true' || fail "couldn't react to a message"
+api GET "/api/messages/$fid" | grep -q '"kind":"tomato","mine":false' || fail "the reaction isn't there for the other"
+[ "$(fcode -X POST "$URL/api/messages/$oid" -H 'content-type: application/json' -d '{"gif":{"url":"https://example.com/a.gif","w":10,"h":10}}')" = 400 ] || fail "a GIF from anywhere was let through"
 friend GET /api/messages | grep -q '"unread":1' || fail "the answer isn't counted as unread"
 
 step "A shared list, a tag in a clip, an answer, an award and the top shelf"
