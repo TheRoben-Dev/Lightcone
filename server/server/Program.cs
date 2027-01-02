@@ -79,7 +79,7 @@ var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
 var social = new Social(opts.DataDir);
 clips.Start();
 ServerContext? ctxs = null;
-var googleCast = new GoogleCast(opts, hostHelper, http) 
+var googleCast = new GoogleCast(opts, hostHelper, http)
 {
     Settle = discover.SettleAsync,
     Heard = (account, device, item, position, duration, state) => WatchingApi.Heard(ctxs!, account, device, item, position, duration, state, cast: true),
