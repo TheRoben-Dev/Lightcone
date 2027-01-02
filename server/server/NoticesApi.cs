@@ -88,6 +88,15 @@ public static class NoticesApi
             case "wish" when me.IsAdmin:
                 url = "/ballot";
                 break;
+            case "checkup" when me.IsAdmin:
+                // Counted as it is now: what was fixed meanwhile isn't told about.
+                if (CheckUpApi.Broken(s) is not (> 0 and var broken))
+                {
+                    return null;
+                }
+                text = broken == 1 ? "1 file" : $"{broken} files";
+                url = "/settings/checkup";
+                break;
             case "poll" when me.IsAdmin:
                 url = "/ballot";
                 break;

@@ -19,6 +19,9 @@ public sealed record PushBody(string? Endpoint, string? P256dh, string? Auth);
 /// </summary>
 public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push, AccountStore accounts, Pairing pairing, Households households, Notices notices)
 {
+    /// <summary>Is there a key for the movie database?</summary>
+    public bool Ready => tmdb.Ready;
+
     private const string Prefix = "tmdb:";
     private static readonly TimeSpan Lists = TimeSpan.FromHours(24);
     private static readonly TimeSpan Details = TimeSpan.FromDays(7);
