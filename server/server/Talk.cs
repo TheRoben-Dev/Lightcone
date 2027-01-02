@@ -135,6 +135,8 @@ public static partial class Talk
                 return Error(e.Message, e.Status);
             }
             SocialApi.Tell(s, spot.To, "award", b.About, me.Id, new PushMessage($"{me.Name} gave you an award", spot.Title, spot.Url, "award:" + b.About));
+            // Their open windows look at their notifications and show it.
+            s.Live.Send(spot.To, "award", _ => new { });
             return Results.Ok(new { given = Mine(ctx), awards = AwardsDto(s, b.About, me.Id) });
         });
 
