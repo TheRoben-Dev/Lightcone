@@ -7,7 +7,7 @@ import { notices, type Notice } from './notices.svelte';
 /** One award, and the notification it is part of. */
 export interface Gift { kind: string; at: string; by: string; on: Notice }
 
-const STAY = 9000;
+const STAY = 7000;
 
 class AwardNews {
   shown = $state.raw<{ id: string; list: Gift[] } | null>(null);

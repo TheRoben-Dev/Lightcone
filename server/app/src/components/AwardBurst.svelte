@@ -26,8 +26,7 @@
   import { onMount } from 'svelte';
   import { still } from '../lib/motion';
 
-  /** `cy`: how far down the medal's middle is. */
-  let { kind, cy }: { kind: AwardKind; cy: number } = $props();
+  let { kind }: { kind: AwardKind } = $props();
   let canvas: HTMLCanvasElement;
 
   interface Bit { of: Shape; tint: string; x: number; y: number; vx: number; vy: number; size: number; turn: number; spin: number; flip: number; sway: number; born: number; life: number; near: number }
@@ -41,7 +40,8 @@
     const k = Math.min(canvas.clientWidth < 600 ? 1.5 : 2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
     canvas.width = w * k;
     canvas.height = h * k;
-    const cx = w / 2;
+    // The middle of the medal, and how much smaller this is than the sizes below were drawn for.
+    const at = getComputedStyle(canvas), cx = parseFloat(at.getPropertyValue('--x')), cy = parseFloat(at.getPropertyValue('--y')), m = 0.62;
     // Soft round lights are drawn once and stamped.
     const lights = new Map<string, HTMLCanvasElement>();
     for (const t of air.tint) {
@@ -56,19 +56,19 @@
       g.fillRect(0, 0, 64, 64);
       lights.set(t, l);
     }
-    const bits: Bit[] = Array.from({ length: air.n }, (_, i) => {
-      const near = rnd(0.55, 1.25), b = { of: pick(air.of), tint: pick(air.tint), near, size: rnd(5, 9) * near, turn: rnd(0, 6.28), spin: rnd(-2.2, 2.2), flip: rnd(0, 6.28), sway: rnd(0, 6.28) };
+    const bits: Bit[] = Array.from({ length: Math.round(air.n * 0.7) }, (_, i) => {
+      const near = rnd(0.55, 1.25), b = { of: pick(air.of), tint: pick(air.tint), near, size: rnd(4, 7) * near, turn: rnd(0, 6.28), spin: rnd(-2.2, 2.2), flip: rnd(0, 6.28), sway: rnd(0, 6.28) };
       if (air.move === 'burst') {
-        const a = rnd(-Math.PI * 1.06, Math.PI * 0.06), v = rnd(170, 430) * near;
+        const a = rnd(-Math.PI * 1.06, Math.PI * 0.06), v = rnd(170, 430) * near * m;
         return { ...b, x: cx, y: cy, vx: Math.cos(a) * v * 1.25, vy: Math.sin(a) * v, born: 0.34 + rnd(0, 0.1), life: rnd(1.9, 3.1) };
       }
-      if (air.move === 'rise') return { ...b, size: b.size * 0.8, x: cx + rnd(-0.5, 0.5) * w * 0.82, y: rnd(h * 0.5, h * 0.98), vx: rnd(-10, 10), vy: -rnd(34, 92) * near, born: 0.2 + (i / air.n) * 2.6, life: rnd(1.7, 3) };
-      if (air.move === 'dash') return { ...b, x: rnd(-0.15, 0.75) * w, y: rnd(-0.1, 0.55) * h, vx: rnd(620, 980) * near, vy: rnd(190, 300) * near, born: 0.25 + (i / air.n) * 1.7, life: rnd(0.45, 0.75) };
+      if (air.move === 'rise') return { ...b, size: b.size * 0.8, x: rnd(0.08, 0.92) * w, y: cy + rnd(-10, 50), vx: rnd(-10, 10), vy: -rnd(34, 92) * near * m, born: 0.2 + (i / (air.n * 0.7)) * 2.6, life: rnd(1.7, 3) };
+      if (air.move === 'dash') return { ...b, x: rnd(-0.15, 0.75) * w, y: rnd(-0.1, 0.55) * h, vx: rnd(620, 980) * near * m, vy: rnd(190, 300) * near * m, born: 0.25 + (i / (air.n * 0.7)) * 1.7, life: rnd(0.45, 0.75) };
       if (air.move === 'twinkle') {
         const a = rnd(0, 6.28), d = rnd(0.24, 1);
-        return { ...b, size: b.size * 0.85, x: cx + Math.cos(a) * d * w * 0.48, y: cy + 34 + Math.sin(a) * d * h * 0.44, vx: Math.cos(a) * 9, vy: Math.sin(a) * 9, born: 0.3 + d * 0.9 + rnd(0, 1.3), life: rnd(1.2, 2.4) };
+        return { ...b, size: b.size * 0.85, x: w / 2 + Math.cos(a) * d * w * 0.46, y: cy + Math.sin(a) * d * 66, vx: Math.cos(a) * 9, vy: Math.sin(a) * 9, born: 0.3 + d * 0.9 + rnd(0, 1.3), life: rnd(1.2, 2.4) };
       }
-      return { ...b, x: cx + rnd(-0.5, 0.5) * w * 0.94, y: rnd(-24, h * 0.08), vx: rnd(-14, 14), vy: rnd(46, 92) * near, born: 0.25 + (i / air.n) * 1.9, life: rnd(2.7, 3.9) };
+      return { ...b, x: rnd(0.04, 0.96) * w, y: cy - rnd(66, 110), vx: rnd(-14, 14), vy: rnd(46, 92) * near * m, born: 0.25 + (i / (air.n * 0.7)) * 1.9, life: rnd(2.7, 3.9) };
     });
 
     function shape(b: Bit, t: number) {
@@ -118,8 +118,8 @@
         if (age < 0) { alive = true; continue; }
         if (age > b.life) continue;
         alive = true;
-        if (air.move === 'burst') { const drag = Math.exp(-2.1 * dt); b.vx *= drag; b.vy = b.vy * drag + 210 * dt; }
-        const sway = air.move === 'fall' ? Math.sin(age * 1.9 + b.sway) * 26 : air.move === 'rise' ? Math.sin(age * 2.4 + b.sway) * 16 : 0;
+        if (air.move === 'burst') { const drag = Math.exp(-2.1 * dt); b.vx *= drag; b.vy = b.vy * drag + 210 * m * dt; }
+        const sway = air.move === 'fall' ? Math.sin(age * 1.9 + b.sway) * 16 : air.move === 'rise' ? Math.sin(age * 2.4 + b.sway) * 10 : 0;
         b.x += (b.vx + sway) * dt;
         b.y += b.vy * dt;
         b.turn += b.spin * dt;

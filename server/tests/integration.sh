@@ -216,7 +216,7 @@ said_id="$(api GET "/api/clips/$clipid/comments" | python3 -c 'import json,sys; 
 api POST "/api/clips/$clipid/comments" -d "{\"text\":\"Thanks @friend\",\"to\":\"$said_id\"}" >/dev/null || fail "couldn't answer a comment"
 friend GET /api/notices | grep -q '"kind":"reply"' || fail "the answer wasn't announced"
 friend POST /api/awards -d "{\"about\":\"clip:$clipid\",\"kind\":\"drop\"}" | grep -q '"left":4' || fail "couldn't give an award"
-api GET /api/notices | grep -q '"gifts":[{"kind":"drop"' || fail "the award isn't in the notifications"
+api GET /api/notices | grep -qF '"gifts":[{"kind":"drop"' || fail "the award isn't in the notifications"
 [ "$(fcode -X POST "$URL/api/awards" -H 'content-type: application/json' -d "{\"about\":\"clip:$clipid\",\"kind\":\"drop\"}")" = 409 ] || fail "the same award went through twice"
 api PUT "/api/clips/$clipid/with" -d "{\"people\":[\"$fid\"]}" | grep -q '"username":"friend"' || fail "couldn't tag a friend"
 friend GET "/api/social/people/friend" | grep -q "$clipid" && fail "a tagged clip showed without a yes"
