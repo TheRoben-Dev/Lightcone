@@ -373,6 +373,63 @@ api DELETE "/api/admin/item/${two##*:}?password=ci-password-1" || fail "the film
 [ ! -e "$LOCAL/Sintel (2010)" ] || fail "the film is still on disk"
 [ -d "$LOCAL" ] || fail "the library folder went with the film"
 
+step "Storage access: a NAS share connected read-only, then closed by the NAS itself"
+# A real SMB share on this machine plays the NAS.
+modprobe cifs 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null 2>&1; modprobe cifs; } || fail "this kernel has no cifs"
+apt-get install -y -qq samba >/dev/null 2>&1
+useradd -M -s /usr/sbin/nologin nasuser; printf 'nas-pass-1\nnas-pass-1\n' | smbpasswd -s -a nasuser >/dev/null
+NAS="$WORK/nas"; install -d -m 755 "$WORK"; install -d -o nasuser "$NAS" "$NAS/Movies" "$NAS/Movies/Old (1950)"; chmod 755 "$WORK"
+nas() { printf '[CI Media]\n path = %s\n valid users = nasuser\n read only = %s\n' "$NAS" "$1" >/etc/samba/ci-nas.conf; grep -q ci-nas /etc/samba/smb.conf || echo 'include = /etc/samba/ci-nas.conf' >>/etc/samba/smb.conf; systemctl restart smbd; }
+nas no
+api POST /api/admin/mounts -d '{"kind":"smb","server":"127.0.0.1","share":"CI Media","name":"ci-nas","username":"nasuser","password":"nas-pass-1","readOnly":true}' || { journalctl -n 20 --no-pager; fail "the share didn't connect"; }
+SHARE=/mnt/lightcone/ci-nas/Movies
+api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$SHARE\"}" >/dev/null || fail "the share couldn't be added to a library"
+# place <json> <path>: state, cause as shown, offered fix, and whether writing worked.
+place() { python3 -c 'import json,sys; p=next(x for x in json.loads(sys.argv[1])["places"] if x["path"]==sys.argv[2]); print(p["state"], (p["fix"] or {}).get("do"), p["write"], len(p["guides"])>0)' "$1" "$2"; }
+fixit() { api POST /api/admin/storage/fix -d "{\"path\":\"$1\",\"do\":\"$2\"}"; }
+can() { api GET /api/media/destinations | python3 -c 'import json,sys; print(next(d["writable"] for d in json.load(sys.stdin)["destinations"] if d["path"]==sys.argv[1]))' "$1"; }
+[ "$(fcode -X POST "$URL/api/admin/storage/check" -H 'content-type: application/json' -d '{}')" = 403 ] || fail "a member could check the storage"
+now="$(api POST /api/admin/storage/check -d '{}')"; echo "$now"
+[ "$(place "$now" "$SHARE")" = "readonly share-write False False" ] || fail "the read-only share: $(place "$now" "$SHARE")"
+[ "$(can "$SHARE")" = False ] || fail "uploads were offered a read-only share"
+now="$(fixit "$SHARE" share-write)" || { journalctl -u lightcone-host -n 20 --no-pager; fail "the share couldn't be opened for writing"; }
+[ "$(place "$now" "$SHARE")" = "ok None True False" ] || fail "after allowing writing: $(place "$now" "$SHARE")"
+[ "$(can "$SHARE")" = True ] || fail "uploads still aren't offered the share"
+docker exec lightcone-jellyfin sh -c "touch '$SHARE/.probe' && rm '$SHARE/.probe'" || fail "Jellyfin still has the read-only mount"
+id="$(api POST /api/media/uploads -d "{\"name\":\"Nas Testreel 2017.mkv\",\"size\":$size,\"kind\":\"movie\",\"movies\":\"$SHARE\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "an upload to the share was refused"
+api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @"$f" | grep -q '"done":true' || fail "the upload to the share didn't finish"
+for _ in $(seq 1 45); do find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . && break; sleep 2; done
+find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep . || { api GET /api/media/inbox; fail "the upload never got to the share"; }
+nas yes; sleep 2
+now="$(api POST /api/admin/storage/check -d '{}')"
+[ "$(place "$now" "$SHARE")" = "readonly None False True" ] || { echo "$now"; fail "the NAS that says no: $(place "$now" "$SHARE")"; }
+nas no; sleep 2
+fixit "$SHARE" share-read >/dev/null || fail "the share couldn't be made read-only again"
+grep -q '^Options=.*,ro$' /etc/systemd/system/mnt-lightcone-ci*.mount || fail "the unit isn't read-only again"
+fixit "$SHARE" share-write >/dev/null
+
+step "Storage access: this server's own folder, and looking through it by hand"
+now="$(api POST /api/admin/storage/check -d '{}')"
+[ "$(place "$now" "$LOCAL")" = "readonly folder-write False False" ] || { echo "$now"; fail "the local folder: $(place "$now" "$LOCAL")"; }
+now="$(fixit "$LOCAL" folder-write)"
+[ "$(place "$now" "$LOCAL")" = "ok None True False" ] || { echo "$now"; fail "after allowing writing: $(place "$now" "$LOCAL")"; }
+[ -z "$(find "$LOCAL" "$NAS" -name '.lightcone-check-*')" ] || fail "the check left files behind"
+install -d -m 755 "$LOCAL/Junk/more"; head -c 5000 /dev/zero >"$LOCAL/Junk/a.bin"; head -c 700 /dev/zero >"$LOCAL/Junk/more/b.bin"; ln -s /etc "$LOCAL/Junk/etc"
+files() { api GET "/api/admin/storage/files?path=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1")"; }
+files "$LOCAL" | grep -q '"name":"Junk"' || fail "the folder isn't in the list"
+files "$LOCAL/Junk/etc" >/dev/null 2>&1 && fail "the browser followed a link out"
+files /etc >/dev/null 2>&1 && fail "the browser left its folders"
+w="$(api GET "/api/admin/storage/weigh?path=$LOCAL/Junk")"; echo "$w"
+echo "$w" | grep -q '"files":3,"folders":1,"size":5700' || fail "the folder was weighed wrong"
+gone() { curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X POST "$URL/api/admin/storage/delete" -H 'content-type: application/json' -d "{\"path\":\"$1\",\"password\":\"$2\",\"files\":$3,\"size\":$4}"; }
+[ "$(gone "$LOCAL/Junk" wrong 3 5700)" = 403 ] || fail "deleted without the password"
+[ "$(gone "$LOCAL/Junk" ci-password-1 2 5700)" = 409 ] || fail "deleted more than was shown"
+[ "$(gone "$LOCAL" ci-password-1 1 1)" = 409 ] || fail "deleted a library's own folder"
+[ "$(gone /data/lc-local ci-password-1 1 1)" = 409 ] || fail "deleted around a library"
+test -d "$LOCAL/Junk" || fail "a refused delete deleted"
+[ "$(gone "$LOCAL/Junk" ci-password-1 3 5700)" = 200 ] || fail "the folder couldn't be deleted"
+[ ! -e "$LOCAL/Junk" ] && [ -f /etc/passwd ] || fail "the wrong things are gone"
+
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
 as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)

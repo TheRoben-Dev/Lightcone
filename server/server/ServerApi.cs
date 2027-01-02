@@ -138,6 +138,7 @@ public static class ServerApi
         ReportsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         CheckUpApi.Map(app, c);
+        StorageApi.Map(app, c);
         Talk.Map(app, c);
         ScenesApi.Map(app, c);
         MarksApi.Map(app, c);
@@ -1247,7 +1248,7 @@ public static class ServerApi
     }
 
     /// <summary>Re-reads everyone's library a little later (after Jellyfin applied a change).</summary>
-    private static void Later(ServerContext c, int seconds = 6) => _ = Task.Run(async () =>
+    internal static void Later(ServerContext c, int seconds = 6) => _ = Task.Run(async () =>
     {
         await Task.Delay(TimeSpan.FromSeconds(seconds));
         c.Households.RefreshAll();

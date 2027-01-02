@@ -1,0 +1,118 @@
+using Lightcone.Web;
+using Xunit;
+
+public class StorageTests
+{
+    private static readonly Runner Me = new(998, [998, 1001], 1001, ["192.168.1.10"]);
+    private static FolderTrial Trial(int read = 0, int write = 0, int delete = 0) => new(true, read, write, delete) { Uid = 998, Gid = 1001, Mode = Convert.ToInt32("2775", 8), Inside = 6 };
+    private static MountPoint Smb(bool ro, string extra = "username=media") => StorageCheck.ParseMounts([$"90 30 0:50 / /mnt/nas {(ro ? "ro" : "rw")},relatime shared:1 - cifs //nas/My\\040Media {(ro ? "ro" : "rw")},{extra}"])[0];
+    private static MountPoint Nfs(bool ro) => StorageCheck.ParseMounts([$"90 30 0:50 / /mnt/nas {(ro ? "ro" : "rw")} - nfs4 nas:/volume1/media rw,vers=4.1"])[0];
+    private static MountPoint Disk(string fs = "ext4", bool ro = false) => new("/mnt/disk", "/dev/sdb1", fs, ro, new Dictionary<string, string>());
+    private static MountOrigin From(string by, bool ro = true, string? options = null, bool mounted = true) => new(by, by == "lightcone" ? "nas" : null, "/mnt/nas", mounted, ro, options, by == "unit" ? "mnt-nas.mount" : null);
+    private static StorageAdvice Ask(FolderTrial t, MountPoint? m, MountOrigin? o = null) => StorageCheck.Explain("/mnt/nas/Movies", t, m, o, Me);
+
+    [Fact]
+    public void ReadsMountsWithOddNames()
+    {
+        var m = Smb(ro: true);
+        Assert.Equal(("/mnt/nas", "//nas/My Media", "cifs", true, "media"), (m.Target, m.Source, m.Fs, m.ReadOnly, m.Options["username"]));
+        var root = StorageCheck.ParseMounts(["1 0 8:1 / / rw - ext4 /dev/sda1 rw", "2 1 8:2 / /mnt rw master:3 - ext4 /dev/sdb rw"]);
+        Assert.Equal("/mnt", StorageCheck.MountOf("/mnt/nas/Movies", root)!.Target);
+        Assert.Equal("/", StorageCheck.MountOf("/mntx", root)!.Target);
+    }
+
+    [Fact]
+    public void AReadOnlyShareFromLightconeHasAButton()
+    {
+        var a = Ask(Trial(write: StorageCheck.EROFS), Smb(ro: true), From("lightcone"));
+        Assert.Equal(("readonly", "mount-lightcone", "share-write"), (a.State, a.Cause, a.Fix?.Do));
+    }
+
+    [Fact]
+    public void AReadOnlyLineInFstabIsRewritten()
+    {
+        var a = Ask(Trial(write: StorageCheck.EROFS), Smb(ro: true), From("fstab", options: "credentials=/root/.nas,ro,uid=1000,_netdev"));
+        Assert.Equal("mount-fstab", a.Cause);
+        Assert.Null(a.Fix);
+        Assert.Contains(a.Steps, s => s.Cmd == "credentials=/root/.nas,uid=1000,_netdev,rw");
+    }
+
+    [Fact]
+    public void AShareMountedForSomeoneElseGetsTheGroupToo()
+    {
+        var t = Trial(write: StorageCheck.EACCES) with { Uid = 1000, Gid = 1000, Mode = Convert.ToInt32("755", 8) };
+        var a = Ask(t, Smb(ro: false), From("fstab", ro: false, options: "credentials=/root/.nas,uid=1000,gid=1000"));
+        Assert.Equal("mount-owner", a.Cause);
+        Assert.Contains(a.Steps, s => s.Cmd == "credentials=/root/.nas,uid=1000,rw,gid=1001,file_mode=0664,dir_mode=2775");
+    }
+
+    [Theory]
+    [InlineData("username=media", "media")]
+    [InlineData("sec=none", "guest")]
+    public void ANasThatSaysNoGetsGuides(string options, string who)
+    {
+        var a = Ask(Trial(write: StorageCheck.EACCES), Smb(ro: false, options), From("lightcone", ro: false));
+        Assert.Equal(("readonly", "nas-denies"), (a.State, a.Cause));
+        Assert.Null(a.Fix);
+        Assert.Contains(who, a.Text);
+        Assert.Contains(a.Guides, g => g.Name == "ReadyNAS");
+    }
+
+    [Fact]
+    public void NfsExportThatIsReadOnly()
+    {
+        var a = Ask(Trial(write: StorageCheck.EROFS), Nfs(ro: false), From("lightcone", ro: false));
+        Assert.Equal("nas-export", a.Cause);
+        Assert.Contains(a.Guides.SelectMany(g => g.Steps), s => s.Cmd?.StartsWith("/volume1/media 192.168.1.10(rw") == true);
+    }
+
+    [Fact]
+    public void TheServersOwnFolders()
+    {
+        Assert.Equal("folder-write", Ask(Trial(write: StorageCheck.EACCES), Disk()).Fix?.Do);
+        Assert.Equal("folder-read", Ask(Trial(read: StorageCheck.EACCES, write: StorageCheck.EACCES), Disk()).Fix?.Do);
+        Assert.Equal("norights", Ask(Trial(write: StorageCheck.EACCES), Disk("exfat")).Cause);
+        Assert.Equal("disk-error", Ask(Trial(write: StorageCheck.EROFS), Disk(ro: true), From("fstab", options: "defaults")).Cause);
+        Assert.Equal("full", Ask(Trial(write: StorageCheck.ENOSPC), Disk()).State);
+        Assert.Equal(("partly", "folder-write"), Ask(Trial() with { Shut = ["/mnt/nas/Movies/Heat"] }, Disk()) is var p ? (p.State, p.Fix?.Do) : default);
+        Assert.Equal("ok", Ask(Trial(), Disk()).State);
+    }
+
+    [Fact]
+    public void GoneOrOutOfDate()
+    {
+        Assert.Equal(("offline", "reconnect"), Ask(Trial(), null, From("lightcone", mounted: false)) is var a ? (a.State, a.Fix?.Do) : default);
+        Assert.Equal("stale", Ask(Trial(write: StorageCheck.EROFS), Smb(ro: true), From("fstab", ro: false)).Cause);
+        Assert.Equal("slow", Ask(new FolderTrial(true, -1, -1, -1, TimedOut: true), Nfs(false)).State);
+    }
+
+    [Fact]
+    public async Task TriesForRealAndLeavesNothing()
+    {
+        var dir = Directory.CreateTempSubdirectory("lc-storage").FullName;
+        Directory.CreateDirectory(Path.Combine(dir, "Heat (1995)"));
+        var was = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        Directory.SetLastWriteTimeUtc(dir, was);
+        var t = await StorageCheck.TryAsync(dir, true, TimeSpan.FromSeconds(10));
+        Assert.Equal((true, 0, 0, 0, 1, 0), (t.Exists, t.Read, t.Write, t.Delete, t.Inside, t.Shut.Count));
+        Assert.Empty(Directory.GetFiles(dir, "*", SearchOption.AllDirectories));
+        Assert.Equal(was, Directory.GetLastWriteTimeUtc(dir));
+        Assert.False((await StorageCheck.TryAsync(dir + "/nothing", true, TimeSpan.FromSeconds(10))).Exists);
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public void TheBrowserStaysInside()
+    {
+        var dir = Directory.CreateTempSubdirectory("lc-browse").FullName;
+        var root = Path.Combine(dir, "Movies");
+        Directory.CreateDirectory(Path.Combine(root, "Heat"));
+        Directory.CreateSymbolicLink(Path.Combine(root, "out"), "/etc");
+        Assert.Equal(root + "/Heat", StorageApi.Locate(root + "/Heat/", [root]));
+        Assert.Null(StorageApi.Locate(root + "/../secret", [root]));
+        Assert.Null(StorageApi.Locate(root + "x", [root]));
+        Assert.Null(StorageApi.Locate(root + "/out/passwd", [root]));
+        Assert.Equal(root + "/out", StorageApi.Locate(root + "/out", [root]));   // the link itself may go
+        Directory.Delete(dir, true);
+    }
+}

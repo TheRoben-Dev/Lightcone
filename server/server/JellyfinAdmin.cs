@@ -321,9 +321,9 @@ public sealed class JellyfinAdmin
     }
 
     /// <summary>Tells Jellyfin a folder or file changed, so it scans just that (not the whole library).</summary>
-    public async Task MediaUpdatedAsync(IEnumerable<string> paths, CancellationToken ct)
+    public async Task MediaUpdatedAsync(IEnumerable<string> paths, CancellationToken ct, string what = "Created")
     {
-        var updates = paths.Select(p => new { Path = p, UpdateType = "Created" }).ToArray();
+        var updates = paths.Select(p => new { Path = p, UpdateType = what }).ToArray();
         if (updates.Length == 0)
         {
             return;

@@ -244,13 +244,16 @@
                       <span in:appear class="bar meter" class:low={d.free != null && d.free < 50e9}><i style="width: {used(d)}%"></i></span>
                       <span in:appear class="dim small">{d.free != null ? `${fmtBytes(d.free)} free` : 'Free space unknown'}{d.total ? ` of ${fmtBytes(d.total)}` : ''}</span>
                     {:else}
-                      <span in:appear class="small warn-text">Lightcone Server can't write here</span>
+                      <span in:appear class="small warn-text">Read-only for Lightcone</span>
                     {/if}
                   </span>
                   {#if pathFor(t) === d.path}<span transition:fold class="tick"><Icon name="check" size={16} /></span>{/if}
                 </button>
               {/each}
             </div>
+            {#if ofType(t).some((d) => !d.writable)}
+              <p in:appear class="small none">Lightcone may only read {ofType(t).filter((d) => !d.writable).map((d) => shortPath(d.path)).join(' and ')}, so nothing can be uploaded there.{#if app.isAdmin} <button class="inline" onclick={() => app.navigate('/settings/storage')}>See why and fix it</button>{:else} An admin can change that.{/if}</p>
+            {/if}
           {/if}
         </div>
       {/each}

@@ -327,7 +327,7 @@ public sealed class Ingest
         }
         if (!dest.Writable)
         {
-            throw new InvalidOperationException($"The server can't write to {dest.Path}. Use Fix access in Settings › Libraries, or pick another folder.");
+            throw new InvalidOperationException($"Lightcone can only read {dest.Path}. Settings › Storage shows why and how to change it. Or pick another folder.");
         }
         var staging = Path.Combine(dest.Path, StagingName);
         var parts = Path.Combine(staging, ".parts");
@@ -344,7 +344,7 @@ public sealed class Ingest
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidOperationException($"Couldn't prepare {dest.Path} for uploads: {e.Message}");
+            throw new InvalidOperationException($"Couldn't write to {dest.Path}. Settings › Storage shows why and how to change it. Or pick another folder.");
         }
         var free = FreeBytes(staging);
         if (free != null && free < size + 512L * 1024 * 1024)
@@ -455,7 +455,10 @@ public sealed class Ingest
     [System.Runtime.InteropServices.DllImport("libc", SetLastError = true, EntryPoint = "access")]
     private static extern int AccessNative(string path, int mode);
 
-    internal static bool Writable(string path)
+    internal static bool Writable(string path) => May(path, 2);
+
+    /// <summary>What the system says we may do, without trying: 4 read, 2 write, 1 enter.</summary>
+    internal static bool May(string path, int what)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -463,7 +466,7 @@ public sealed class Ingest
         }
         try
         {
-            return AccessNative(path, 2 /* W_OK */) == 0;
+            return AccessNative(path, what) == 0;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
         {

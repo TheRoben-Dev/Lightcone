@@ -152,7 +152,7 @@ public static class CheckUpApi
     {
         "gone" => "The file isn’t there any more.",
         "empty" => "The file is empty.",
-        "locked" => "Lightcone isn’t allowed to read the file. Fix access under Settings, Libraries.",
+        "locked" => "Lightcone isn’t allowed to read the file. Settings, Storage shows how to fix that.",
         "unreadable" => "The file won’t play. It’s damaged or not a video.",
         "nopicture" => "The file has no picture.",
         "stops" => $"It stops somewhere between {Clock(x.At)} and {Clock(x.To)}, of {Clock(x.Length)}.",
