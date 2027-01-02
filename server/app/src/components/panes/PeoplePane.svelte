@@ -6,6 +6,7 @@
   import { ago, copyText, fold as plain } from '../../lib/clips.svelte';
   import { locale } from '../../lib/i18n.svelte';
   import { app } from '../../lib/store.svelte';
+  import { openPerson } from '../../lib/social.svelte';
   import Avatar from '../Avatar.svelte';
   import Icon from '../Icon.svelte';
   import Sheet from '../Sheet.svelte';
@@ -160,6 +161,7 @@
       {/if}
       <div class="btns">
         <button class="btn primary" disabled={busy || !form.username || (!form.id && form.password.length < 8)}>{form.id ? 'Save' : 'Add'}</button>
+        {#if edited}<button type="button" class="btn" onclick={() => { const who = edited!; form = null; openPerson(who); }}><Icon name="user" size={18} />See their page</button>{/if}
         {#if edited && mayReset(edited)}
           <button type="button" class="btn" disabled={busy} onclick={reset}><Icon name="lock" size={18} />Reset password</button>
           <button type="button" class="btn ghost" disabled={busy} onclick={remove}><Icon name="trash" size={18} />Remove</button>

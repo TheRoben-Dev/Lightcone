@@ -491,6 +491,7 @@ export const table: Record<string, string> = {
   "It’s quiet here.": "Det är tyst här.",
   "1 new post": "1 nytt inlägg",
   "My page": "Min sida",
+  "See their page": "Se personens sida",
   "What did you see?": "Vad såg du?",
   "Loved by people you follow": "Älskat av dem du följer",
   "Here you see what you and the people you follow share: game clips, and reviews with the ticket.": "Här ser du det du och de du följer delar: spelklipp och recensioner med biljetten.",

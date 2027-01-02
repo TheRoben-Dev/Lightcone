@@ -5,6 +5,7 @@
   import { notices, pollApi, type Poll, type SpaceTitle } from '../lib/notices.svelte';
   import { appear, flow, fold } from '../lib/motion';
   import { fmtBytes } from '../lib/uploads.svelte';
+  import { openPerson } from '../lib/social.svelte';
   import Avatar from './Avatar.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
@@ -42,6 +43,10 @@
       app.navigate(itemPath(o.itemId));
     }
   }
+  function person() {
+    app.notices = false;
+    openPerson(poll.by);
+  }
   async function drop() {
     if (!confirm('Delete this poll and its votes?')) return;
     try {
@@ -55,10 +60,10 @@
 
 <section class="panel poll" transition:fold>
   <header>
-    <Avatar account={poll.by} size={38} />
+    <button class="face" onclick={person} disabled={!poll.by.username} tabindex="-1" aria-hidden="true"><Avatar account={poll.by} size={38} /></button>
     <div>
       <h4 class="label">{poll.open ? 'What can go?' : 'What could go'}</h4>
-      <span class="dim s"><span translate="no">{poll.by.name}</span><span>wants to make room on the server</span></span>
+      <span class="dim s"><button class="by" onclick={person} disabled={!poll.by.username} translate="no">{poll.by.name}</button>{' '}<span>wants to make room on the server</span></span>
     </div>
   </header>
   {#if poll.message}<p class="msg" translate="no">{poll.message}</p>{/if}
@@ -111,6 +116,10 @@
 <style>
   .poll { padding: 14px; border-radius: var(--radius-lg); }
   header { display: flex; align-items: center; gap: 12px; }
+  .face { flex: none; border-radius: 50%; }
+  .by { font: inherit; color: inherit; font-weight: 650; }
+  .face:disabled, .by:disabled { opacity: 1; }
+  @media (hover: hover) { .by:not(:disabled):hover { color: var(--text); } }
   h4 { margin: 0; font-size: 16.5px; }
   .s { font-size: 13px; }
   .s > span + span::before { content: ' '; }

@@ -33,7 +33,7 @@
   const avg = $derived(rated.length ? rated.reduce((a, t) => a + t.stars, 0) / rated.length : 0);
 </script>
 
-<PageHeader title="Ticket box" />
+<PageHeader title="Ticket box" back="/memories" />
 {#if tickets && total === 0}
   <div in:appear class="empty panel">
     <h2 class="label">No stubs yet</h2>

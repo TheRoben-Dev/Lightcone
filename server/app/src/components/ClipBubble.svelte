@@ -11,7 +11,7 @@
   let { comment, ondelete, onreply, answers, link = false, size = 32 }: { /** The name opens their page. Not inside another button. */ link?: boolean; comment: ClipComment; ondelete?: () => void; onreply?: () => void; /** Who this answers, when that isn't the comment above. */ answers?: string; size?: number } = $props();
 </script>
 
-<Avatar account={comment.by} {size} />
+{#if link && comment.by.username}<button class="face" onclick={() => openPerson(comment.by)} tabindex="-1" aria-hidden="true"><Avatar account={comment.by} {size} /></button>{:else}<Avatar account={comment.by} {size} />{/if}
 <div class="c">
   <div class="bubble" class:mine={comment.mine}>
     {#if link && comment.by.username}<button class="name" onclick={() => openPerson(comment.by)} translate="no">{comment.by.name}</button>{:else}<b translate="no">{comment.by.name}</b>{/if}
@@ -29,6 +29,7 @@
 </div>
 
 <style>
+  .face { flex: none; align-self: flex-start; border-radius: 50%; }
   .c { flex: 1; min-width: 0; display: grid; justify-items: start; }
   .bubble { max-width: 100%; padding: 8px 13px 9px; border-radius: 4px var(--radius-lg) var(--radius-lg) var(--radius-lg); background: var(--panel-hi); }
   .bubble.mine { background: color-mix(in srgb, var(--accent) 17%, var(--panel-hi)); }

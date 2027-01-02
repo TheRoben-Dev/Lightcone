@@ -91,7 +91,6 @@
   </div>
   <span class="gap"></span>
   <button class="btn ghost round dot" onclick={() => app.navigate('/social/people')} aria-label="People" title="People"><Icon name="people" size={21} /></button>
-  {#if app.size === 'compact' && app.account}<button class="btn ghost round" onclick={() => app.navigate(me)} aria-label="My page" title="My page"><Icon name="user" size={21} /></button>{/if}
 </div>
 
 {#if !tv.on}<AddClips bind:this={adder} />{/if}

@@ -6,7 +6,7 @@
   import { fresh, peek } from '../lib/cache';
   import { app, itemPath } from '../lib/store.svelte';
   import { social, socialPaths, type Page, type Person, type Review, type SharedList } from '../lib/social.svelte';
-  import { appear, flow, fold } from '../lib/motion';
+  import { appear, flow, fold, still } from '../lib/motion';
   import { whenNear } from '../lib/more';
   import { tv } from '../lib/tv';
   import Avatar from '../components/Avatar.svelte';
@@ -71,6 +71,12 @@
     if (page) page = { ...page, person: now, followers: page.followers + (now.follows === 'yes' ? 1 : 0) - (p?.follows === 'yes' ? 1 : 0) };
     void load();
   }
+  /** From a number at the top to what it counts. */
+  let chips = $state<HTMLElement>();
+  function show(what: typeof tab) {
+    tab = what;
+    chips?.scrollIntoView({ behavior: still() ? 'auto' : 'smooth', block: 'start' });
+  }
   const open = (r: Review) => app.navigate(`/social/review/${r.id}`);
 </script>
 
@@ -92,7 +98,7 @@
         <p class="dim sub"><span translate="no">{p.username}</span>{#if p.private}<span class="pv"><Icon name="lock" size={13} />Private</span>{/if}{#if p.followsYou}<span class="tag">Follows you</span>{/if}</p>
       </div>
       <div class="do">
-        {#if p.me}{#if !tv.on}<button class="btn" onclick={() => app.navigate('/social/edit')}><Icon name="edit" size={18} />Edit my page</button>{/if}
+        {#if p.me}{#if !tv.on}<button class="btn" onclick={() => app.navigate('/social/edit')}><Icon name="edit" size={18} />Edit my page</button>{/if}<button class="btn ghost" onclick={() => (app.switching = true)}><Icon name="people" size={18} />Switch profile</button>
         {:else}<FollowButton person={p} big onchange={followed} />{/if}
       </div>
     </div>
@@ -107,9 +113,9 @@
         <span>{@render num(page.following, 'following', 'following')}</span>
       {/if}
       {#if page.open}
-        {#if page.reviews != null}<span>{@render num(page.reviews, 'review', 'reviews')}</span>{/if}
-        {#if page.clips != null && app.clips}<span>{@render num(page.clips, 'clip', 'clips')}</span>{/if}
-        {#if page.shots && app.clips}<span transition:fold>{@render num(page.shots, 'screenshot', 'screenshots')}</span>{/if}
+        {#if page.reviews != null}{#if page.reviews && app.clips}<button onclick={() => show('reviews')}>{@render num(page.reviews, 'review', 'reviews')}</button>{:else}<span>{@render num(page.reviews, 'review', 'reviews')}</span>{/if}{/if}
+        {#if page.clips != null && app.clips}{#if page.clips}<button onclick={() => show('clips')}>{@render num(page.clips, 'clip', 'clips')}</button>{:else}<span>{@render num(page.clips, 'clip', 'clips')}</span>{/if}{/if}
+        {#if page.shots && app.clips}<button transition:fold onclick={() => show('screenshots')}>{@render num(page.shots, 'screenshot', 'screenshots')}</button>{/if}
       {/if}
     </div>
 
@@ -150,7 +156,7 @@
         <p in:appear class="dim nothing">{p.me ? 'Nothing shared yet. Reviews and clips you share show up here.' : `${p.name} hasn’t shared anything yet.`}</p>
       {:else}
         {#if app.clips}
-          <div class="chips" role="radiogroup" aria-label="What to show">
+          <div class="chips" style="scroll-margin-top: calc(20px + var(--safe-top))" bind:this={chips} role="radiogroup" aria-label="What to show">
             {#each [['', 'Everything'], ['reviews', 'Reviews'], ['clips', 'Clips'], ...(page.shots ? [['screenshots', 'Screenshots'] as const] : [])] as const as [id, label]}<button class="chip" role="radio" aria-checked={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}
           </div>
         {/if}

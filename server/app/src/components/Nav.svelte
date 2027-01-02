@@ -8,7 +8,7 @@
   import { app } from '../lib/store.svelte';
   import { tv } from '../lib/tv';
   import { notices } from '../lib/notices.svelte';
-  import { social } from '../lib/social.svelte';
+  import { openPerson, social } from '../lib/social.svelte';
   import { appear, still } from '../lib/motion';
 
   /** Room for a search field under the logo. Elsewhere Search is an entry like the others. */
@@ -34,15 +34,31 @@
   const front = $derived(FEW.map((id) => tabs.find((t) => t.id === id)!));
   const rest = $derived(tabs.filter((t) => !FEW.includes(t.id)));
   let moreOpen = $state(false);
-  const current = $derived(app.here.name === 'item' ? '' : app.here.name === 'clip' ? (app.here.params.shot ? 'social' : 'clips') : app.here.name === 'u' ? 'social' : app.here.name);
+  /** Your own page, and editing it, belong to your name at the bottom. On a phone it's under Social, like everyone's. */
+  const mine = $derived(app.size !== 'compact' && !!app.account && (app.here.name === 'u'
+    ? app.here.params.name.toLowerCase() === app.account.username.toLowerCase()
+    : app.here.name === 'social' && app.here.params.section === 'edit'));
+  /** The menu entry a page a level down belongs to. */
+  const under: Record<string, string> = { item: '', u: 'social', tickets: 'memories', browse: 'search' };
+  const current = $derived(mine ? 'me' : app.here.name === 'clip' ? (app.here.params.shot ? 'social' : 'clips') : under[app.here.name] ?? app.here.name);
+  /** On the entry's own page. From a page further down, its entry leads back up to it. */
+  const atRoot = $derived(!(app.here.name in under) && app.here.name !== 'clip' && !(app.here.name === 'social' && app.here.params.section) && !(app.here.name === 'anime' && app.here.params.pick)
+    && !(app.here.name === 'settings' && app.here.params.pane && app.size !== 'regular'));
 
   function go(path: string, id: string) {
     if (current === id && app.titled) return app.closeTitle();
-    if (current === id && app.route.name !== 'clip' && (id !== 'social' || location.pathname === path)) {
+    if (current === id && atRoot) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     app.navigate(path);
+  }
+
+  function goMe() {
+    if (app.here.name === 'u' && mine) {
+      if (app.titled) app.closeTitle();
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (app.account) openPerson(app.account);
   }
 
   // The number on the bell, looked up now and then.
@@ -180,7 +196,7 @@
       {#if app.size === 'regular'}<span class="label">Settings</span>{/if}
     </button>
     {#if app.account}
-      <button class="item who" onclick={() => (app.switching = true)} aria-label="Switch profile" title="Switch profile">
+      <button class="item who" class:on={current === 'me'} onclick={goMe} aria-label="My page" title="My page">
         <Avatar account={app.account} size={app.size === 'regular' ? 28 : 30} />
         {#if app.size === 'regular'}<span class="label" translate="no">{app.account.name}</span>{/if}
       </button>

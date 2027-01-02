@@ -5,6 +5,7 @@
   import { api, avatarColors } from '../../lib/api';
   import { tv } from '../../lib/tv';
   import { app } from '../../lib/store.svelte';
+  import { openPerson } from '../../lib/social.svelte';
   import Avatar from '../Avatar.svelte';
   import Icon from '../Icon.svelte';
   import Notifications from '../Notifications.svelte';
@@ -49,13 +50,14 @@
 {#if app.account}
   <div transition:fold class="sp">
     <div class="group panel padded me">
-      <div class="who">
+      <button class="who" onclick={() => openPerson(app.account!)} aria-label="My page">
         <Avatar account={app.account} size={56} />
         <div>
           <b translate="no">{app.account.name}</b>
           <div class="dim small">{app.account.username} · {roleText[app.account.role]}</div>
         </div>
-      </div>
+        <Icon name="forward" size={18} />
+      </button>
       <label class="field"><span class="dim">Name</span>
         <input class="input" bind:value={name} maxlength="40" onchange={() => name.trim() && saveLook({ displayName: name.trim() })} />
       </label>
@@ -95,7 +97,10 @@
     display: flex;
     align-items: center;
     gap: 14px;
+    width: 100%;
+    text-align: left;
   }
+  .who > div { flex: 1; min-width: 0; }
   .who b {
     font-size: 18px;
   }

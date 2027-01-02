@@ -6,22 +6,26 @@
   import Avatar from './Avatar.svelte';
   import { app } from '../lib/store.svelte';
   import { notices } from '../lib/notices.svelte';
+  import { openPerson } from '../lib/social.svelte';
 
-  let { title, actions }: { title: string; actions?: Snippet } = $props();
+  let { title, actions, back }: { title: string; actions?: Snippet; /** A page a level down: where its Back leads when there's nothing to go back to. */ back?: string } = $props();
 </script>
 
 <header class="ph">
-  <h1 class="label">{title}</h1>
+  <div class="name">
+    {#if back}<button class="btn round ghost" onclick={() => app.back(back)} aria-label="Back"><Icon name="back" /></button>{/if}
+    <h1 class="label">{title}</h1>
+  </div>
   <div class="act">
     {#if actions}{@render actions()}{/if}
     {#if app.size === 'compact'}
       <button transition:fold class="btn round ghost bell" onclick={() => (app.notices = true)} aria-label="Notifications" aria-haspopup="dialog"><Icon name="bell" />{#if notices.count}<span transition:fold class="count">{notices.count > 99 ? '99+' : notices.count}</span>{/if}</button>
-      {#if app.account?.mayUpload}
+      {#if app.account?.mayUpload && !back}
         <button transition:fold class="btn round ghost" onclick={() => app.navigate('/add')} aria-label="Add media"><Icon name="upload" /></button>
       {/if}
-      <button transition:fold class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>
+      {#if !back}<button transition:fold class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>{/if}
       {#if app.account}
-        <button transition:fold class="btn round ghost" onclick={() => (app.switching = true)} aria-label="Switch profile"><Avatar account={app.account} size={30} /></button>
+        <button transition:fold class="btn round ghost" onclick={() => openPerson(app.account!)} aria-label="My page"><Avatar account={app.account} size={30} /></button>
       {/if}
     {/if}
   </div>
@@ -51,6 +55,7 @@
     .ph { padding-top: calc(26px + var(--safe-top)); padding-bottom: 18px; }
     h1 { font-size: 34px; }
   }
+  .name { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .act {
     display: flex;
     gap: 6px;

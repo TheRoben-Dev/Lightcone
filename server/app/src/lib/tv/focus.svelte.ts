@@ -8,7 +8,9 @@ import { app } from '../store.svelte';
 import { tv } from './shell.svelte';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])';
-const ROOTS = ['home', 'movies', 'shows', 'music', 'clips', 'watchlist', 'memories', 'search'];
+const ROOTS = ['home', 'movies', 'shows', 'anime', 'music', 'social', 'clips', 'watchlist', 'memories', 'search'];
+/** A page a level down from one of them: Back goes to where you came from. */
+const deep = (r: { params: Record<string, string> }) => !!(r.params.section && (r.params.pick || app.route.name === 'social'));
 const LONG_PRESS = 550;
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
@@ -248,7 +250,7 @@ class Focus {
       app.switching = false;
       return;
     }
-    if (ROOTS.includes(app.route.name) || app.route.name === 'settings' && !app.route.params.pane) {
+    if (ROOTS.includes(app.route.name) && !deep(app.route) || app.route.name === 'settings' && !app.route.params.pane) {
       // Root pages: step out to the sidebar first, then Home, then leave the app.
       const nav = document.querySelector('nav');
       const inNav = !!(this.focused && nav?.contains(this.focused));
@@ -267,7 +269,7 @@ class Focus {
   }
 
   private tab(step: number) {
-    const names = ['home', 'movies', 'shows', ...(app.settings?.musicTab ? ['music'] : []), ...(app.clips ? ['clips'] : []), 'watchlist', 'memories', 'search'];
+    const names = ['home', 'movies', 'shows', 'anime', ...(app.settings?.musicTab ? ['music'] : []), 'social', ...(app.clips ? ['clips'] : []), 'watchlist', 'memories', 'search'];
     const paths = names.map((n) => (n === 'home' ? '/' : '/' + n));
     const at = performance.now() - this.lastTab.at < 900 ? this.lastTab.i : names.indexOf(app.route.name);
     const to = (at < 0 ? 0 : at + step + names.length) % names.length;
