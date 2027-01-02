@@ -310,7 +310,7 @@ export async function joinParty(id: string) {
 }
 
 /** Starts one, asks these people, and opens it. */
-export async function startParty(itemId: string, people: string[], position?: number) {
-  const r = await post<{ id: string; item: string }>('/api/parties', { itemId, people, position });
+export async function startParty(itemId: string, people: string[], position?: number, group?: string) {
+  const r = await post<{ id: string; item: string }>('/api/parties', { itemId, people, position, group });
   app.navigate(partyPath(r.id, r.item));
 }

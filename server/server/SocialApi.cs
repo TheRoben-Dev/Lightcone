@@ -110,6 +110,13 @@ public static class SocialApi
         }
     }
 
+    /// <summary>Who sees whom online goes by who follows whom.</summary>
+    private static void FriendsChanged(ServerContext s, string a, string b)
+    {
+        s.Live.Send(a, "online", _ => new { });
+        s.Live.Send(b, "online", _ => new { });
+    }
+
     public static void Map(WebApplication app, ServerContext s)
     {
         ServerApi.Picture = id => Art(s.Social.Of(id).Picture);
@@ -253,6 +260,7 @@ public static class SocialApi
             }
             var before = s.Social.Follows(me.Id, id);
             var now = s.Social.Follow(me.Id, id, b.On);
+            FriendsChanged(s, me.Id, id);
             if (before == null && now != null)
             {
                 if (now == true)
@@ -276,6 +284,7 @@ public static class SocialApi
             {
                 return Error("That request was taken back.", 404);
             }
+            FriendsChanged(s, me.Id, id);
             if (b.Accept)
             {
                 Tell(s, id, "accepted", me.Id, me.Id, new PushMessage("Request accepted", $"You follow {me.Name} now.", "/u/" + me.Username, "follow:" + me.Id));
@@ -286,6 +295,7 @@ public static class SocialApi
         app.MapDelete("/api/social/followers/{id}", (HttpContext ctx, string id) =>
         {
             s.Social.Follow(id, Me(ctx).Id, false);
+            FriendsChanged(s, Me(ctx).Id, id);
             return Results.Ok();
         });
 
@@ -588,7 +598,7 @@ public static class SocialApi
         {
             var me = Me(ctx);
             var to = (b.To ?? []).Distinct().Where(x => x != me.Id).ToList();
-            if (to.Count is 0 or > 20 || to.Any(x => s.Accounts.Get(x) == null || s.Social.Follows(me.Id, x) != true && s.Social.Follows(x, me.Id) != true))
+            if (to.Count is 0 or > 20 || to.Any(x => Messages.IsGroup(x) ? !MessagesApi.MaySend(s, me.Id, x) : s.Accounts.Get(x) == null || s.Social.Follows(me.Id, x) != true && s.Social.Follows(x, me.Id) != true))
             {
                 return Error("Pick who to send it to.");
             }

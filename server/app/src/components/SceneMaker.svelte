@@ -224,7 +224,7 @@
       <Toggle label="It’s a spoiler" hint="Covered for anyone who hasn’t watched it." checked={spoiler} onchange={(x) => (spoiler = x)} />
       <Toggle label="Post to Social" hint="For everyone who can see your page." checked={share} onchange={(x) => (share = x)} />
     </div>
-    <div><h4>Send to friends</h4><PeoplePicker bind:to friends none="You can send scenes to people once you follow each other." /></div>
+    <div><h4>Send to friends</h4><PeoplePicker bind:to friends groups none="You can send scenes to people once you follow each other." /></div>
     <button class="btn primary" disabled={busy || (!share && !to.length)} onclick={done}>{share || !to.length ? 'Share' : 'Send'}</button>
   </div>
 </Sheet>

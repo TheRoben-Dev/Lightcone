@@ -87,8 +87,8 @@ class Swiping {
     void this.refresh();
   }
 
-  async start(people: string[]) {
-    this.begin(await post<SwipeState>('/api/swipes', { people }));
+  async start(people: string[], group?: string) {
+    this.begin(await post<SwipeState>('/api/swipes', { people, group }));
   }
   async join(id: string) {
     if (this.s?.id === id) this.open = true;

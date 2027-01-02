@@ -4,7 +4,7 @@ using Lightcone.Host.Library;
 
 namespace Lightcone.Web;
 
-public sealed record PartyBody(string? ItemId, List<string>? People, double? Position);
+public sealed record PartyBody(string? ItemId, List<string>? People, double? Position, string? Group = null);
 public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, bool? Apart, int? Since, string? Notes);
 public sealed record PartyDoBody(string? What, double? Position, string? ItemId, int? From, bool? ByItself, bool? HostOnly);
 public sealed record PartySayBody(string? Text, Gif? Gif);
@@ -73,17 +73,31 @@ public static class PartiesApi
             {
                 return Error("Only movies and shows in the library can be watched together.", 404);
             }
-            if (Unknown(s, me, b.People) is { } no)
+            // From a group everyone in it is asked, with one card there.
+            var group = b.Group == null ? null : s.Messages.Group(me.Id, b.Group);
+            if (b.Group != null && group == null)
+            {
+                return Error("You aren’t in this group any more.", 404);
+            }
+            if (group == null && Unknown(s, me, b.People) is { } no)
             {
                 return no;
             }
-            if ((b.People?.Distinct().Count() ?? 0) >= Parties.Most)
+            var people = group?.Others(me.Id).ToList() ?? b.People?.Distinct().ToList() ?? [];
+            if (people.Count >= Parties.Most)
             {
                 return Full();
             }
             var id = s.Parties.Start(me.Id, Title(play), b.Position ?? 0);
-            Ask(s, me, id, play, b.People ?? []);
-            AppLog.Info($"party {id}: {me.Username} starts {play.Id} with {b.People?.Count ?? 0} asked");
+            if (group == null)
+            {
+                Ask(s, me, id, play, people);
+            }
+            else if (s.Parties.Invite(id, me.Id, people) != null)
+            {
+                Tell(s, me, id, play, [group.Id!]);
+            }
+            AppLog.Info($"party {id}: {me.Username} starts {play.Id} with {people.Count} asked");
             return Results.Ok(new { id, item = play.Id });
         });
 

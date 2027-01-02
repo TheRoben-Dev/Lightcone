@@ -2,11 +2,15 @@
 // /api/live). It is up while the site is in view, and a phone that slept or changed networks gets a new one.
 // Anything that may have been missed in between is for the listeners to look up: see keepLooking.
 
+import { post } from './api';
+
 const names = new Map<string, Set<(data: never) => void>>();
 const ups = new Set<() => void>();
 let line: EventSource | null = null;
 let isUp = false;
 let heard = 0;
+/** When this window last said it is there, which is what makes someone online. */
+let said = 0;
 
 function hangUp() {
   line?.close();
@@ -28,6 +32,7 @@ function call() {
     heard = Date.now();
     if (isUp) return;
     isUp = true;
+    said = Date.now();
     for (const f of [...ups]) f();
   });
   for (const name of names.keys()) hear(now, name);
@@ -66,11 +71,17 @@ export const live = {
     };
     const back = () => { if (!document.hidden) call(); };
     seen();
+    const here = setInterval(() => {
+      if (document.hidden || !isUp || Date.now() - said < 25_000) return;
+      said = Date.now();
+      post('/api/live/here').catch(() => {});
+    }, 5000);
     const timer = setInterval(() => { if (!document.hidden && (!line || Date.now() - heard > (isUp ? 35_000 : 9_000))) call(); }, 5000);
     document.addEventListener('visibilitychange', seen);
     window.addEventListener('online', back);
     return () => {
       clearInterval(timer);
+      clearInterval(here);
       clearTimeout(away);
       document.removeEventListener('visibilitychange', seen);
       window.removeEventListener('online', back);

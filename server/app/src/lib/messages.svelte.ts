@@ -1,4 +1,4 @@
-// Messages between you and people you follow who follow you back: the list, and the number on its entry.
+// Messages between you and people you follow who follow you back, and in groups of them: the list, and the number on its entry.
 import { del, post } from './api';
 import { fresh } from './cache';
 import { live } from './live';
@@ -9,11 +9,18 @@ import { app } from './store.svelte';
 import type { By, SceneCard } from './social.svelte';
 
 export interface ChatTitle { name: string; kind: 'movie' | 'show'; year?: number | null; poster?: string | null; url: string }
-export interface Mark { kind: Throw; mine: boolean; count: number }
-export interface Message { id: string; mine: boolean; text?: string | null; gif?: Gif | null; marks?: Mark[]; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; /** An invitation to swipe for a title. */ swipe?: { id: string; open: boolean } | null; scene?: SceneCard | null; /** What the sender thinks the other will give the title. */ guess?: Guessed | null }
-export interface ChatLine { with: By; unread: number; mine: boolean; text?: string | null; gif?: boolean; swipe?: boolean; title?: string | null; at: string }
+/** A person, or a group: that has an id and a name too, and everything about it in `group`. `named`: they gave it a name; otherwise it goes by who is in it. */
+export type With = By & { group?: { named: boolean; owner: string; muted: boolean; people: By[] } };
+/** In a group, something that happened. `name`: what it's called now. */
+export interface Happened { kind: 'made' | 'added' | 'left' | 'removed' | 'named'; who: By; name?: string | null; people: By[] }
+/** As many as a watch party holds. */
+export const MOST = 12;
+/** `who`: names. */
+export interface Mark { kind: Throw; mine: boolean; count: number; who?: string[] }
+export interface Message { id: string; mine: boolean; /** Who wrote it, in a group. */ from?: By | null; event?: Happened | null; text?: string | null; gif?: Gif | null; marks?: Mark[]; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; /** An invitation to swipe for a title. */ swipe?: { id: string; open: boolean } | null; scene?: SceneCard | null; /** What the sender thinks the other will give the title. */ guess?: Guessed | null }
+export interface ChatLine { with: With; unread: number; mine: boolean; /** In a group, the first name of who wrote it. */ from?: string | null; event?: Happened | null; text?: string | null; gif?: boolean; swipe?: boolean; title?: string | null; at: string }
 /** The latest messages with someone, oldest first. `may`: you follow each other, so you can write. */
-export interface Chat { with: By; may: boolean; more: boolean; messages: Message[] }
+export interface Chat { with: With; may: boolean; more: boolean; messages: Message[] }
 /** What's written or picked but not sent yet. */
 export interface Draft { text: string; item?: { id: string; title: string; kind: 'movie' | 'show'; year?: number | null; poster?: string | null } | null; guess?: number }
 
@@ -31,6 +38,28 @@ export const messagesApi = {
   mark: (id: string, message: string, b: { kind: Throw; on: boolean; seed: number }) => post<{ marks: Mark[] }>(`${at(id)}/${encodeURIComponent(message)}/mark`, b, 15_000),
   remove: (id: string, message: string) => del(`${at(id)}/${encodeURIComponent(message)}`),
 };
+
+const group = (id: string) => `/api/groups/${encodeURIComponent(id)}`;
+export const groupsApi = {
+  make: (people: string[], name: string) => post<With>('/api/groups', { people, name }),
+  rename: (id: string, name: string) => post<With>(group(id), { name }),
+  mute: (id: string, muted: boolean) => post<With>(group(id), { muted }),
+  add: (id: string, people: string[]) => post<With>(`${group(id)}/people`, { people }),
+  /** Someone else, or yourself to leave. */
+  out: (id: string, who: string) => del<With>(`${group(id)}/people/${encodeURIComponent(who)}`),
+};
+/** What happened, in words. */
+export function told(e: Happened, me?: string): string {
+  const name = (p: By) => (p.id === me ? 'you' : p.name), who = e.who.id === me ? 'You' : e.who.name;
+  const people = e.people.map(name), list = people.length > 1 ? `${people.slice(0, -1).join(', ')} and ${people.at(-1)}` : (people[0] ?? 'someone');
+  switch (e.kind) {
+    case 'made': return `${who} made the group`;
+    case 'added': return `${who} added ${list}`;
+    case 'removed': return `${who} removed ${list}`;
+    case 'left': return `${who} left`;
+    case 'named': return e.name ? `${who} named the group ${e.name}` : `${who} took the group’s name away`;
+  }
+}
 
 class Messages {
   got = $state.raw<{ unread: number; chats: ChatLine[] } | null>(null);

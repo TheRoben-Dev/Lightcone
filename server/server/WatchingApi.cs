@@ -31,7 +31,8 @@ public static class WatchingApi
         }
     }
 
-    private static IEnumerable<string> Friends(ServerContext s, string accountId) => s.Social.Following(accountId).Where(x => s.Social.Follows(x, accountId) == true && s.Accounts.Get(x) != null);
+    /// <summary>The people who follow them and whom they follow.</summary>
+    internal static IEnumerable<string> Friends(ServerContext s, string accountId) => s.Social.Following(accountId).Where(x => s.Social.Follows(x, accountId) == true && s.Accounts.Get(x) != null);
 
     private static void TellFriends(ServerContext s, string accountId)
     {

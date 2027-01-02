@@ -83,7 +83,7 @@ class AppState {
   /** A title on its way to a friend. */
   sending = $state<import('./api').Item | null>(null);
   /** A title to watch together: picking who to ask (`to`: picked already). */
-  partying = $state<{ item: import('./api').Item; to?: string[] } | null>(null);
+  partying = $state<{ item: import('./api').Item; to?: string[]; /** Everyone in this group in Messages. */ group?: { id: string; name: string } } | null>(null);
   /** Asking which day this film, which Lightcone doesn't have, was seen. */
   seeing = $state<import('./api').Item | null>(null);
   /** One remembered film, opened from outside the Scrapbook. */

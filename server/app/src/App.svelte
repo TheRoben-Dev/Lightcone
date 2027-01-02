@@ -31,6 +31,7 @@
   import { hearGuesses } from './lib/guesses';
   hearGuesses();
   import { messages } from './lib/messages.svelte';
+  import { online } from './lib/online.svelte';
   import { cards, joinParty } from './lib/party.svelte';
   import { swiping } from './lib/swipe.svelte';
   import { watching } from './lib/watching.svelte';
@@ -148,6 +149,7 @@
     social.reset();
     notices.reset();
     messages.reset();
+    online.reset();
     cards.reset();
     swiping.reset();
     watching.reset();

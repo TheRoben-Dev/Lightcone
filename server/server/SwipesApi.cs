@@ -2,7 +2,7 @@ using Lightcone.Host.Library;
 
 namespace Lightcone.Web;
 
-public sealed record SwipeBody(List<string>? People);
+public sealed record SwipeBody(List<string>? People, string? Group = null);
 public sealed record SwipeVoteBody(string? ItemId, bool? Yes);
 public sealed record SwipePersonBody(string? Id);
 
@@ -37,6 +37,9 @@ public static class SwipesApi
         {
             var me = Me(ctx);
             var people = b.People?.Distinct().ToList() ?? [];
+            // From a group it is for everyone in it, with one card there.
+            var group = b.Group == null ? null : s.Messages.Group(me.Id, b.Group);
+            people = group == null ? people : group.Others(me.Id).ToList();
             if (people.Count == 0)
             {
                 return Error("Pick someone to swipe with.");
@@ -45,7 +48,7 @@ public static class SwipesApi
             {
                 return Error($"A watch party holds {Parties.Most} people.", 409);
             }
-            if (people.Any(p => p == me.Id || s.Accounts.Get(p) == null || !MessagesApi.MayWrite(s, me.Id, p)))
+            if (people.Any(p => !MessagesApi.MayAsk(s, me.Id, p, group?.Id)))
             {
                 return Error("You can invite people once you follow each other.", 403);
             }
@@ -57,8 +60,15 @@ public static class SwipesApi
             var id = s.Swipes.Start(me.Id, people, deck);
             foreach (var to in people)
             {
-                MessagesApi.Send(s, me, to, null, null, swipe: id);
+                if (group == null)
+                {
+                    MessagesApi.Send(s, me, to, null, null, swipe: id);
+                }
                 s.Live.Send(to, "swipes", _ => new { });
+            }
+            if (group != null)
+            {
+                MessagesApi.Send(s, me, group.Id!, null, null, swipe: id);
             }
             return Results.Ok(State(s, me, id, true));
         });
