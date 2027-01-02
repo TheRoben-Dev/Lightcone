@@ -423,6 +423,13 @@ public static partial class StorageCheck
         if (m?.Smb == true && !Allows(t, me, reading ? 5 : 3) && cause != "inside" && !m.Options.ContainsKey("noperm"))
         {
             // Linux decides this one before the NAS is asked: by the owner the share was mounted with.
+            if (o is { By: "lightcone", Name: not null })
+            {
+                return new(state, "mount-owner", title, $"{text} The share was connected with access rights that leave Lightcone out. Connecting it again puts that right.")
+                {
+                    Fix = new("reconnect", "Reconnect", $"Disconnect {o.Name} and connect it again? Anything playing from it stops."),
+                };
+            }
             return new(state, "mount-owner", title, $"{text} The share is mounted for another user on this server (owner {t.Uid}, group {t.Gid}), so Linux stops it before the NAS is asked.")
             {
                 Steps = o?.By == "fstab" ? Fstab(m, o, t, me)
@@ -520,7 +527,7 @@ public static partial class StorageCheck
         [new("Mount it again. Lightcone stops for a moment, so nothing holds on to it.",
             $"sudo systemctl daemon-reload\nsudo docker stop lightcone-server lightcone-jellyfin\nsudo umount {Quote(target)}\nsudo mount {Quote(target)}\nsudo lightcone-server restart")];
 
-    private static string Owners(Runner me) => $"uid={me.Uid},gid={Group(me)},file_mode=0664,dir_mode=2775";
+    private static string Owners(Runner me) => $"uid={me.Uid},gid={Group(me)},file_mode=0664,dir_mode=02775";
 
     /// <summary>The same options with writing on. Where the mount decides who may write, Lightcone's group gets in too; the owner stays.</summary>
     public static string BetterOptions(MountPoint m, string? options, FolderTrial t, Runner me)
@@ -536,7 +543,7 @@ public static partial class StorageCheck
                 add.Add($"uid={me.Uid}");
             }
             add.Add($"gid={Group(me)}");
-            add.AddRange(m.Smb ? ["file_mode=0664", "dir_mode=2775"] : ["umask=002"]);
+            add.AddRange(m.Smb ? ["file_mode=0664", "dir_mode=02775"] : ["umask=002"]);
         }
         return string.Join(',', now.Where(x => !drop.Contains(x.Split('=')[0])).Concat(add));
     }

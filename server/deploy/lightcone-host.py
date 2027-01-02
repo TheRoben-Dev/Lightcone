@@ -167,7 +167,7 @@ def mounts_add(req):
         with os.fdopen(fd, "w") as f:
             f.write(f"username={user}\npassword={password}\n")
         what = "//" + server + "/" + share
-        options = f"credentials={creds},uid={uid},gid={gid},file_mode=0664,dir_mode=2775,iocharset=utf8,_netdev,nofail,x-systemd.mount-timeout=20"
+        options = f"credentials={creds},uid={uid},gid={gid},file_mode=0664,dir_mode=02775,iocharset=utf8,_netdev,nofail,x-systemd.mount-timeout=20"
         fstype = "cifs"
     else:
         apt_install("nfs-common")
@@ -241,6 +241,18 @@ def our_share(req):
     return point, unit_name(point), meta, details
 
 
+def mended(unit_text):
+    """Shares connected before helper version 5 have a mode without the 0 that makes it octal, which shut Lightcone out."""
+    return re.sub(r"\bdir_mode=2775\b", "dir_mode=02775", unit_text)
+
+
+def put_unit(path, text):
+    with open(path + ".tmp", "w") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+    run("systemctl", "daemon-reload")
+
+
 def start_share(point, unit):
     """Mounts it; None when that worked, else why not."""
     run("systemctl", "reset-failed", unit, check=False)
@@ -258,7 +270,7 @@ def mounts_mode(req):
         read_only = bool(req.get("readOnly", False))
         path = os.path.join("/etc/systemd/system", unit)
         with open(path) as f:
-            before = f.read()
+            before = mended(f.read())
         line = re.search(r"^Options=(.*)$", before, re.M)
         if not line:
             raise Refused("That share's settings can't be read. Disconnect it and connect it again.")
@@ -270,16 +282,10 @@ def mounts_mode(req):
             run("systemctl", "start", unit, check=False, timeout=60)
             raise Refused("Something is using the share right now. Stop what's playing from it, wait for uploads to finish, and try again.")
 
-        def put(text):
-            with open(path + ".tmp", "w") as f:
-                f.write(text)
-            os.replace(path + ".tmp", path)
-            run("systemctl", "daemon-reload")
-
-        put(after)
+        put_unit(path, after)
         why = start_share(point, unit)
         if why:
-            put(before)
+            put_unit(path, before)
             back = start_share(point, unit)
             raise Refused(why + (" It's connected again as it was." if back is None else " It couldn't be connected the old way either; check the NAS and press Reconnect."))
         details["readOnly"] = read_only
@@ -297,6 +303,11 @@ def mounts_reconnect(req):
             pass
         if mounted(point):   # a NAS that went away holds on; let go of it without asking
             run("umount", "-l", point, check=False, timeout=30)
+        path = os.path.join("/etc/systemd/system", unit)
+        with open(path) as f:
+            text = f.read()
+        if mended(text) != text:
+            put_unit(path, mended(text))
         why = start_share(point, unit)
         if why:
             raise Refused(why)

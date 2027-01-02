@@ -412,6 +412,9 @@ for _ in 1 2 3 4 5; do sleep 2; now="$(api POST /api/admin/storage/check -d '{}'
 [ "$(place "$now" "$SHARE")" = "readonly None False True" ] || { echo "$now"; fail "the NAS that says no: $(place "$now" "$SHARE")"; }
 nas no; sleep 2
 fixit "$SHARE" share-read >/dev/null || fail "the share couldn't be made read-only again"
+U="$(ls /etc/systemd/system/mnt-lightcone-ci*.mount)"; sed -i 's/dir_mode=02775/dir_mode=2775/' "$U"; systemctl daemon-reload; systemctl restart "$(basename "$U")"   # as older versions connected them
+now="$(api POST /api/admin/storage/check -d '{}')"; [ "$(place "$now" "$SHARE")" = "blocked reconnect False False" ] || { echo "$now"; fail "an older share: $(place "$now" "$SHARE")"; }
+now="$(fixit "$SHARE" reconnect)"; [ "$(place "$now" "$SHARE")" = "readonly share-write False False" ] || { echo "$now"; fail "an older share, reconnected: $(place "$now" "$SHARE")"; }
 grep -q '^Options=.*,ro$' /etc/systemd/system/mnt-lightcone-ci*.mount || fail "the unit isn't read-only again"
 fixit "$SHARE" share-write >/dev/null
 

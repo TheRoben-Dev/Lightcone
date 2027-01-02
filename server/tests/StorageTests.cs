@@ -43,7 +43,7 @@ public class StorageTests
         var t = Trial(write: StorageCheck.EACCES) with { Uid = 1000, Gid = 1000, Mode = Convert.ToInt32("755", 8) };
         var a = Ask(t, Smb(ro: false), From("fstab", ro: false, options: "credentials=/root/.nas,uid=1000,gid=1000"));
         Assert.Equal("mount-owner", a.Cause);
-        Assert.Contains(a.Steps, s => s.Cmd == "credentials=/root/.nas,uid=1000,rw,gid=1001,file_mode=0664,dir_mode=2775");
+        Assert.Contains(a.Steps, s => s.Cmd == "credentials=/root/.nas,uid=1000,rw,gid=1001,file_mode=0664,dir_mode=02775");
     }
 
     [Theory]
@@ -126,5 +126,19 @@ public class LibraryFoldersTests
         var l = JellyfinAdmin.Once(d.RootElement);
         Assert.Equal(["/mnt/a", "/mnt/b"], l[0].GetProperty("Locations").EnumerateArray().Select(x => x.GetString()));
         Assert.Equal("Empty", l[1].GetProperty("Name").GetString());
+    }
+}
+
+public class OwnShareTests
+{
+    [Fact]
+    public void AShareLightconeConnectedWithTheWrongRightsIsMendedByReconnecting()
+    {
+        var m = new MountPoint("/mnt/lightcone/nas", "//nas/Media", "cifs", true, new Dictionary<string, string>());
+        var o = new MountOrigin("lightcone", "nas", "/mnt/lightcone/nas", true, true, null, null);
+        var t = new FolderTrial(true, 13, -1, -1) { Uid = 999, Gid = 986, Mode = 0b011_010_111 };
+        var a = StorageCheck.Explain("/mnt/lightcone/nas/Movies", t, m, o, new Runner(999, [986], 986, []));
+        Assert.Equal("reconnect", a.Fix?.Do);
+        Assert.Empty(a.Steps);
     }
 }
