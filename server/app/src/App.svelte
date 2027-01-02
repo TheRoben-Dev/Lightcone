@@ -26,6 +26,9 @@
   import MessagesPanel from './components/MessagesPanel.svelte';
   import { notices } from './lib/notices.svelte';
   import { messages } from './lib/messages.svelte';
+  import { cards, joinParty } from './lib/party.svelte';
+  import PartyCards from './components/PartyCards.svelte';
+  import PartySheet from './components/PartySheet.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
@@ -110,6 +113,16 @@
     });
   });
 
+  // An invitation tapped in a notification.
+  $effect(() => {
+    if (app.route.name !== 'party' || !hello?.account || !app.settings) return;
+    const id = app.route.params.id;
+    queueMicrotask(() => {
+      app.navigate('/', true);
+      if (id) void joinParty(id);
+    });
+  });
+
   // TV: put the focus ring on each new page (and on the first screen once the server answers).
   $effect(() => {
     void app.route;
@@ -124,6 +137,7 @@
     social.reset();
     notices.reset();
     messages.reset();
+    cards.reset();
     awards.reset();
     clipView.all = null;
     try {
@@ -208,7 +222,7 @@
   {#if playing}
     {#key app.route.params.id}
       {#await loadPlayer() then { default: Player }}
-        <Player id={app.route.params.id} startAt={app.route.query.has('start') ? Number(app.route.query.get('start')) : null} shuffle={app.route.query.get('shuffle')} list={app.route.query.get('list')} />
+        <Player id={app.route.params.id} startAt={app.route.query.has('start') ? Number(app.route.query.get('start')) : null} shuffle={app.route.query.get('shuffle')} list={app.route.query.get('list')} party={app.route.query.get('party')} />
       {/await}
     {/key}
   {:else}
@@ -275,6 +289,7 @@
   {#if app.memory}<MemorySheet ticket={app.memory} onclose={() => (app.memory = null)} onsaved={(t) => { if (app.memory) app.memory = t; }} />{/if}
   {#if app.review && !playing}<ReviewSheet />{/if}
   <SendSheet />
+  {#if !playing}<PartyCards /><PartySheet />{/if}
   <AwardSheet />
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}

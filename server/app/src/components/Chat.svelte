@@ -2,7 +2,7 @@
   // What you and one person wrote, with the box to write in under it. Movies and shows are cards that open.
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/store.svelte';
-  import { get } from '../lib/api';
+  import { api, get } from '../lib/api';
   import { fit } from '../lib/actions';
   import { fresh, peek } from '../lib/cache';
   import { clock, locale } from '../lib/i18n.svelte';
@@ -10,6 +10,7 @@
   import type { By } from '../lib/social.svelte';
   import { appear, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
+  import { joinParty } from '../lib/party.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import TitlePicker from './TitlePicker.svelte';
@@ -89,6 +90,7 @@
   let item = $state.raw(draft?.item ?? null);
   $effect(() => { messages.drafts[who] = { text, item }; });
   let picking = $state(false);
+  let partying = $state(false);
   let busy = $state(false);
   let field = $state<HTMLTextAreaElement | null>(null);
   $effect(() => { if (loaded && may && !tv.on && matchMedia('(hover: hover)').matches) untrack(() => field?.focus({ preventScroll: true })); });
@@ -159,6 +161,7 @@
             <span class="t"><b translate="no">{m.title.name}</b><span class="dim s"><span>{m.title.kind === 'movie' ? 'Movie' : 'Show'}</span>{#if m.title.year}<span translate="no">{m.title.year}</span>{/if}</span></span>
             <Icon name="forward" size={16} />
           </button>
+          {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
         {#if m.text}<button class="say" translate="no" aria-expanded={tapped === m.id} onclick={() => (tapped = tapped === m.id ? '' : m.id)}>{m.text}</button>{/if}
         {#if ends(i) || tapped === m.id}<span transition:fold class="dim under"><span translate="no">{clock(new Date(m.at))}</span>{#if m.mine && (tapped === m.id || !m.text)}<button onclick={() => drop(m)}>Delete</button>{/if}</span>{/if}
@@ -173,6 +176,7 @@
       {/if}
       <div class="row">
         <button type="button" class="btn round ghost" onclick={() => (picking = true)} aria-label="Add a movie or show" title="Add a movie or show"><Icon name="film" size={20} /></button>
+        <button type="button" class="btn round ghost" onclick={() => (partying = true)} aria-label="Watch together" title="Watch together"><Icon name="people" size={20} /></button>
         <div class="box">
           <textarea bind:this={field} rows="1" maxlength="2000" placeholder="Write a message" aria-label="Write a message" bind:value={text} use:fit={text} onkeydown={key}></textarea>
           {#if text.trim() || item}<button transition:fold class="send" disabled={busy} aria-label="Send" title="Send"><Icon name="send" size={17} /></button>{/if}
@@ -184,8 +188,11 @@
   {/if}
 </div>
 <TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
+<TitlePicker open={partying} title="Watch together" onclose={() => (partying = false)} onpick={(p) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to: [who] }; } else void api.item(p.id).then((r) => { messages.close(); app.partying = { item: r.item, to: [who] }; }).catch((e) => app.notify((e as Error).message, 'error')); }} />
 
 <style>
+  .party { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; font-size: 14px; color: var(--dim); }
+  .party .btn { min-height: 36px; padding: 0 16px; margin-left: 4px; }
   .chat { display: flex; flex-direction: column; height: min(600px, calc(85dvh - 120px)); }
   .log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 3px; margin: 0 -6px; padding: 0 6px 10px; }
   .log > :global(:first-child) { margin-top: auto; }

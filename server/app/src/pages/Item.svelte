@@ -320,6 +320,9 @@
         {#if item.kind === 'show' && page?.seasons?.length}
           <button transition:fold class="btn round" onclick={() => item && shuffleShow(item)} aria-label="Shuffle episodes" title="Shuffle episodes"><Icon name="shuffle" size={19} /></button>
         {/if}
+        {#if !item.notInLibrary && !hint && (item.kind === 'movie' || item.kind === 'show' || item.kind === 'episode')}
+          <button transition:fold class="btn round" onclick={() => { app.partying = { item: item! }; }} aria-label="Watch together" title="Watch together"><Icon name="people" size={20} /></button>
+        {/if}
         {#if page?.canCast && target}
           <button transition:fold class="btn round" onclick={() => { casting = true; }} aria-label="Play on another screen"><Icon name="tv" size={19} /></button>
         {/if}

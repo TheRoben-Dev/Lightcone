@@ -73,6 +73,9 @@
       {#if (item.kind === 'movie' || item.kind === 'show') && !tv.on}
         <button transition:fold class="row" onclick={() => run(() => (app.sending = item))}><Icon name="plane" /><span>Send to a friend</span></button>
       {/if}
+      {#if item.playable || (item.kind === 'show' && !item.notInLibrary)}
+        <button transition:fold class="row" onclick={() => run(() => (app.partying = { item }))}><Icon name="people" /><span>Watch together</span></button>
+      {/if}
       {#if item.kind === 'movie' || item.kind === 'show'}
         <button transition:fold class="row" onclick={() => run(() => toggleWatchlist(item))}>
           <Icon name={item.onWatchlist ? 'bookmark-fill' : 'bookmark'} /><span>{item.onWatchlist ? 'Remove from watchlist' : 'Add to watchlist'}</span>

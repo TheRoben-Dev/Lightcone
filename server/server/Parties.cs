@@ -1,10 +1,8 @@
 namespace Lightcone.Web;
 
-/// <summary>What a party watches, told so that everyone can find it in their own library.</summary>
-/// <param name="Id">In the library of whoever picked it.</param>
-/// <param name="Kind">"movie" or "episode".</param>
-/// <param name="TmdbId">Of the movie, or of the episode's show.</param>
-public sealed record PartyTitle(string Id, string Kind, string Title, int? Year, string? TmdbId, double Duration, string? Show = null, string? ShowId = null, int? Season = null, int? Index = null);
+/// <summary>The movie or episode a party watches. Everyone has the server's library, so its id is the same for all.</summary>
+/// <param name="Name">The movie's, or the show's for an episode.</param>
+public sealed record PartyTitle(string Id, string Name, double Duration);
 
 /// <summary>Something said in a party, or that someone came or went (<paramref name="Event"/>: "joined", "left" or "next").</summary>
 public sealed record PartyLine(int Seq, string Who, string? Text, string? Event, DateTime At);
@@ -32,7 +30,8 @@ public sealed class PartyMember
 
 /// <summary>How one player is doing.</summary>
 /// <param name="Jump">The jump its picture belongs to (<see cref="Party.Jump"/>).</param>
-public sealed record PartyReport(bool Ready, int Jump, double Position, bool Ended = false);
+/// <param name="Apart">It loads for a reason of its own, such as another sound track: the others go on.</param>
+public sealed record PartyReport(bool Ready, int Jump, double Position, bool Ended = false, bool Apart = false);
 
 /// <summary>
 /// People watching one title at the same time, each with a stream of their own. The party holds the clock:
@@ -216,7 +215,11 @@ public sealed class Parties : IDisposable
             m.Seen = now;
             m.Ready = r.Ready;
             m.Jump = r.Jump;
-            if (m.Behind && p.IsReady(m) && (!p.Running || Math.Abs(r.Position - p.Now(now)) < 2))
+            if (r.Apart && p.Started)
+            {
+                m.Behind = true;
+            }
+            else if (m.Behind && p.IsReady(m) && (!p.Running || Math.Abs(r.Position - p.Now(now)) < 2))
             {
                 m.Behind = false;
             }

@@ -23,6 +23,7 @@ function parse(at = location.pathname + location.search): Route {
   if (seg[0] === 'social' && seg[1] === 'shot' && seg[2]) return { name: 'clip', params: { id: decodeURIComponent(seg[2]), shot: '1' }, query };
   if (seg[0] === 'social') return { name: 'social', params: { section: seg[1] ?? '', id: decodeURIComponent(seg[2] ?? '') }, query };
   if (seg[0] === 'u' && seg[1]) return { name: 'u', params: { name: decodeURIComponent(seg[1]) }, query };
+  if (seg[0] === 'party') return { name: 'party', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'messages') return { name: 'messages', params: { id: decodeURIComponent(seg[1] ?? '') }, query };
   if (seg[0] === 'settings') return { name: 'settings', params: { pane: seg[1] ?? '' }, query };
   if ((seg[0] === 'browse' || seg[0] === 'person') && seg[1]) return { name: seg[0], params: { id: decodeURIComponent(seg[1]) }, query };
@@ -78,6 +79,8 @@ class AppState {
   collecting = $state<import('./api').Item | null>(null);
   /** A title on its way to a friend. */
   sending = $state<import('./api').Item | null>(null);
+  /** A title to watch together: picking who to ask (`to`: picked already). */
+  partying = $state<{ item: import('./api').Item; to?: string[] } | null>(null);
   /** Asking which day this film, which Lightcone doesn't have, was seen. */
   seeing = $state<import('./api').Item | null>(null);
   /** One remembered film, opened from outside the Scrapbook. */

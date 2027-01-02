@@ -7,7 +7,7 @@
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
 
-  let { to = $bindable(), had = [], most = 20, seers = false, none }: { to: string[]; /** Picked before, listed also when you lost touch. */ had?: By[]; most?: number; /** Only those who can see your page. */ seers?: boolean; none: string } = $props();
+  let { to = $bindable(), had = [], most = 20, seers = false, friends = false, skip = [], none }: { to: string[]; /** Picked before, listed also when you lost touch. */ had?: By[]; most?: number; /** Only those who can see your page. */ seers?: boolean; /** Only those who follow each other. */ friends?: boolean; /** Left out. */ skip?: string[]; none: string } = $props();
   let lists = $state.raw<Follows | null>(peek<Follows>(socialPaths.follows) ?? null);
   let q = $state('');
   fresh<Follows>(socialPaths.follows).then((r) => { if (r) lists = r.data; }).catch((e) => app.notify((e as Error).message, 'error'));
@@ -15,6 +15,12 @@
     const all = new Map<string, By | Person>();
     for (const p of [...had, ...(lists?.following ?? []), ...(lists?.followers ?? [])]) all.set(p.id, p);
     if (seers) for (const id of lists?.outside ?? []) if (!had.some((h) => h.id === id)) all.delete(id);
+    if (friends) {
+      const back = new Set(lists?.followers.map((p) => p.id));
+      const mine = new Set(lists?.following.map((p) => p.id));
+      for (const id of all.keys()) if (!back.has(id) || !mine.has(id)) all.delete(id);
+    }
+    for (const id of skip) all.delete(id);
     return [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
   });
   const shown = $derived(people.filter((p) => !q.trim() || to.includes(p.id) || `${p.name} ${p.username}`.toLowerCase().includes(q.trim().toLowerCase())));

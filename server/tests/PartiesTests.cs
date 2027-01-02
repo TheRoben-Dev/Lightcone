@@ -10,7 +10,7 @@ public sealed class PartiesTests
     public PartiesTests()
     {
         _all = new Parties(() => _now, tick: false);
-        _id = _all.Start("ann", new PartyTitle("m1", "movie", "Dune", 2021, null, 600));
+        _id = _all.Start("ann", new PartyTitle("m1", "Dune", 600));
         _all.Invite(_id, "ann", ["bo", "cy"]);
         _all.Join(_id, "ann", "pc");
         _all.Join(_id, "bo", "phone");
@@ -143,7 +143,7 @@ public sealed class PartiesTests
     public void Several_players_at_the_end_go_on_to_one_next_episode()
     {
         Begin();
-        var two = new PartyTitle("e2", "episode", "Two", null, null, 600);
+        var two = new PartyTitle("e2", "Two", 600);
         Assert.Equal(Parties.Done.Ok, _all.Next(_id, "ann", Jump, two, byItself: true));
         Assert.Equal("m1", Look(p => p.Title.Id)); // not near the end
         _all.Do(_id, "ann", "seek", 590);
@@ -153,7 +153,7 @@ public sealed class PartiesTests
         Assert.True(Look(p => p.Ended));
         var at = Jump;
         _all.Next(_id, "ann", at, two, byItself: true);
-        _all.Next(_id, "bo", at, new PartyTitle("e3", "episode", "Three", null, null, 600), byItself: true);
+        _all.Next(_id, "bo", at, new PartyTitle("e3", "Three", 600), byItself: true);
         Assert.Equal("e2", Look(p => p.Title.Id));
         Assert.True(Look(p => p.Playing && !p.Running));
     }
@@ -176,7 +176,7 @@ public sealed class PartiesTests
     [Fact]
     public void Someone_is_in_one_party_at_a_time()
     {
-        var other = _all.Start("ann", new PartyTitle("m2", "movie", "Heat", 1995, null, 600));
+        var other = _all.Start("ann", new PartyTitle("m2", "Heat", 600));
         _all.Join(other, "ann", "pc");
         Assert.Equal("bo", Look(p => p.Host));
         Assert.Null(Look(p => p.Member("ann")));

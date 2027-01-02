@@ -5,7 +5,7 @@ import { app } from './store.svelte';
 import type { By } from './social.svelte';
 
 export interface ChatTitle { name: string; kind: 'movie' | 'show'; year?: number | null; poster?: string | null; url: string }
-export interface Message { id: string; mine: boolean; text?: string | null; at: string; title?: ChatTitle | null }
+export interface Message { id: string; mine: boolean; text?: string | null; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null }
 export interface ChatLine { with: By; unread: number; mine: boolean; text?: string | null; title?: string | null; at: string }
 /** The latest messages with someone, oldest first. `may`: you follow each other, so you can write. */
 export interface Chat { with: By; may: boolean; more: boolean; messages: Message[] }

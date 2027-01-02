@@ -4,7 +4,7 @@ using Lightcone.Host.Library;
 namespace Lightcone.Web;
 
 public sealed record PartyBody(string? ItemId, List<string>? People, double? Position);
-public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, int? Since);
+public sealed record PartyReportBody(bool Ready, int Jump, double Position, bool? Ended, bool? Apart, int? Since);
 public sealed record PartyDoBody(string? What, double? Position, string? ItemId, int? From, bool? ByItself, bool? HostOnly);
 public sealed record PartySayBody(string? Text);
 
@@ -48,7 +48,7 @@ public static class PartiesApi
             {
                 return Full();
             }
-            var id = s.Parties.Start(me.Id, Title(lib, play), b.Position ?? 0);
+            var id = s.Parties.Start(me.Id, Title(play), b.Position ?? 0);
             Ask(s, me, id, play, b.People ?? []);
             AppLog.Info($"party {id}: {me.Username} starts {play.Id} with {b.People?.Count ?? 0} asked");
             return Results.Ok(new { id, item = play.Id });
@@ -96,7 +96,7 @@ public static class PartiesApi
         app.MapPost("/api/parties/{id}/report", (HttpContext ctx, string id, PartyReportBody b) =>
         {
             var me = Me(ctx);
-            if (!s.Parties.Report(id, me.Id, Device(ctx), new(b.Ready, b.Jump, b.Position, b.Ended == true)))
+            if (!s.Parties.Report(id, me.Id, Device(ctx), new(b.Ready, b.Jump, b.Position, b.Ended == true, b.Apart == true)))
             {
                 var there = s.Parties.Read(id, me.Id, p => p.Member(me.Id) == null ? "out" : "moved");
                 return there == "moved" ? Error("You’re watching this party on another device now.", 409) : Error(Over, there == null ? 404 : 410);
@@ -119,7 +119,7 @@ public static class PartiesApi
                     {
                         return Error("This title can't be played right now.", 404);
                     }
-                    done = s.Parties.Next(id, me.Id, b.From ?? -1, Title(lib, play), b.ByItself == true);
+                    done = s.Parties.Next(id, me.Id, b.From ?? -1, Title(play), b.ByItself == true);
                     break;
                 case "stay":
                     s.Parties.Stay(id, me.Id);
@@ -191,30 +191,11 @@ public static class PartiesApi
     private static MediaItem? Playable(MediaLibrary lib, MediaItem i) =>
         i.Kind is MediaKind.Movie or MediaKind.Episode && i.Playable ? i : i.Kind == MediaKind.Show && lib.NextToPlay(i) is { Playable: true } n ? n : null;
 
-    internal static PartyTitle Title(MediaLibrary lib, MediaItem i)
-    {
-        var show = i.Kind == MediaKind.Episode && i.ParentId != null ? lib.Find(i.ParentId) : null;
-        return new(i.Id, i.Kind == MediaKind.Episode ? "episode" : "movie", i.Title, show == null ? i.Year : show.Year, show == null ? i.TmdbId : show.TmdbId, i.Duration ?? 0, show?.Title ?? i.ParentTitle, show?.Id, i.Season, i.Index);
-    }
+    private static PartyTitle Title(MediaItem i) =>
+        new(i.Id, i.Kind == MediaKind.Episode ? i.ParentTitle ?? i.Title : i.Title, i.Duration ?? 0);
 
-    /// <summary>The same title in someone's own library, which may have it from another server. Null when they can't play it.</summary>
-    internal static MediaItem? Find(MediaLibrary lib, PartyTitle t)
-    {
-        if (lib.Find(t.Id) is { Playable: true } same)
-        {
-            return same;
-        }
-        var want = t.Kind == "episode" ? MediaKind.Show : MediaKind.Movie;
-        var name = t.Kind == "episode" ? t.Show : t.Title;
-        var found = (t.ShowId != null && lib.Find(t.ShowId) is { Kind: MediaKind.Show } s ? s : null)
-            ?? (t.TmdbId == null ? null : lib.All.FirstOrDefault(x => x.Kind == want && x.TmdbId == t.TmdbId))
-            ?? lib.All.FirstOrDefault(x => x.Kind == want && x.Year == t.Year && string.Equals(x.Title, name, StringComparison.OrdinalIgnoreCase));
-        if (want == MediaKind.Show && found != null)
-        {
-            found = t.Season == null || t.Index == null ? null : lib.Seasons(found).SelectMany(x => x.Episodes).FirstOrDefault(e => e.Season == t.Season && e.Index == t.Index);
-        }
-        return found is { Playable: true } ? found : null;
-    }
+    /// <summary>It in someone's library. Null when they can't play it, as with an age limit.</summary>
+    private static MediaItem? Find(MediaLibrary lib, PartyTitle t) => lib.Find(t.Id) is { Playable: true } i ? i : null;
 
     // ------------------------------------------------------------------ what people see
 
@@ -257,7 +238,7 @@ public static class PartiesApi
             id, host = got.Host, mine = got.Host == me.Id, me = me.Id, hostOnly = got.HostOnly, rev = got.Rev, jump = got.Jump,
             playing = got.Playing, running = got.Running, started = got.Started, ended = got.Ended, stay = got.Stay,
             position = got.Position, at = Ms(got.At), now = Ms(got.Now), waiting = got.Waiting,
-            title = kid ? "" : got.Title.Show ?? got.Title.Title,
+            title = kid ? "" : got.Title.Name,
             item = item == null ? null : h.Map.Item(item),
             members = got.Members.Select(m => new { who = SocialApi.By(s, m.Id), here = m.Here, ready = m.Ready }),
             invited = got.Invited.Select(x => SocialApi.By(s, x)),
