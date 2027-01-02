@@ -5,7 +5,9 @@
   import { groupsApi, messages, MOST, type With } from '../lib/messages.svelte';
   import { openPerson } from '../lib/social.svelte';
   import { appear, flow, fold } from '../lib/motion';
+  import { online } from '../lib/online.svelte';
   import Avatar from './Avatar.svelte';
+  import OnlineDot from './OnlineDot.svelte';
   import Icon from './Icon.svelte';
   import PeoplePicker from './PeoplePicker.svelte';
   import Sheet from './Sheet.svelte';
@@ -71,7 +73,7 @@
       <div class="who" use:flow>
         {#each g.people as p (p.id)}
           <div class="p">
-            <button class="face" onclick={() => { onclose(); messages.close(); openPerson(p); }}><Avatar account={p} size={38} /><span class="n"><b translate="no">{p.name}</b>{#if p.id === me}<span class="dim">You</span>{:else if p.id === g.owner}<span in:appear class="dim">Runs the group</span>{/if}</span></button>
+            <button class="face" onclick={() => { onclose(); messages.close(); openPerson(p); }}><OnlineDot on={online.of(p.id)} size={38}><Avatar account={p} size={38} /></OnlineDot><span class="n"><b translate="no">{p.name}</b>{#if p.id === me}<span class="dim">You</span>{:else if p.id === g.owner}<span in:appear class="dim">Runs the group</span>{/if}</span></button>
             {#if g.owner === me && p.id !== me}<button class="btn round ghost" disabled={busy} onclick={() => out(p.id, p.name)} aria-label="Remove {p.name}" title="Remove from the group"><Icon name="x" size={17} /></button>{/if}
           </div>
         {/each}

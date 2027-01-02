@@ -16,13 +16,81 @@ public sealed record LiveNews(string Name, Func<Account, object?> Data);
 /// </summary>
 public sealed class Live
 {
-    private readonly ConcurrentDictionary<Channel<LiveNews>, string> _open = new();
+    /// <summary>A window says it is there every 25 seconds. One that fell silent, such as on a phone that lost its network, may leave its connection standing for a quarter of an hour.</summary>
+    private static readonly TimeSpan Silent = TimeSpan.FromSeconds(70);
+    /// <summary>Loading the page again, or changing networks, isn't going offline.</summary>
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(8);
 
-    public Channel<LiveNews> Join(string accountId)
+    private sealed class Line(string account, string device, DateTime heard)
+    {
+        public readonly string Account = account, Device = device;
+        public DateTime Heard = heard;
+    }
+
+    private readonly ConcurrentDictionary<Channel<LiveNews>, Line> _open = new();
+    private readonly Dictionary<string, DateTime> _online = [];
+    private readonly Func<DateTime> _now;
+    private readonly Timer? _timer;
+
+    public Live(Func<DateTime>? now = null, bool tick = true)
+    {
+        _now = now ?? (() => DateTime.UtcNow);
+        _timer = tick ? new Timer(_ => Tick(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2)) : null;
+    }
+
+    /// <summary>Someone came online or went offline.</summary>
+    public event Action<string>? Changed;
+
+    /// <summary>They have the site open and in view somewhere.</summary>
+    public bool Online(string accountId)
+    {
+        lock (_online)
+        {
+            return _online.ContainsKey(accountId);
+        }
+    }
+
+    /// <summary>A window on this device says it is still there.</summary>
+    public void Here(string accountId, string device)
+    {
+        foreach (var l in _open.Values.Where(l => l.Account == accountId && l.Device == device))
+        {
+            l.Heard = _now();
+        }
+        Tick();
+    }
+
+    /// <summary>Works out who is online.</summary>
+    public void Tick()
+    {
+        var now = _now();
+        List<string> changed;
+        lock (_online)
+        {
+            var there = _open.Values.Where(l => now - l.Heard < Silent).Select(l => l.Account).ToHashSet();
+            changed = there.Where(a => !_online.ContainsKey(a)).ToList();
+            foreach (var a in there)
+            {
+                _online[a] = now;
+            }
+            foreach (var a in _online.Where(x => now - x.Value >= Grace).Select(x => x.Key).ToList())
+            {
+                _online.Remove(a);
+                changed.Add(a);
+            }
+        }
+        foreach (var a in changed)
+        {
+            Changed?.Invoke(a);
+        }
+    }
+
+    public Channel<LiveNews> Join(string accountId, string device = "")
     {
         // A window that stopped reading loses news instead of filling up memory; it asks again when it is back.
         var c = Channel.CreateBounded<LiveNews>(new BoundedChannelOptions(200) { FullMode = BoundedChannelFullMode.DropOldest });
-        _open[c] = accountId;
+        _open[c] = new Line(accountId, device, _now());
+        Tick();
         return c;
     }
 
@@ -34,7 +102,7 @@ public sealed class Live
         var news = new LiveNews(name, data);
         foreach (var (c, who) in _open)
         {
-            if (who == accountId)
+            if (who.Account == accountId)
             {
                 c.Writer.TryWrite(news);
             }
@@ -47,7 +115,30 @@ public static class LiveApi
     /// <summary>The site takes the connection for dead, and makes a new one, when it has heard nothing for a while longer than this.</summary>
     private static readonly TimeSpan Beat = TimeSpan.FromSeconds(15);
 
-    public static void Map(WebApplication app, ServerContext s) => app.MapGet("/api/live", async (HttpContext ctx, IOptions<JsonOptions> json) =>
+    public static void Map(WebApplication app, ServerContext s)
+    {
+        // Only between people who follow each other, as with messages.
+        s.Live.Changed += who =>
+        {
+            foreach (var f in WatchingApi.Friends(s, who))
+            {
+                s.Live.Send(f, "online", _ => new { });
+            }
+        };
+
+        // Your friends, and whether each is online.
+        app.MapGet("/api/online", (HttpContext ctx) => Results.Ok(WatchingApi.Friends(s, ((Account)ctx.Items["account"]!).Id).ToDictionary(x => x, s.Live.Online)));
+
+        app.MapPost("/api/live/here", (HttpContext ctx) =>
+        {
+            s.Live.Here(((Account)ctx.Items["account"]!).Id, ((PairedDevice)ctx.Items["device"]!).Id);
+            return Results.Ok();
+        });
+
+        MapLine(app, s);
+    }
+
+    private static void MapLine(WebApplication app, ServerContext s) => app.MapGet("/api/live", async (HttpContext ctx, IOptions<JsonOptions> json) =>
     {
         var me = ((Account)ctx.Items["account"]!).Id;
         var device = ((PairedDevice)ctx.Items["device"]!).Id;
@@ -56,7 +147,7 @@ public static class LiveApi
         ctx.Response.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-store";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
-        var news = s.Live.Join(me);
+        var news = s.Live.Join(me, device);
         try
         {
             // Lost connections are made again after a second.

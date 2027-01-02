@@ -2,6 +2,7 @@
   // Messages, next to Notifications: the list, or what you and one person wrote.
   import { app } from '../lib/store.svelte';
   import { messages, type With } from '../lib/messages.svelte';
+  import { online } from '../lib/online.svelte';
   import { openPerson } from '../lib/social.svelte';
   import { appear } from '../lib/motion';
   import Chat from './Chat.svelte';
@@ -15,13 +16,14 @@
   let met = $state.raw<With | null>(null);
   let about = $state(false);
   $effect(() => { void app.chat; about = false; });
+  $effect(() => { if (app.chat !== null) return online.watch(); });
   const who = $derived(met?.id === app.chat ? met : messages.got?.chats.find((c) => c.with.id === app.chat)?.with);
 </script>
 
 {#snippet person()}
   <div class="head">
     <button class="btn round ghost" onclick={() => messages.open()} aria-label="All messages" title="All messages"><Icon name="back" /></button>
-    {#if who}<button in:appear class="who" onclick={() => { if (who!.group) return void (about = true); messages.close(); openPerson(who!); }}><ChatFace chat={who} size={34} /><span class="t"><b translate="no">{who.name}</b>{#if who.group}<span class="dim">{who.group.people.length === 1 ? '1 person' : `${who.group.people.length} people`}</span>{/if}</span></button>{/if}
+    {#if who}<button in:appear class="who" onclick={() => { if (who!.group) return void (about = true); messages.close(); openPerson(who!); }}><ChatFace chat={who} size={34} status /><span class="t"><b translate="no">{who.name}</b>{#if who.group}<span class="dim">{who.group.people.length === 1 ? '1 person' : `${who.group.people.length} people`}{#if online.count(who)}, {online.count(who)} online{/if}</span>{:else if online.of(who.id) !== undefined}<span class="dim">{online.of(who.id) ? 'Online' : 'Offline'}</span>{/if}</span></button>{/if}
   </div>
 {/snippet}
 
