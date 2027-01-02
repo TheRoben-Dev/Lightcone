@@ -287,6 +287,7 @@ export const table: Record<string, string> = {
   "Tick everything you can do without. An admin decides in the end.": "Kryssa i allt du klarar dig utan. En administratör bestämmer i slutändan.",
   "Keep everything": "Behåll allt",
   "Vote": "Rösta",
+  "Voted": "Röstat",
   "Change my vote": "Ändra min röst",
   "You keep everything": "Du behåller allt",
   "Open until an admin closes it": "Öppen tills en administratör stänger den",
