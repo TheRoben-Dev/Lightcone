@@ -57,14 +57,22 @@
     play(false);
   }
   let turn = 0;
+  /** The film has gone back to where it was: nothing here moves it any more. */
+  let gone = false;
+  function leave() {
+    gone = true;
+    turn++;
+    stop();
+    onclose();
+  }
   async function preview() {
+    if (gone) return;
     const mine = ++turn;
     await look(start, true);
     if (mine !== turn || asking || drag || gone) return;
     playing = true;
     play(true);
   }
-  let gone = false;
   onMount(() => {
     void preview();
     let raf = 0;
@@ -129,7 +137,7 @@
   }
   function key(e: KeyboardEvent) {
     if (asking || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape') onclose();
+    if (e.key === 'Escape') leave();
     else if ((e.key === ' ' && !(e.target as Element)?.closest?.('button')) || e.key === 'k') {
       e.preventDefault();
       if (playing) { turn++; stop(); } else void preview();
@@ -202,7 +210,7 @@
     <button class="btn round glass" onclick={() => shift(30)} disabled={from + span >= duration - 0.5} aria-label="30 seconds later" title="30 seconds later"><Icon name="forward" size={20} /></button>
   </div>
   <div class="acts">
-    <button class="btn glass" onclick={onclose}>Cancel</button>
+    <button class="btn glass" onclick={leave}>Cancel</button>
     <button class="btn round glass" onclick={() => { if (playing) { turn++; stop(); } else void preview(); }} aria-label={playing ? 'Pause' : 'Play the scene'}><Icon name={playing ? 'pause' : 'play'} size={20} /></button>
     <span class="long"><b>{(end - start).toFixed(1)} s</b><span>{fmtTime(start)}</span></span>
     <button class="btn primary" onclick={next}>Next</button>
