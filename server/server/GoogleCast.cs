@@ -35,6 +35,9 @@ public sealed class GoogleCast : IDisposable
     /// <summary>Whether a show that seems finished is, or only waits for its next episode (Discover).</summary>
     public Func<MediaLibrary, Cinema.ReportResult, Task<Cinema.ReportResult>>? Settle { get; init; }
 
+    /// <summary>Told what plays where, for Watching now: account, device, title, position, duration, state.</summary>
+    public Action<string, string, MediaItem, double, double, string>? Heard { get; init; }
+
     private readonly WebOptions _opts;
     private readonly HostHelper _helper;
     private readonly HttpClient _http;
@@ -699,6 +702,7 @@ public sealed class CastPlay
         _reported = DateTime.UtcNow;
         var at = finished ? Duration : Position;
         House.Streams.Report(DeviceKey, item.Id, at, state);
+        _cast.Heard?.Invoke(House.Account.Id, DeviceKey, item, at, Duration, finished ? "stopped" : state);
         var r = House.Cinema.Watch(DeviceKey, item, at, Duration, state);
         if (r.Show != null)
         {

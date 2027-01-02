@@ -78,9 +78,13 @@ var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
 var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
 var social = new Social(opts.DataDir);
 clips.Start();
-var googleCast = new GoogleCast(opts, hostHelper, http) { Settle = discover.SettleAsync };
 ServerContext? ctxs = null;
-ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Swipes(), new Live(), discover,
+var googleCast = new GoogleCast(opts, hostHelper, http) 
+{
+    Settle = discover.SettleAsync,
+    Heard = (account, device, item, position, duration, state) => WatchingApi.Heard(ctxs!, account, device, item, position, duration, state, cast: true),
+};
+ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, messages, new Parties(), new Swipes(), new Live(), new Watching(), discover,
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Reports(Path.Combine(opts.DataDir, "reports.json")), new Space(jellyfin, accounts),
     new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new Marks(Path.Combine(opts.DataDir, "film-marks.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")), new Scenes(opts.DataDir),
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)),
@@ -501,6 +505,7 @@ app.MapPost("/api/progress", async (ProgressBody b, HttpContext ctx) =>
         return Results.NotFound();
     }
     Cur.Streams.Report(Dev(ctx).Id, item.Id, b.Position, b.State);
+    WatchingApi.Heard(ctxs!, Cur.Account.Id, Dev(ctx).Id, item, b.Position, b.Duration ?? item.Duration ?? 0, b.State ?? "playing");
     var r = await discover.SettleAsync(Cur.Host.Library, Cur.Cinema.Watch(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing"));
     return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, show = r.Show == null ? null : Cur.Map.Item(r.Show), season = r.Season, whole = r.Whole, lights = Cur.Cinema.Lights });
 });
