@@ -102,6 +102,30 @@ grep '"fetched"' "$WORK/cast.log" || fail "the screen never got the picture"
 api POST /api/gcast/control -d '{"target":"0123456789abcdef","command":"stop"}' >/dev/null || true
 kill "$castpid" 2>/dev/null || true
 
+step "Background tasks, the logs and a restart of Jellyfin"
+task="$(api GET /api/admin/tasks | python3 -c 'import json,sys; print(next(t["id"] for t in json.load(sys.stdin)["tasks"] if t["key"]=="OptimizeDatabaseTask"))')"
+api PUT "/api/admin/tasks/$task/times" -d '{"times":[{"type":"weekly","at":270,"day":1,"limit":60}]}' >/dev/null || fail "a task's times weren't taken"
+api GET /api/admin/tasks | python3 -c 'import json,sys; t=next(t for t in json.load(sys.stdin)["tasks"] if t["key"]=="OptimizeDatabaseTask")["times"]; assert len(t)==1 and (t[0]["type"],t[0]["at"],t[0]["day"],t[0]["limit"])==("weekly",270,1,60), t' || fail "a task's times weren't kept"
+api POST "/api/admin/tasks/$task/run" >/dev/null || fail "a task didn't start"
+api GET /api/admin/logs/jellyfin | grep -q '"from":"file"' || fail "no Jellyfin log"
+api GET /api/admin/logs/lightcone | grep -q 'set up by ci' || fail "no Lightcone log"
+python3 - <<'PY' || fail "the host helper has no Jellyfin log"
+import json, socket
+s = socket.socket(socket.AF_UNIX); s.connect("/run/lightcone/host.sock"); s.sendall(b'{"cmd":"jellyfin.logs"}\n')
+r = json.loads(s.makefile().readline()); assert r["ok"] and "Jellyfin" in r["log"], r
+PY
+restarted() { api GET /api/admin/health | python3 -c 'import json,sys; j=json.load(sys.stdin)["jellyfin"]; sys.exit(j["restartError"] is not None and 2 or (j["restarting"] or not j["system"]) and 1 or 0)'; }
+for how in asked stuck; do
+  # stuck: Jellyfin doesn't react, so the host helper has to do it
+  [ "$how" = stuck ] && docker kill -s STOP lightcone-jellyfin >/dev/null
+  before="$(docker logs lightcone-jellyfin 2>&1 | grep -c 'Startup complete')"
+  api POST /api/admin/jellyfin/restart >/dev/null || fail "the restart ($how) was refused"
+  ok=""
+  for _ in $(seq 1 100); do sleep 1; restarted && { ok=1; break; }; done
+  [ -n "$ok" ] || fail "Jellyfin wasn't back after its restart ($how)"
+  [ "$(docker logs lightcone-jellyfin 2>&1 | grep -c 'Startup complete')" -gt "$before" ] || fail "Jellyfin never restarted ($how)"
+done
+
 step "Stats API and monitor tokens"
 st="$(api GET /api/stats)"
 echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \
@@ -364,6 +388,32 @@ done
 echo "$found"
 echo "$found" | grep -q "Severed.*stops somewhere" || { api GET /api/admin/checkup; fail "the cut film wasn't found"; }
 [ "$(echo "$found" | wc -l)" = 1 ] || fail "healthy films were called broken"
+
+step "Intros and credits are found by their sound"
+python3 "$ROOT/server/tests/make_show.py" "$WORK"
+show="/srv/lightcone/media/Shows/Night Signal (2020)/Season 01"; install -d -m 755 "$show"
+for n in 1 2 3; do
+  docker run --rm --entrypoint ffmpeg -v "$WORK:/out" "$IMAGE:$TAG" -loglevel error -f lavfi -i testsrc2=duration=328:size=320x180:rate=6 -i "/out/$n.wav" \
+    -c:v libx264 -preset ultrafast -c:a aac -ar 48000 -shortest "/out/e$n.mkv"
+  install -m 644 "$WORK/e$n.mkv" "$show/Night Signal S01E0$n.mkv"; touch -d '1 hour ago' "$show/Night Signal S01E0$n.mkv"
+done
+[ "$(fcode "$URL/api/admin/intros")" = 403 ] || fail "a member could see the intros page"
+api POST /api/admin/scan >/dev/null
+for i in $(seq 1 90); do
+  [ $((i % 10)) = 5 ] && api POST /api/admin/intros/look >/dev/null
+  heard="$(api GET /api/admin/intros | python3 -c 'import json,sys; print(*((r["files"],r["seen"],r["intros"],r["credits"]) for r in json.load(sys.stdin)["rows"] if "Night" in r["title"]))')"
+  [ "$heard" = "(3, 3, 3, 3)" ] && break; sleep 2
+done
+[ "$heard" = "(3, 3, 3, 3)" ] || { api GET /api/admin/intros; fail "not every intro was found: $heard"; }
+api POST /api/refresh >/dev/null || true
+eps=""
+for _ in $(seq 1 30); do
+  sid="$(api GET /api/library/show | python3 -c 'import json,sys; print(next((i["id"] for i in json.load(sys.stdin)["items"] if "Night" in i["title"]), ""))')"
+  [ -n "$sid" ] && eps="$(api GET "/api/item?id=$sid" | python3 -c 'import json,sys; print(json.load(sys.stdin)["next"]["id"])')" && break; sleep 2
+done
+api GET "/api/item?id=$eps" | python3 -c 'import json,sys
+m={x["kind"]: x for x in json.load(sys.stdin)["markers"]}; print(m)
+assert abs(m["intro"]["start"]-15)<2 and abs(m["intro"]["end"]-45)<2 and abs(m["credits"]["start"]-300)<2 and m["credits"]["final"]' || fail "the player gets the wrong times"
 
 step "Deleting a film from a local folder that was shared read-only"
 [ "$(stat -c %U "$LOCAL/Sintel (2010)")" = root ] || fail "the test folder should belong to someone else"

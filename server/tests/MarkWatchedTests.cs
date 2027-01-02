@@ -56,6 +56,22 @@ public sealed class MarkWatchedTests : IDisposable
     }
 
     [Fact]
+    public void Leaving_an_episode_during_its_credits_counts_as_seen()
+    {
+        var two = _host.Library.All.Where(i => i.Kind == MediaKind.Episode && !_host.Library.IsWatched(i)).Take(2).ToList();
+        // A short episode with a long end song: it starts before the 90% that counts as watched.
+        _host.Library.MoreMarkers = i => i.Id == two[0].Id ? [new Marker(Marker.Credits, 1290, 1430, true)] : [];
+        _cinema.Watch("tv", two[0], 1280, 1440, "stopped");
+        Assert.False(_host.Library.IsWatched(two[0]));
+        _cinema.Watch("tv", two[0], 1292, 1440, "playing");
+        Assert.False(_host.Library.IsWatched(two[0]));
+        _cinema.Watch("tv", two[0], 1293, 1440, "stopped");
+        Assert.True(_host.Library.IsWatched(two[0]));
+        _cinema.Watch("tv", two[1], 1293, 1440, "stopped");
+        Assert.False(_host.Library.IsWatched(two[1]));
+    }
+
+    [Fact]
     public void Episodes_and_switched_off_settings_stay_quiet()
     {
         var episode = _host.Library.All.First(i => i.Kind == MediaKind.Episode && !_host.Library.IsWatched(i));

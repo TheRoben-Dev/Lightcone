@@ -27,7 +27,7 @@ import sys
 import threading
 import urllib.request
 
-VERSION = "6"
+VERSION = "7"
 SOCKET = os.environ.get("LIGHTCONE_HOST_SOCKET", "/run/lightcone/host.sock")
 INSTALL = os.environ.get("LIGHTCONE_INSTALL_DIR", "/opt/lightcone-server")
 ETC = "/etc/lightcone"
@@ -748,6 +748,23 @@ def status(_req):
             "hwaccel": env.get("LIGHTCONE_HWACCEL", "none"), "disks": disks}
 
 
+# ---------------- Jellyfin, when it doesn't answer itself ----------------
+
+JELLYFIN = "lightcone-jellyfin"
+
+
+def jellyfin_restart(_req):
+    run("docker", "restart", "-t", "20", JELLYFIN, timeout=150)
+    return {}
+
+
+def jellyfin_logs(_req):
+    p = subprocess.run(["docker", "logs", "--tail", "3000", JELLYFIN], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=25)
+    if p.returncode != 0:
+        raise Refused("Docker doesn't have a log of Jellyfin.")
+    return {"log": p.stdout[-2 * 1024 * 1024:].decode(errors="replace")}
+
+
 # ---------------- the home network (the companion's container can't hear multicast) ----------------
 
 CAST_SERVICE = "_googlecast._tcp.local"
@@ -843,6 +860,8 @@ COMMANDS = {
     "folders.remove": folders_remove,
     "folders.grant": folders_grant,
     "folders.unlock": folders_unlock,
+    "jellyfin.restart": jellyfin_restart,
+    "jellyfin.logs": jellyfin_logs,
     "update": update,
 }
 

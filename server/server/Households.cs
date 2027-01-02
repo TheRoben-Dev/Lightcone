@@ -70,6 +70,9 @@ public sealed class Households
     /// <summary>Called for each library as it's opened (Anime sorts its titles out).</summary>
     public Action<Lightcone.Host.Library.MediaLibrary>? Opened { get; set; }
 
+    /// <summary>Called for each account once all of it is there (intros and credits join its library).</summary>
+    public Action<Household>? Made { get; set; }
+
     /// <summary>Jellyfin's new id for a title that was moved, by its old one.</summary>
     public Func<string, string?>? Moved { get; set; }
 
@@ -120,6 +123,7 @@ public sealed class Households
             Cinema = new Cinema(host),
             Options = opts,
         };
+        Made?.Invoke(h);
         h.Refresh = new Timer(_ =>
         {
             _ = host.Jellyfin.RefreshAllAsync();

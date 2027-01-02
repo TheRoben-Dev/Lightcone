@@ -94,8 +94,10 @@ ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, 
     new Awards(Path.Combine(opts.DataDir, "awards.json")), new Episodes(Path.Combine(opts.DataDir, "episode-talk.json")), new Marks(Path.Combine(opts.DataDir, "film-marks.json")), new SharedLists(Path.Combine(opts.DataDir, "shared-lists.json")), new Scenes(opts.DataDir),
     new Shrinker(Path.Combine(opts.DataDir, "shrink.json"), server.HwAccel, new ShrinkWorld(() => ctxs!)),
     new CheckUp(Path.Combine(opts.DataDir, "checkup.json"), new CheckWorld(() => ctxs!, tmdb)),
-    new Mover(Path.Combine(opts.DataDir, "moves.json"), new MoveWorld(() => ctxs!)) { Beat = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("LIGHTCONE_MOVE_BEAT"), out var beat) && beat > 0 ? beat : 5) }, animeLists);
+    new Intros(Path.Combine(opts.DataDir, "intros.json"), new IntroWorld(() => ctxs!, new CheckWorld(() => ctxs!, tmdb))),
+    new Mover(Path.Combine(opts.DataDir, "moves.json"), new MoveWorld(() => ctxs!)) { Beat = TimeSpan.FromSeconds(int.TryParse(Environment.GetEnvironmentVariable("LIGHTCONE_MOVE_BEAT"), out var beat) && beat > 0 ? beat : 5) }, animeLists, new Restarter(jellyfin, hostHelper));
 households.Moved = ctxs.Mover.Now;
+households.Made = h => IntrosApi.Attach(ctxs, h.Host.Library, h.Streams.ProbeOf);
 
 MessagesApi.TidyScenes(ctxs);
 
@@ -1316,19 +1318,6 @@ app.MapPost("/api/update", async () =>
     return error == null ? Results.Ok(new { restarting = true }) : Results.Json(new { error }, statusCode: 409);
 });
 
-app.MapGet("/api/log", () =>
-{
-    var file = AppLog.FilePath;
-    if (file == null || !File.Exists(file))
-    {
-        return Results.Text("");
-    }
-    using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-    using var sr = new StreamReader(fs);
-    var lines = sr.ReadToEnd().Split('\n');
-    return Results.Text(string.Join('\n', lines.TakeLast(400)), "text/plain");
-});
-
 LibraryApi.Map(app);
 ServerApi.Map(app, ctxs);
 new Stats(ctxs, updater).Map(app);
@@ -1343,6 +1332,7 @@ ctxs.Space.Replaced = path => ctxs.Shrinker.SizeNow(path);
 _ = Task.Run(() => ctxs.Shrinker.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => ctxs.Mover.RunAsync(app.Lifetime.ApplicationStopping));
 _ = Task.Run(() => ctxs.CheckUp.RunAsync(app.Lifetime.ApplicationStopping));
+_ = Task.Run(() => ctxs.Intros.RunAsync(app.Lifetime.ApplicationStopping));
 
 // ---------------- the app ----------------
 
