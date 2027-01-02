@@ -3,7 +3,7 @@
   // controls and gestures on top. Styled subtitles render with libass (JASSUB) or the PGS renderer,
   // so nothing is burned in. Picture in Picture and AirPlay come from Safari itself.
   import { sideways } from '../lib/sideways';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Hls from 'hls.js';
   import JASSUB from 'jassub';
   import jassubWorker from 'jassub/dist/jassub-worker.js?url';
@@ -33,7 +33,11 @@
   import PartyBubbles from '../components/PartyBubbles.svelte';
   import HouseShow from '../components/HouseShow.svelte';
   import HouseRow from '../components/HouseRow.svelte';
-  import { KINDS } from '../lib/house';
+  import { KINDS, type Throw } from '../lib/house';
+  import { marks } from '../lib/marks.svelte';
+  import MarkBar from '../components/MarkBar.svelte';
+  import MarkBubbles from '../components/MarkBubbles.svelte';
+  import MarkList from '../components/MarkList.svelte';
   let canCast = $state(false);
   let casting = $state(false);
   let castOn = false;
@@ -61,7 +65,7 @@
   let fill = $state(false);
   let scrubbing = $state<number | null>(null);
   let ripple = $state<{ side: 'left' | 'right'; text: string; id: number } | null>(null);
-  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help' | 'report'>('');
+  let sheet = $state<'' | 'audio' | 'subs' | 'subsearch' | 'chapters' | 'options' | 'help' | 'marks' | 'report'>('');
   /** Where it was when "Something's wrong" was pressed. */
   let wrongAt = $state<number | null>(null);
   // Subtitle search (through the media server).
@@ -141,6 +145,24 @@
   const skipIntro = $derived(res?.choice?.skipIntro ?? !!app.settings?.autoSkipIntro);
   let left = false;
   const marker = $derived<Marker | null>(res?.markers.find((m) => now >= m.start && now < m.end - 1) ?? null);
+  // Reactions that stay in the film. Not in a party, where people throw things at each other right now.
+  const markable = $derived(!party && !trailer && !!item && (item.kind === 'movie' || item.kind === 'episode') && !id.startsWith('extra:'));
+  let reacting = $state(false);
+  /** The moment a comment is being written about. */
+  let writing = $state<number | null>(null);
+  const here = () => offset + (video?.currentTime ?? 0);
+  async function leave(kind: Throw) {
+    marks.ready = true;
+    await tick();
+    void marks.leave(kind, here());
+  }
+  function comment() {
+    reacting = true;
+    writing = here();
+    poke();
+  }
+  /** On the seek bar: only what the film has passed. Close together they are one dot. */
+  const dots = $derived(marks.on && markable && duration ? [...new Set(marks.passed.map((m) => Math.round((m.at / duration) * 250) / 2.5))].filter((x) => x <= 100) : []);
   const title = $derived(trailer ? trailer.title : item ? (item.kind === 'episode' ? item.parentTitle ?? item.title : item.title) : '');
   const curSub = $derived(res?.subtitles.find((s) => s.index === subIndex) ?? null);
   const subtitle = $derived(trailer ? trailer.subtitle ?? 'Coming soon' : item?.kind === 'episode' ? `S${item.season ?? '?'} · E${item.index ?? '?'} · ${item.title}` : item?.year ? String(item.year) : '');
@@ -332,10 +354,11 @@
       if (e.key === 'Shift') return;
       if (typing || sheet || casting || recap || e.ctrlKey || e.metaKey || e.altKey) return;
       // Shift and a number throws something, and the controls stay away.
-      const nr = together && e.shiftKey ? /^Digit([1-5])$/.exec(e.code) : null;
+      const nr = (together || markable) && e.shiftKey ? /^Digit([1-5])$/.exec(e.code) : null;
       if (nr) {
         e.preventDefault();
-        if (!e.repeat) room.throw(KINDS[Number(nr[1]) - 1]);
+        const kind = KINDS[Number(nr[1]) - 1];
+        if (!e.repeat) { if (together) room.throw(kind); else void leave(kind); }
         return;
       }
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -352,6 +375,7 @@
         m: toggleMute,
         f: toggleFs,
         c: toggleSubs,
+        ...(markable ? { t: comment } : {}),
         n: () => { if (nextEp) playNext(); },
         '<': () => stepRate(-1),
         '>': () => stepRate(1),
@@ -411,6 +435,7 @@
       clearTimeout(osdTimer);
       recapDone?.(false);
       teardown(true);
+      marks.close();
       // Left by the Back button or the menu: the page isn't a player any more, so the sitting is over.
       if (app.route.name !== 'play') session.end();
       if (tv.on) focus.player = null;
@@ -466,6 +491,7 @@
         trailer = pre[0];
         start = 0;
       }
+      if (markable) marks.open(id, pre.length ? featureStart : start, !!item.watched);
       await startStream(start);
       mediaSession();
     } catch (e) {
@@ -773,7 +799,7 @@
     rest();
   }
   let linger = 3200;
-  const busy = $derived(stopped || !!sheet || scrubbing != null);
+  const busy = $derived(stopped || !!sheet || scrubbing != null || writing != null);
   function rest(ms = linger) {
     clearTimeout(hideTimer);
     hideTimer = window.setTimeout(() => { if (!busy) controls = false; }, ms);
@@ -950,6 +976,7 @@
 
   function onTime() {
     local = video.currentTime;
+    if (markable && !video.seeking) marks.pass(offset + local, !intro && !document.hidden);
     if (video.buffered.length) buffered = offset + video.buffered.end(video.buffered.length - 1);
     // Skip intro by itself when asked to.
     if (marker?.kind === 'intro' && skipIntro && !party) seek(marker.end);
@@ -1250,7 +1277,8 @@
     ['C', 'Subtitles on or off'],
     ['< >', 'Slower or faster'],
     ['N', 'Next episode'],
-    ...(party ? ([['Shift and 1 to 5', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
+    ...(party || markable ? ([['Shift and 1 to 5', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
+    ...(markable ? ([['T', 'Leave a comment at this moment']] as [string, string][]) : []),
     ['Esc', 'Leave full screen, then the player'],
   ]);
   function toggleSubs() {
@@ -1380,6 +1408,11 @@
     {#if !room.open}<PartyBubbles />{/if}
   {/if}
 
+  {#if markable}
+    {#if marks.ready}<HouseShow bus={marks} />{/if}
+    <MarkBubbles high={controls && !intro} />
+  {/if}
+
   {#if error}
     <div transition:fold class="err panel">
       <p>{error}</p>
@@ -1423,6 +1456,7 @@
         <button transition:fold class="btn skipm" onclick={() => seek(marker!.end)}>{marker.label}</button>
       {/if}
       {#if together && !room.open}<div transition:fold class="throws"><HouseRow onpick={(k) => room.throw(k)} /></div>{/if}
+      {#if markable && reacting}<div transition:fold class="marks"><MarkBar onthrow={leave} onlist={() => (sheet = 'marks')} place={here} bind:writing /></div>{/if}
       <div class="seek">
         <span class="time">{fmtTime(now)}</span>
         <div class="bar" bind:this={bar} onpointerdown={barDown} onpointermove={barMove} onpointerup={barUp} onpointercancel={barUp} onpointerleave={() => { hover = null; }} role="slider" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={now} aria-label="Position" tabindex="0">
@@ -1434,6 +1468,7 @@
             {/each}
             {#each chapters.slice(1) as c}<i class="ch" style="left: {(c.start / duration) * 100}%"></i>{/each}
           </div>
+          {#each dots as x (x)}<i class="dot" style="left: {x}%" aria-hidden="true"></i>{/each}
           <div class="knob" class:big={scrubbing != null} style="left: {progress * 100}%"></div>
           {#if pointAt != null && duration}
             {@const c = chapterAt(pointAt)}
@@ -1464,6 +1499,9 @@
         {/if}
         {#if chapters.length && !trailer}
           <button transition:fold class="btn ghost" onclick={() => { sheet = 'chapters'; }} aria-label="Chapters"><Icon name="queue" size={20} />{#if app.size === 'regular'}Chapters{/if}</button>
+        {/if}
+        {#if markable}
+          <button transition:fold class="btn ghost" class:on={reacting} onclick={() => { reacting = !reacting; writing = null; if (reacting) marks.ready = true; }} aria-label="React" title="React" aria-expanded={reacting}><Icon name="react" size={20} />{#if app.size === 'regular'}React{/if}</button>
         {/if}
         <button class="btn ghost" onclick={() => { fill = !fill; nv?.setFill(fill); }} aria-label={fill ? 'Fit' : 'Fill'}><Icon name="fill" size={20} />{#if app.size === 'regular'}{fill ? 'Fit' : 'Fill'}{/if}</button>
         {#if !trailer}
@@ -1579,6 +1617,7 @@
     {/if}
   </div>
   {#if res}<p transition:fold class="dim small pad">{res.reason}</p>{/if}
+  {#if markable}<button transition:fold class="opt find" onclick={() => (sheet = 'marks')}><span>Friends’ reactions</span><Icon name="forward" size={16} /></button>{/if}
   {#if !tv.on}<button transition:fold class="opt find" onclick={() => (sheet = 'help')}><span>Keyboard shortcuts</span><Icon name="forward" size={16} /></button>{/if}
 </Sheet>
 
@@ -1586,6 +1625,10 @@
   <dl class="keys">
     {#each shortcuts as [k, what]}<dt>{k}</dt><dd>{what}</dd>{/each}
   </dl>
+</Sheet>
+
+<Sheet open={sheet === 'marks'} onclose={() => (sheet = '')} title={item?.kind === 'episode' ? 'Left in this episode' : 'Left in this film'}>
+  <MarkList ongo={(at) => { sheet = ''; void seek(Math.max(0, at - 4)); }} />
 </Sheet>
 
 <Sheet open={sheet === 'subs'} onclose={() => (sheet = '')} title="Subtitles">
@@ -1672,6 +1715,7 @@
   .party-under .bottom { padding-bottom: 4px; gap: 0; }
   .party-under .tools .btn { min-height: 34px; }
   .throws { align-self: flex-end; margin-bottom: 4px; padding: 3px 6px; border-radius: 999px; background: rgba(20, 20, 20, 0.6); }
+  .marks { align-self: flex-end; }
   .throws :global(.row) { width: min(330px, calc(100vw - 50px)); }
   .pbtn { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .new { position: absolute; top: -5px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 12px; font-style: normal; font-weight: 700; }
@@ -1938,6 +1982,7 @@
     animation: fade 0.18s var(--ease);
   }
   .sleep { font-size: 13px; opacity: 0.8; white-space: nowrap; }
+  .dot { position: absolute; top: calc(50% - 11px); width: 5px; height: 5px; translate: -50% 0; border-radius: 50%; background: #fff; box-shadow: 0 0 3px rgba(0, 0, 0, 0.8); pointer-events: none; }
   .ch { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0, 0, 0, 0.65); }
   .bubble { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; white-space: nowrap; }
   .shot { display: block; position: relative; width: 200px; border-radius: 6px; overflow: hidden; background: #000; }
