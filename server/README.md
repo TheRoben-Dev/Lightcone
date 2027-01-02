@@ -31,7 +31,9 @@ Re-running the installer is safe (it keeps accounts, settings and media). Option
   Settings › Devices). A code signs the device in as the person who made it.
 - **Browser:** open the address and sign in, or make an account: anyone who can open the site can. One
   account is signed in at a time; to change, sign out and in again. Admins see everyone and reset passwords under Settings › People.
-- **Add media:** the Add media button (pick Movie / TV show and which library folder or drive it goes to;
+- **Where uploads go:** Settings › Storage › Uploads. Pick a disk or NAS share and everyone's uploads land in an
+  Uploads folder there (made if needed), sorted into Movies and Shows.
+- **Add media:** the Add media button (pick Movie / TV show and without an upload location, which library folder it goes to;
   the upload is written straight onto that drive and resumes after a dropped connection), the Inbox
   network share (Settings › Storage), or a watched folder. Files are sorted into
   `Movies/Name (Year)/` and `Shows/Name/Season NN/`; unsure matches wait for a confirm.

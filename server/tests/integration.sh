@@ -437,6 +437,44 @@ api GET /api/admin/storage/shares | tee /dev/stderr | grep -q '"path": *"/mnt/ow
 api POST /api/admin/storage/check -d '{}' | python3 -c 'import json,sys; p=next(x for x in json.load(sys.stdin)["places"] if x["path"]=="/mnt/own-nas"); assert (p["state"],p["kind"],p["fix"])==("readonly","smb",None) and p["steps"], p' || fail "the check got the server's own share wrong"
 umount /mnt/own-nas
 
+step "One place for uploads: the share gets an Uploads folder, and everything is sorted into it"
+home() { curl -s -b "$JAR" -X PUT "$URL/api/admin/uploads" -H 'content-type: application/json' -d "{\"folder\":$1}"; }
+[ "$(fcode "$URL/api/admin/uploads")" = 403 ] || fail "a member could see the upload location"
+home "\"$SHARE\"" | grep -q 'would be inside' || fail "a place inside a library was accepted"
+r="$(home '"/mnt/lightcone/ci-nas"')"; echo "$r"
+echo "$r" | grep -q '"folder":"/mnt/lightcone/ci-nas/Uploads"' && echo "$r" | grep -q '"state":"ok"' || fail "the upload location wasn't set"
+[ -d "$NAS/Uploads/Movies" ] && [ -d "$NAS/Uploads/Shows" ] || fail "the folders weren't made on the share"
+[ "$(api GET /api/admin/libraries | grep -o '"path": *"/mnt/lightcone/ci-nas/Uploads/[A-Za-z]*"' | wc -l)" = 2 ] || fail "the folders aren't in the libraries"
+# send <name> <kind>: the folder asked for is another one, which no longer counts.
+send() {
+  local id; id="$(api POST /api/media/uploads -d "{\"name\":\"$1\",\"size\":$size,\"kind\":\"$2\",\"movies\":\"$LOCAL\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "the upload of $1 was refused"
+  api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @"$f" | grep -q '"done":true' || fail "the upload of $1 didn't finish"
+}
+send "Cosmos Laundromat 2015.mkv" auto
+send "Caminandes/Season 1/02.mkv" episode
+landed() { find "$NAS/Uploads/$1" -name '*.mkv' -not -path '*/.lightcone-incoming/*'; }
+for i in $(seq 1 60); do
+  [ -n "$(landed Movies)" ] && [ -n "$(landed Shows)" ] && break
+  if [ "$((i % 5))" = 0 ]; then
+    api GET /api/media/inbox | python3 -c 'import json,sys
+for e in json.load(sys.stdin)["entries"]:
+  if e["status"]=="review": print(e["id"], e["wantKind"] or "movie")' | while read -r eid kind; do
+      if [ "$kind" = episode ]; then d='{"kind":"episode","title":"Caminandes","season":1,"episode":2}'; else d='{"kind":"movie","title":"Cosmos Laundromat","year":2015}'; fi
+      api POST "/api/media/inbox/$eid/file" -d "$d" || true
+    done
+  fi
+  sleep 2
+done
+landed Movies | grep "Cosmos" || { api GET /api/media/inbox; fail "the film isn't in Uploads/Movies"; }
+landed Shows | grep "S01E02" || { api GET /api/media/inbox; fail "the episode isn't in Uploads/Shows"; }
+systemctl stop "$(basename "$U")"
+no="$(curl -s -b "$JAR" -X POST "$URL/api/media/uploads" -H 'content-type: application/json' -d "{\"name\":\"Spring 2019.mkv\",\"size\":$size,\"kind\":\"movie\"}")"; echo "$no"
+echo "$no" | grep -q 'be reached right now' || fail "an upload was taken while the share was away"
+[ -z "$(find /mnt/lightcone/ci-nas -name '*.part' 2>/dev/null)" ] || fail "the upload went to the system disk"
+for _ in 1 2 3 4 5; do systemctl start "$(basename "$U")" && break; sleep 2; done
+api GET /api/admin/uploads | grep -q '"state":"ok"' || fail "the upload location didn't come back with the share"
+home null | grep -q '"home":null' || fail "the upload location couldn't be turned off"
+
 step "Storage access: this server's own folder, and looking through it by hand"
 now="$(api POST /api/admin/storage/check -d '{}')"
 [ "$(place "$now" "$LOCAL")" = "partly folder-write True False" ] || { echo "$now"; fail "the local folder: $(place "$now" "$LOCAL")"; }

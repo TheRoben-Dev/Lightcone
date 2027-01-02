@@ -487,7 +487,7 @@ public static class ClipsApi
             deleted = all.Count(c => c.Deleted != null),
             // Worth a warning: filling the system disk stops the whole server.
             systemDisk = set.Folder != null && Device(set.Folder) is { } d && d == Device(s.Options.DataDir),
-            suggestions = await SuggestionsAsync(s, ct),
+            suggestions = await SuggestionsAsync(s, "Clips", ct),
         };
     }
 
@@ -520,8 +520,8 @@ public static class ClipsApi
         }
     }
 
-    /// <summary>A "Clips" folder next to each library folder, one per drive, roomiest first. Never on the system disk.</summary>
-    private static async Task<IEnumerable<object>> SuggestionsAsync(ServerContext s, CancellationToken ct)
+    /// <summary>A folder of this name next to each library folder, one per drive, roomiest first. Never on the system disk.</summary>
+    internal static async Task<IEnumerable<object>> SuggestionsAsync(ServerContext s, string name, CancellationToken ct)
     {
         List<string> libs;
         try
@@ -533,10 +533,11 @@ public static class ClipsApi
             return [];
         }
         var system = Device(s.Options.DataDir);
-        return libs.Where(Directory.Exists)
+        var home = s.Ingest.Settings.Home?.Folder;
+        return libs.Where(l => Directory.Exists(l) && (home == null || !Inside(l, home)))
             .Select(l => (Lib: l, Parent: Path.GetDirectoryName(l), Drive: Device(l)))
             .Where(x => x.Parent != null && x.Drive != null && x.Drive != system && Device(x.Parent) == x.Drive && Ingest.Writable(x.Parent))
-            .Select(x => (Path: Path.Combine(x.Parent!, "Clips"), x.Drive))
+            .Select(x => (Path: Path.Combine(x.Parent!, name), x.Drive))
             .Where(x => s.Server.MayBrowse(x.Path) && !libs.Any(l => Inside(x.Path, l)))
             .DistinctBy(x => x.Drive)
             .Select(x => (x.Path, Free: Ingest.FreeBytes(Path.GetDirectoryName(x.Path)!)))
@@ -546,7 +547,7 @@ public static class ClipsApi
     }
 
     /// <summary>The number of the drive a path is on (stat's st_dev, the same through bind mounts).</summary>
-    private static string? Device(string path)
+    internal static string? Device(string path)
     {
         try
         {
