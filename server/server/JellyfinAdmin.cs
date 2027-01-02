@@ -273,7 +273,7 @@ public sealed class JellyfinAdmin
 
     public async Task<JsonElement> LibrariesAsync(CancellationToken ct)
     {
-        using var doc = await GetAsync("/Library/VirtualFolders", ct);
+        using var doc = await SoonAsync("/Library/VirtualFolders", 12, ct);
         return Once(doc.RootElement);
     }
 
@@ -612,7 +612,7 @@ public sealed class JellyfinAdmin
 
     public async Task<JsonElement> SystemInfoAsync(CancellationToken ct)
     {
-        using var doc = await GetAsync("/System/Info", ct);
+        using var doc = await SoonAsync("/System/Info", 6, ct);
         return doc.RootElement.Clone();
     }
 
@@ -646,13 +646,60 @@ public sealed class JellyfinAdmin
 
     public async Task<JsonElement> TasksAsync(CancellationToken ct)
     {
-        using var doc = await GetAsync("/ScheduledTasks?isHidden=false", ct);
+        using var doc = await SoonAsync("/ScheduledTasks?isHidden=false", 12, ct);
         return doc.RootElement.Clone();
+    }
+
+    public async Task StartTaskAsync(string id, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, $"/ScheduledTasks/Running/{Uri.EscapeDataString(id)}", _secrets.ApiKey, null, ct);
+    }
+
+    public async Task StopTaskAsync(string id, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Delete, $"/ScheduledTasks/Running/{Uri.EscapeDataString(id)}", _secrets.ApiKey, null, ct);
+    }
+
+    /// <summary>When a task starts by itself. Replaces all its times.</summary>
+    public async Task SetTaskTriggersAsync(string id, object triggers, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, $"/ScheduledTasks/{Uri.EscapeDataString(id)}/Triggers", _secrets.ApiKey, triggers, ct);
+    }
+
+    public sealed record LogFile(string Name, long Size, DateTimeOffset? Changed);
+
+    /// <summary>Jellyfin's log files, the one written to last first.</summary>
+    public async Task<List<LogFile>> LogFilesAsync(CancellationToken ct)
+    {
+        using var doc = await GetAsync("/System/Logs", ct);
+        return doc.RootElement.EnumerateArray().Select(f => new LogFile(f.GetProperty("Name").GetString() ?? "", f.TryGetProperty("Size", out var s) ? s.GetInt64() : 0,
+            f.TryGetProperty("DateModified", out var m) && m.TryGetDateTimeOffset(out var at) ? at : null)).OrderByDescending(f => f.Changed).ToList();
+    }
+
+    /// <summary>The end of a log file, <paramref name="most"/> bytes of it.</summary>
+    public async Task<string> LogAsync(string name, int most, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Url}/System/Logs/Log?name={Uri.EscapeDataString(name)}");
+        Auth(req, _secrets.ApiKey);
+        using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        res.EnsureSuccessStatusCode();
+        await using var from = await res.Content.ReadAsStreamAsync(ct);
+        var (kept, last, buf) = (new MemoryStream(), new MemoryStream(), new byte[64 * 1024]);
+        for (int n; (n = await from.ReadAsync(buf, ct)) > 0;)
+        {
+            if (last.Length >= most)
+            {
+                (kept, last) = (last, new MemoryStream());   // never more than twice that in memory, whatever the file's size
+            }
+            last.Write(buf, 0, n);
+        }
+        var all = kept.ToArray().Concat(last.ToArray()).ToArray();
+        return Encoding.UTF8.GetString(all, Math.Max(0, all.Length - most), Math.Min(all.Length, most));
     }
 
     public async Task<JsonElement> SessionsAsync(CancellationToken ct)
     {
-        using var doc = await GetAsync("/Sessions?activeWithinSeconds=120", ct);
+        using var doc = await SoonAsync("/Sessions?activeWithinSeconds=120", 12, ct);
         return doc.RootElement.Clone();
     }
 
@@ -690,6 +737,21 @@ public sealed class JellyfinAdmin
         }
         var text = await res.Content.ReadAsStringAsync(ct);
         return JsonDocument.Parse(text);
+    }
+
+    /// <summary>What a page waits for. A Jellyfin that hangs counts as one that is away, so the page with its restart button still opens.</summary>
+    private async Task<JsonDocument> SoonAsync(string path, int seconds, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            return await GetAsync(path, cts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new HttpRequestException($"Jellyfin didn't answer within {seconds} seconds ({path.Split('?')[0]})");
+        }
     }
 
     private Task SendAnonAsync(HttpMethod method, string path, object? body, CancellationToken ct) =>

@@ -102,6 +102,30 @@ grep '"fetched"' "$WORK/cast.log" || fail "the screen never got the picture"
 api POST /api/gcast/control -d '{"target":"0123456789abcdef","command":"stop"}' >/dev/null || true
 kill "$castpid" 2>/dev/null || true
 
+step "Background tasks, the logs and a restart of Jellyfin"
+task="$(api GET /api/admin/tasks | python3 -c 'import json,sys; print(next(t["id"] for t in json.load(sys.stdin)["tasks"] if t["key"]=="OptimizeDatabaseTask"))')"
+api PUT "/api/admin/tasks/$task/times" -d '{"times":[{"type":"weekly","at":270,"day":1,"limit":60}]}' >/dev/null || fail "a task's times weren't taken"
+api GET /api/admin/tasks | python3 -c 'import json,sys; t=next(t for t in json.load(sys.stdin)["tasks"] if t["key"]=="OptimizeDatabaseTask")["times"]; assert len(t)==1 and (t[0]["type"],t[0]["at"],t[0]["day"],t[0]["limit"])==("weekly",270,1,60), t' || fail "a task's times weren't kept"
+api POST "/api/admin/tasks/$task/run" >/dev/null || fail "a task didn't start"
+api GET /api/admin/logs/jellyfin | grep -q '"from":"file"' || fail "no Jellyfin log"
+api GET /api/admin/logs/lightcone | grep -q 'set up by ci' || fail "no Lightcone log"
+python3 - <<'PY' || fail "the host helper has no Jellyfin log"
+import json, socket
+s = socket.socket(socket.AF_UNIX); s.connect("/run/lightcone/host.sock"); s.sendall(b'{"cmd":"jellyfin.logs"}\n')
+r = json.loads(s.makefile().readline()); assert r["ok"] and "Jellyfin" in r["log"], r
+PY
+restarted() { api GET /api/admin/health | python3 -c 'import json,sys; j=json.load(sys.stdin)["jellyfin"]; sys.exit(j["restartError"] is not None and 2 or (j["restarting"] or not j["system"]) and 1 or 0)'; }
+for how in asked stuck; do
+  # stuck: Jellyfin doesn't react, so the host helper has to do it
+  [ "$how" = stuck ] && docker kill -s STOP lightcone-jellyfin >/dev/null
+  before="$(docker logs lightcone-jellyfin 2>&1 | grep -c 'Startup complete')"
+  api POST /api/admin/jellyfin/restart >/dev/null || fail "the restart ($how) was refused"
+  ok=""
+  for _ in $(seq 1 100); do sleep 1; restarted && { ok=1; break; }; done
+  [ -n "$ok" ] || fail "Jellyfin wasn't back after its restart ($how)"
+  [ "$(docker logs lightcone-jellyfin 2>&1 | grep -c 'Startup complete')" -gt "$before" ] || fail "Jellyfin never restarted ($how)"
+done
+
 step "Stats API and monitor tokens"
 st="$(api GET /api/stats)"
 echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["libraries"]["totals"]["movies"] >= 1, d["libraries"]; assert "streams" in d and "sessions" in d and "warnings" in d' \

@@ -43,7 +43,8 @@ public sealed record ServerContext(
     CheckUp CheckUp,
     Intros Intros,
     Mover Mover,
-    AnimeLists AnimeLists)
+    AnimeLists AnimeLists,
+    Restarter Restarter)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -139,6 +140,8 @@ public static class ServerApi
         WatchingApi.Map(app, c);
         PollsApi.Map(app, c);
         ReportsApi.Map(app, c);
+        TasksApi.Map(app, c);
+        LogsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         CheckUpApi.Map(app, c);
         IntrosApi.Map(app, c);
@@ -812,27 +815,7 @@ public static class ServerApi
 
         app.MapPost("/api/admin/scan", async (CancellationToken ct) =>
         {
-            await c.Jellyfin.ScanAllAsync(ct);
-            _ = Task.Run(async () =>
-            {
-                // What it finds shows up along the way, and the rest when it's done.
-                for (var n = 0; n < 360; n++)
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(40));
-                    c.Households.RefreshAll();
-                    try
-                    {
-                        if (!(await c.Jellyfin.ScanAsync(CancellationToken.None)).Running)
-                        {
-                            break;
-                        }
-                    }
-                    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
-                    {
-                        break;
-                    }
-                }
-            });
+            await ScanAsync(c, ct);
             return Results.Ok();
         });
 
@@ -993,7 +976,7 @@ public static class ServerApi
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.InternalServerError)
             {
                 AppLog.Warn($"server: deleting item {id}: {e.Message}");
-                return Error("Jellyfin couldn't delete the files. Its log says why: run lightcone-server logs jellyfin on the server.", 502);
+                return Error("Jellyfin couldn't delete the files. Its log says why: Settings › Logs.", 502);
             }
             AppLog.Info($"server: {me.Username} deleted item {id}");
             c.Polls.Removed(id);
@@ -1039,7 +1022,8 @@ public static class ServerApi
         {
             object? system = null, tasks = null, sessions = null;
             string? jfError = c.Jellyfin.Error;
-            if (c.Jellyfin.Ready)
+            var disks = StorageApi.DisksAsync(c, ct);   // at the same time: both can wait for a Jellyfin that hangs
+            if (c.Jellyfin.Ready && !c.Restarter.Busy)
             {
                 try
                 {
@@ -1077,7 +1061,6 @@ public static class ServerApi
                     jfError = e.Message;
                 }
             }
-            var disks = await StorageApi.DisksAsync(c, ct);
             object? helper = null;
             if (c.Helper.Available)
             {
@@ -1093,12 +1076,26 @@ public static class ServerApi
             return Results.Ok(new
             {
                 companion = new { version = UpdaterVersion(), install = c.Options.InstallKind, accounts = c.Accounts.All.Count, devices = c.Pairing.Devices.Count },
-                jellyfin = new { state = c.Jellyfin.State, error = jfError, url = c.Jellyfin.Url, system, tasks, sessions },
+                jellyfin = new { state = c.Jellyfin.State, error = jfError, url = c.Jellyfin.Url, system, tasks, sessions, restarting = c.Restarter.Busy, restartError = c.Restarter.Error },
                 transcoding = new { hwAccel = c.Server.HwAccel, gpu = c.Server.GpuName },
-                disks,
+                disks = await disks,
                 helper,
                 inbox = new { dir = c.Server.InboxDir, waiting = c.Ingest.Entries.Count(e => e.Status == InboxStatus.Waiting), review = c.Ingest.Entries.Count(e => e.Status is InboxStatus.Review or InboxStatus.Failed) },
             });
+        });
+
+        // Jellyfin alone; Lightcone stays up. The page follows it through the health check above.
+        app.MapPost("/api/admin/jellyfin/restart", (HttpContext ctx) =>
+        {
+            if (c.Mover.Jobs.Any(j => j.State == "settling"))
+            {
+                return Error("A title that was moved is getting its new place in the library. Wait until that is done.", 409);
+            }
+            if (c.Restarter.Start())
+            {
+                AppLog.Info($"server: {Me(ctx).Username} restarts Jellyfin");
+            }
+            return Results.Ok();
         });
 
         app.MapGet("/api/admin/server", async (CancellationToken ct) =>
@@ -1131,6 +1128,31 @@ public static class ServerApi
         app.MapGet("/api/admin/samba", async (CancellationToken ct) => await Helper(c, "samba.status", null, ct));
         app.MapPost("/api/admin/samba", async (SambaBody b, CancellationToken ct) =>
             await Helper(c, b.Enabled == false ? "samba.disable" : "samba.enable", new { password = b.Password }, ct, TimeSpan.FromMinutes(10)));
+    }
+
+    /// <summary>Scans all libraries. What it finds shows up along the way, and the rest when it's done.</summary>
+    internal static async Task ScanAsync(ServerContext c, CancellationToken ct)
+    {
+        await c.Jellyfin.ScanAllAsync(ct);
+        _ = Task.Run(async () =>
+        {
+            for (var n = 0; n < 360; n++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(40));
+                c.Households.RefreshAll();
+                try
+                {
+                    if (!(await c.Jellyfin.ScanAsync(CancellationToken.None)).Running)
+                    {
+                        break;
+                    }
+                }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+                {
+                    break;
+                }
+            }
+        });
     }
 
     /// <summary>Can this process (and so Jellyfin: same user and groups) list the folder?</summary>
