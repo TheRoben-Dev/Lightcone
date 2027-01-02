@@ -13,7 +13,6 @@
   import { clipView as v, clipsApi, sourceOf, copyText, ago, isShot, nameOf, type Clip } from '../lib/clips.svelte';
   import { fmtBytes } from '../lib/uploads.svelte';
   import { tv } from '../lib/tv';
-  import { music } from '../lib/music.svelte';
   import Icon from '../components/Icon.svelte';
   import ClipComments from '../components/ClipComments.svelte';
   import ClipLike from '../components/ClipLike.svelte';
@@ -228,7 +227,7 @@
               playsinline
               preload="auto"
               onloadedmetadata={ready}
-              onplay={() => { paused = false; music.pause(); }}
+              onplay={() => (paused = false)}
               onpause={() => (paused = true)}
               ontimeupdate={() => (time = video?.currentTime ?? 0)}
               onerror={() => (bad = 'This clip didn’t load.')}

@@ -132,7 +132,6 @@
     will-change: transform, opacity;
   }
   :global(.has-mini) .hold:not(.phone) { bottom: 92px; }
-  :global(.has-two) .hold:not(.phone) { bottom: 162px; }
   .hold.phone { top: calc(10px + var(--safe-top)); bottom: 0; left: 0; width: 100%; }
   .title.phone {
     --gutter: 18px;
@@ -154,7 +153,6 @@
   }
   .scroll > div { --over: 60px; min-height: 100%; padding: var(--over) 0 calc(8px + var(--safe-bottom)); }
   :global(.has-mini) .phone .scroll > div { padding-bottom: calc(90px + var(--safe-bottom)); }
-  :global(.has-two) .phone .scroll > div { padding-bottom: calc(160px + var(--safe-bottom)); }
   .at {
     position: absolute;
     top: 12px;

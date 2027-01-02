@@ -3,15 +3,14 @@
 // the same file again after a reload continues where the server stopped.
 import { del, get, post } from './api';
 
-export type UploadKind = 'auto' | 'movie' | 'episode' | 'music';
-export type LibraryType = 'movies' | 'tvshows' | 'music';
+export type UploadKind = 'auto' | 'movie' | 'episode';
+export type LibraryType = 'movies' | 'tvshows';
 
 /** What the files are and which library folder each type goes to, as chosen when they were added. */
 export interface UploadTarget {
   kind: UploadKind;
   movies?: string | null;
   tvshows?: string | null;
-  music?: string | null;
 }
 
 export type UploadState = 'queued' | 'uploading' | 'paused' | 'done' | 'failed';
@@ -132,7 +131,6 @@ class Uploads {
           kind: t.kind,
           movies: t.movies ?? null,
           shows: t.tvshows ?? null,
-          music: t.music ?? null,
         });
         u.id = r.id;
         u.type = r.type;

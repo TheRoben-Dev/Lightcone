@@ -231,8 +231,8 @@ public sealed class Streams : IDisposable
         }
         if (Lavfi(url) is not null)
         {
-            var demo = new ProbeInfo("lavfi", item.Duration ?? 60, item.IsMusic ? "" : "rawvideo", 1280, 720, false, false,
-                item.IsMusic ? [new AudioTrack(0, "pcm", 2, "en", null, true)] : [], []);
+            var demo = new ProbeInfo("lavfi", item.Duration ?? 60, "rawvideo", 1280, 720, false, false,
+                [], []);
             return _probes[item.Id] = demo;
         }
         var psi = new ProcessStartInfo("ffprobe")
@@ -484,7 +484,7 @@ public sealed class Streams : IDisposable
         var source = _host.Library.Sources.FirstOrDefault(s => s.Id == item.SourceId);
         var quality = QualityFor(req, item);
 
-        // Music and probe failures: let the server convert, or play the file as is.
+        // Probe failures: let the server convert, or play the file as is.
         if (probe == null)
         {
             var conv = source?.StreamUrl(item, QualityPolicy.Find("20000"));
@@ -495,33 +495,6 @@ public sealed class Streams : IDisposable
         }
 
         var audio = PickAudio(probe, req.Audio ?? RememberedAudio(probe.Audio, choice), AnimeTracks.Audio(choice, _host.Settings, _host.Library.IsAnime(item)));
-        // Music: the file as it is when the browser plays it, else AAC in an audio-only HLS stream.
-        if (item.IsMusic)
-        {
-            var c = probe.Container;
-            var known = c.Contains("mp3", StringComparison.Ordinal) || c.Contains("mp4", StringComparison.Ordinal) || c.Contains("flac", StringComparison.Ordinal) || c == "aac";
-            var lavfiM = Lavfi(url);
-            if (lavfiM == null && audio != null && known && AudioOk(audio, caps))
-            {
-                return Register(new Session { Id = id, Device = device, ItemId = item.Id, Mode = "direct", Dir = dir, Input = url },
-                    $"/stream/{id}/direct", 0, duration, audio.Index, probe.Audio, [], [], $"Direct play: {audio.Codec.ToUpperInvariant()} as it is.");
-            }
-            var ms = new Session { Id = id, Device = device, ItemId = item.Id, Mode = "remux", Dir = dir, Input = url };
-            if (!StartFfmpeg(ms, MusicArgs(url, lavfiM, start, duration, audio, dir)))
-            {
-                return null;
-            }
-            _sessions[id] = ms;
-            if (!await WaitForPlaylistAsync(ms, ct))
-            {
-                Stop(id);
-                return null;
-            }
-            AppLog.Info($"web: music {item.Id} from {start:0}s for {device}");
-            return new PlayResponse(id, ms.Mode, $"/stream/{id}/index.m3u8", start, duration, audio?.Index, probe.Audio, [], [],
-                $"Converted to AAC by Lightcone{(audio != null ? $" ({audio.Codec.ToUpperInvariant()} isn't playable here)" : "")}.");
-        }
-
         // Night mode, Clear voices and Media volume (desktop AudioFilters): applied while remuxing, so never direct play.
         var st = _host.Settings;
         var af = audio == null || item.Kind is not (MediaKind.Movie or MediaKind.Episode) || Extras.Is(item.Id)
@@ -726,29 +699,6 @@ public sealed class Streams : IDisposable
             }
         }
         return null;
-    }
-
-    internal static List<string> MusicArgs(string url, string? lavfi, double start, double duration, AudioTrack? audio, string dir)
-    {
-        var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-nostdin", "-y" };
-        if (lavfi != null)
-        {
-            a.AddRange(["-f", "lavfi", "-i", lavfi, "-ss", Num(start), "-t", Num(Math.Max(1, duration - start))]);
-        }
-        else
-        {
-            if (start > 0)
-            {
-                a.AddRange(["-ss", Num(start)]);
-            }
-            a.AddRange(["-i", url, "-map", audio != null ? $"0:{audio.Index}" : "0:a:0"]);
-        }
-        a.AddRange(["-vn", "-sn", "-dn", "-c:a", "aac", "-b:a", "256k", "-ac", "2",
-            "-f", "hls", "-hls_time", "6", "-hls_list_size", "0", "-hls_playlist_type", "event",
-            "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
-            "-hls_flags", "independent_segments+temp_file", "-start_number", "0",
-            "-hls_segment_filename", Path.Combine(dir, "seg%05d.m4s"), Path.Combine(dir, "index.m3u8")]);
-        return a;
     }
 
     /// <summary>Adds an audio delay to an ffmpeg filter graph: positive plays the sound later, negative earlier.</summary>

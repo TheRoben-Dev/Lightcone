@@ -64,7 +64,7 @@ export function forgetPages() {
 }
 
 export type LibraryView = { sort: string; desc: boolean; filter: string };
-/** How this device last sorted and filtered Movies, Shows or Music. */
+/** How this device last sorted and filtered Movies or Shows. */
 export function libraryView(kind: string): LibraryView {
   try {
     const v = JSON.parse(localStorage.getItem(`lc.lib.${kind}`) ?? 'null');

@@ -327,7 +327,7 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
     // ---------------- seen somewhere else ----------------
 
     /// <summary>
-    /// A film seen at the cinema or a friend's place: its ticket goes in the Ticket box and Memories.
+    /// A film seen at the cinema or a friend's place: its ticket goes in the Scrapbook.
     /// When the library has it after all, that film is marked watched instead. Null: no such film.
     /// </summary>
     public async Task<(ItemDto Item, Lightcone.Host.Cinema.Ticket? Ticket, bool Review)?> SeenAsync(string id, DateTime when, CancellationToken ct)

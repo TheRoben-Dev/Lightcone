@@ -131,7 +131,7 @@
       {:else if !asking && !tv.on}
         <button class="btn" onclick={() => (asking = true)}>Write a review</button>
       {/if}
-      {#if ticket && !r.again && app.size !== 'compact'}<button class="btn" disabled={busy} onclick={() => { close(); app.navigate('/tickets'); }}>Ticket box</button>{/if}
+      {#if ticket && !r.again && app.size !== 'compact'}<button class="btn" disabled={busy} onclick={() => { close(); app.navigate('/scrapbook'); }}>Scrapbook</button>{/if}
       <button class="btn" class:ghost={writing} disabled={busy} onclick={close}>{r.again ? 'Cancel' : asking ? 'Skip' : 'Done'}</button>
     </div>
   </div>

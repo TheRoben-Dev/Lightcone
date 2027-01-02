@@ -7,6 +7,11 @@ import { sound } from './sound';
 
 export type Route = { name: string; params: Record<string, string>; query: URLSearchParams };
 
+/** Pages that are gone, and where their old addresses lead. */
+const MOVED: Record<string, string> = { '/memories': '/scrapbook', '/tickets': '/scrapbook', '/music': '/' };
+const moved = MOVED[location.pathname.replace(/\/$/, '')];
+if (moved) history.replaceState(history.state, '', moved);
+
 function parse(at = location.pathname + location.search): Route {
   const { pathname: path, searchParams: query } = new URL(at, location.origin);
   const seg = path.split('/').filter(Boolean);
@@ -75,7 +80,7 @@ class AppState {
   sending = $state<import('./api').Item | null>(null);
   /** Asking which day this film, which Lightcone doesn't have, was seen. */
   seeing = $state<import('./api').Item | null>(null);
-  /** One remembered film, opened from outside Memories. */
+  /** One remembered film, opened from outside the Scrapbook. */
   memory = $state<import('./api').Ticket | null>(null);
   /** How was it? After a finished movie or show (once the player has closed), or asked for. `again`: changing what was said before. */
   review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean; again?: boolean } | null>(null);

@@ -358,10 +358,9 @@
           <LightsSetup />
           <h3 in:appear class="label dim">After the film</h3>
           <div in:appear class="group panel">
-            <Toggle label="Ticket stubs" hint="Every movie you finish or mark watched leaves a stub in the Ticket box." checked={s.ticketStubs !== false} onchange={(v) => app.save({ ticketStubs: v })} />
+            <Toggle label="Ticket stubs" hint="Every movie you finish or mark watched leaves a stub in your Scrapbook." checked={s.ticketStubs !== false} onchange={(v) => app.save({ ticketStubs: v })} />
             <Toggle label="Review card" hint="Rate a movie or a show when you finish it or mark it watched; the rating goes to Plex or Jellyfin too." checked={s.reviewCard !== false} onchange={(v) => app.save({ reviewCard: v })} />
-            <button class="linkrow" onclick={() => app.navigate('/memories')}><span>Open Memories</span><Icon name="forward" size={16} /></button>
-            <button class="linkrow" onclick={() => app.navigate('/tickets')}><span>Open the Ticket box</span><Icon name="forward" size={16} /></button>
+            <button class="linkrow" onclick={() => app.navigate('/scrapbook')}><span>Open the Scrapbook</span><Icon name="forward" size={16} /></button>
           </div>
           <h3 in:appear class="label dim">Programming</h3>
           <div in:appear class="group panel">
@@ -380,7 +379,6 @@
           <HomeLayout />
           <h3 in:appear class="label dim">Library</h3>
           <div in:appear class="group panel">
-            <Toggle label="Music tab" hint="Movies and TV come first; music can go." checked={s.musicTab} onchange={(v) => app.save({ musicTab: v })} />
             <Toggle label="Automatic collections" hint="By franchise, director, genre and decade." checked={s.autoCollections} onchange={(v) => app.save({ autoCollections: v })} />
             <Toggle label="Did you know?" hint="A behind-the-scenes fact on movie and show pages (from Wikipedia)." checked={s.trivia} onchange={(v) => app.save({ trivia: v })} />
             <Toggle label="Sample library" hint="Made-up titles to try Lightcone without a server." checked={s.demoLibrary} onchange={(v) => { app.save({ demoLibrary: v }); app.dirty++; }} />

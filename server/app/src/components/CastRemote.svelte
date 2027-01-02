@@ -1,9 +1,8 @@
 <script lang="ts">
-  // What a Google Cast screen plays: a bar at the bottom like the music's, and a remote when tapped.
+  // What a Google Cast screen plays: a bar at the bottom and a remote when tapped.
   import { onMount } from 'svelte';
   import { fmtTime } from '../lib/api';
   import { gcast } from '../lib/gcast.svelte';
-  import { music } from '../lib/music.svelte';
   import { app } from '../lib/store.svelte';
   import { itemPath } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
@@ -41,7 +40,7 @@
 
 {#if bar?.item}
   {@const it = bar.item}
-  <div class="cbar glass-bar" out:fadeOut class:up={!!music.current} role="region" aria-label="Playing on a screen">
+  <div class="cbar glass-bar" out:fadeOut role="region" aria-label="Playing on a screen">
     <span class="line" style="transform: scaleX({bar.duration ? gcast.position(bar) / bar.duration : 0})"></span>
     <button class="hit" onclick={() => { gcast.open = bar.key; }} aria-label="Open the remote">
       <span class="art">{#if it.poster}<img src={it.poster} alt="" />{:else}<Icon name="tv" size={18} />{/if}</span>
@@ -124,7 +123,6 @@
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
     animation: rise 0.45s cubic-bezier(0.2, 0.9, 0.25, 1.05);
   }
-  .cbar.up { bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 80px); }
   :global(.size-regular) .cbar,
   :global(.size-medium) .cbar {
     left: calc(var(--rail, 0px) + var(--gutter, 20px));

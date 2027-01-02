@@ -22,7 +22,6 @@
   import { tv, focus } from '../lib/tv';
   import { NativeVideo } from '../lib/tv/native-video';
   import Toggle from '../components/Toggle.svelte';
-  import { music } from '../lib/music.svelte';
   import CastSheet from '../components/CastSheet.svelte';
   import Choice from '../components/Choice.svelte';
   import Stepper from '../components/Stepper.svelte';
@@ -136,7 +135,6 @@
   $effect(() => sound.setFilmPlaying(!paused));
 
   onMount(() => {
-    music.pause();
     app.playing = true;
     if (native) {
       nv = new NativeVideo();

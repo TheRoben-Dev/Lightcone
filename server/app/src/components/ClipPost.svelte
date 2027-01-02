@@ -4,7 +4,6 @@
   import { fmtTime } from '../lib/api';
   import { clipView as v, sourceOf, isShot, lineOf, type Clip } from '../lib/clips.svelte';
   import { openPerson } from '../lib/social.svelte';
-  import { music } from '../lib/music.svelte';
   import { appear, fold } from '../lib/motion';
   import ClipComments from './ClipComments.svelte';
   import PostHead from './PostHead.svelte';
@@ -35,7 +34,6 @@
   });
   function sound() {
     v.quiet = !v.quiet;
-    if (!v.quiet) music.pause();
     if (video) video.muted = v.quiet;
   }
 </script>

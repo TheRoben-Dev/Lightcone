@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Memories: a scrapbook of every movie you've watched. One film from the past in the lamplight, the
-  // ones you loved, then an album page for each month with its tickets taped in, and the numbers.
+  // The Scrapbook (called Memories before, as its API still is): every movie you've watched. One film
+  // from the past in the lamplight, the ones you loved, then an album page for each month with its
+  // tickets taped in, and the numbers.
   import { sideways } from '../lib/sideways';
   import { appear, flow, fold } from '../lib/motion';
   import { locale } from '../lib/i18n.svelte';
@@ -171,14 +172,14 @@
   }
 </script>
 
-<PageHeader title="Memories" />
+<PageHeader title="Scrapbook" />
 {#if error && !data}
   <p in:appear class="lead dim">{error}</p>
 {:else if !data}
   <div class="skeleton wait chamfer"></div>
 {:else if !tickets.length && !data.undated.length}
   <div in:appear class="empty panel">
-    <h2 class="label">Your first memory is one movie away</h2>
+    <h2 class="label">Your scrapbook starts with one movie</h2>
     <p class="dim">Watch a movie, or mark one you’ve already seen, and it’s kept here with its ticket, your stars and a note if you like.</p>
     <button class="btn primary" onclick={() => app.navigate('/movies')}>Browse movies</button>
     <button class="btn" onclick={() => app.navigate('/search')}>Add a movie you’ve seen</button>
@@ -296,7 +297,6 @@
           </dl>
         {/if}
       </div>
-      <button class="btn ghost box" onclick={() => app.navigate('/tickets')}><Icon name="ticket" size={18} />Flip through the Ticket box</button>
     </section>
   {/if}
 {/if}
@@ -421,7 +421,6 @@
   dl > div + div { margin-top: 14px; }
   dt { font-family: var(--hand); font-size: 25px; font-weight: 600; line-height: 1.1; }
   dd { margin: 2px 0 0; font-size: 14px; }
-  .box { margin: 14px calc(var(--gutter) - 8px) 0; }
 
   @media (max-width: 760px) {
     .lamp { grid-template-columns: minmax(0, 1fr); }

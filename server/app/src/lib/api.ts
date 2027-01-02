@@ -2,7 +2,7 @@
 // URL and token stays on the server.
 import { tv } from './tv/shell.svelte';
 
-export type Kind = 'movie' | 'show' | 'episode' | 'album' | 'track' | 'artist' | 'collection';
+export type Kind = 'movie' | 'show' | 'episode' | 'collection';
 
 export interface Item {
   id: string;
@@ -263,7 +263,7 @@ export const api = {
   me: () => get<Account>('/api/me'),
   saveMe: (b: { displayName?: string; color?: number }) => put<Account>('/api/me', b),
   setPassword: (current: string, password: string) => post('/api/me/password', { current, password }),
-  state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; music: boolean; libraryVersion: number }>('/api/state'),
+  state: () => get<{ version: string; sources: { id: string; name: string; type: string; status: string; online: boolean; items: number }[]; plex: { signedIn: boolean; name?: string }; libraryVersion: number }>('/api/state'),
   item: (id: string) => get<ItemPage>(`/api/item?id=${encodeURIComponent(id)}`),
   discover: () => get<Discover>('/api/discover'),
   search: (q: string) => get<Item[]>(`/api/search?q=${encodeURIComponent(q)}`),
@@ -339,7 +339,7 @@ export const api = {
 export interface Ticket { itemId: string; title: string; year?: number | null; poster?: string | null; when: string; runtime?: number | null; seat: string; number: number; stars: number; genre?: string | null; director?: string | null; note?: string | null; /** Printed by marking it watched, so its time of day means nothing. */ marked?: boolean; inLibrary: boolean; /** Shared without its date and seat. */ hidden?: boolean }
 /** A film Lightcone doesn't have, seen somewhere else. */
 export const elsewhere = (t: Ticket) => t.itemId.startsWith('tmdb:');
-/** Every movie watched, for the Memories page. */
+/** Every movie watched, for the Scrapbook. */
 export interface Memories {
   tickets: Ticket[];
   undated: Item[];
@@ -387,7 +387,6 @@ export type AppSettings = Record<string, any> & {
   autoSkipIntro: boolean;
   animeTitles?: 'english' | 'romaji' | 'japanese';
   animeAudio?: '' | 'sub' | 'dub';
-  musicTab: boolean;
   demoLibrary: boolean;
   projectorIntro: boolean;
   trivia: boolean;

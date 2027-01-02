@@ -313,11 +313,10 @@ app.MapGet("/api/state", () => Results.Ok(new
     sources = Cur.Host.Library.Sources.Where(s => s.Id is not (MediaLibrary.WatchlistSourceId or MediaLibrary.CollectionSourceId))
         .Select(s => new { s.Id, s.Name, s.Type, s.Status, s.Online, items = s.Items.Count }),
     plex = new { signedIn = Cur.Host.Plex.Account.SignedIn, name = Cur.Host.Plex.Account.Name },
-    music = Cur.Host.Settings.MusicTab,
     libraryVersion = Cur.Host.Library.StateVersion,
 }));
 
-// No Ticket box row here: the site keeps the tickets on its Memories page (the native app still shows it).
+// No Ticket box row here: the site keeps the tickets on its Scrapbook page (the native app still shows it).
 app.MapGet("/api/home", () => Results.Ok(Cur.Host.Library.HomeRows(Cur.Host.Settings.HomeOrder, Cur.Host.Settings.HomeHidden)
     .Where(r => r.Id != "tickets").Select(Cur.Map.Row)));
 
@@ -346,6 +345,10 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         return await discover.PageAsync(id, ct);
     }
     var item = Cur.Host.Library.Find(id);
+    if (item is { IsMusic: true })
+    {
+        return Results.NotFound();
+    }
     if (item == null)
     {
         // A trailer or other extra: just the item, to play.
@@ -380,11 +383,9 @@ app.MapGet("/api/item", async (string id, CancellationToken ct) =>
         item = Cur.Map.Item(item),
         show = show == null ? null : Cur.Map.Item(show),
         seasons = item.Kind == MediaKind.Show ? Cur.Host.Library.Seasons(item).Select(Cur.Map.Season) : null,
-        children = item.Kind is MediaKind.Collection or MediaKind.Album or MediaKind.Artist
-            ? Cur.Map.Items(item.Kind == MediaKind.Collection ? Cur.Host.Library.CollectionItems(item.Id) : Cur.Host.Library.Children(item.Id))
-            : null,
+        children = item.Kind is MediaKind.Collection ? Cur.Map.Items(Cur.Host.Library.CollectionItems(item.Id)) : null,
         nextEpisode = item.Kind is MediaKind.Episode && Cur.Host.Library.NextAfter(item) is { } ne ? Cur.Map.Item(ne) : null,
-        next = item.Kind is MediaKind.Show or MediaKind.Collection or MediaKind.Album && Cur.Host.Library.NextToPlay(item) is { } n ? Cur.Map.Item(n) : null,
+        next = item.Kind is MediaKind.Show or MediaKind.Collection && Cur.Host.Library.NextToPlay(item) is { } n ? Cur.Map.Item(n) : null,
         people = details?.People.Take(30).Select(Cur.Map.Person),
         extras = details?.Extras.Take(12).Select(e => Cur.Map.Extra(e, _ => Cur.H.Extras.Register(item, e).Id)),
         similar = Cur.Map.Items(similar),
@@ -599,7 +600,7 @@ app.MapGet("/api/tickets", () =>
     return Results.Ok(Cur.Host.Tickets.All.Select(TicketDto));
 });
 
-// The Memories page: every movie watched (a ticket each), and the year in numbers.
+// The Scrapbook page (Memories before): every movie watched (a ticket each), and the year in numbers.
 app.MapGet("/api/memories", () =>
 {
     var lib = Cur.Host.Library;
@@ -837,7 +838,7 @@ app.MapPut("/api/settings", (SettingsBody b) =>
 {
     if (b.App != null)
     {
-        Cur.Host.SaveSettings(b.App);
+        Cur.Host.SaveSettings(b.App with { MusicTab = false });
         Cur.Host.ApplyDemo(b.App.DemoLibrary);
     }
     if (b.Web != null && Cur.Account.IsAdmin)

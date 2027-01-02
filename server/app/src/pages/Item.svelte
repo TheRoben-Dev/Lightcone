@@ -21,7 +21,6 @@
   import { tv } from '../lib/tv';
   import Sheet from '../components/Sheet.svelte';
   import FixSheet from '../components/FixSheet.svelte';
-  import { music } from '../lib/music.svelte';
   import CastSheet from '../components/CastSheet.svelte';
   import AnimeGuide from '../components/AnimeGuide.svelte';
   import { animeChoice, animeTitlePath, nameOf, type AnimeTitle } from '../lib/anime';
@@ -177,14 +176,9 @@
         ].filter(Boolean).join(' · ')
       : '',
   );
-  // Albums: a track list that plays in the music player.
-  const tracks = $derived(page?.children?.filter((c) => c.kind === 'track') ?? []);
-  const discs = $derived(new Set(tracks.map((t) => t.season ?? 1)).size > 1);
   function playMain() {
     if (!item) return;
-    if (item.kind === 'track') void music.playTrack(item);
-    else if (tracks.length) void music.play(tracks, 0, false, item);
-    else if (item.kind === 'collection') playList(item, target!);
+    if (item.kind === 'collection') playList(item, target!);
     else play(target!);
   }
   const mine = $derived(!!item && isMyCollection(item.id));
@@ -316,10 +310,7 @@
               {resumable ? (left > 0 ? `Resume · ${fmtTime(left)} left` : 'Resume') : 'Play'}
             {/if}
           </button>
-          {#if tracks.length > 1}
-            <button transition:fold class="btn" onclick={() => item && music.play(tracks, 0, true, item)} aria-label="Shuffle"><Icon name="shuffle" size={18} />{#if app.size !== 'compact'}Shuffle{/if}</button>
-          {/if}
-          {#if resumable && !tracks.length && item.kind !== 'track'}
+          {#if resumable}
             <button transition:fold class="btn" onclick={() => play(target!, true)} aria-label="Play from the start"><Icon name="replay" size={18} />{#if app.size !== 'compact'}From start{/if}</button>
           {/if}
         {/if}
@@ -476,26 +467,7 @@
       {#if item.kind === 'episode' && !item.notInLibrary}<section in:appear class="eptalk"><h2 class="label">Episode talk</h2><EpisodeTalk id={item.id} /></section>{/if}
       {#if said?.reviews.length}<div transition:fold bind:this={saidAt}><FriendsSay about={said} /></div>{/if}
       {#if guide && item.kind === 'movie'}<div transition:fold class="inrows"><AnimeGuide id={item.id} {title} {guide} /></div>{/if}
-      {#if tracks.length}
-        <ol in:appear class="tracks panel">
-          {#each tracks as t, i (t.id)}
-            {@const now = music.current?.id === t.id}
-            {#if discs && (i === 0 || (tracks[i - 1].season ?? 1) !== (t.season ?? 1))}<li transition:fold class="disc label dim">Disc {t.season ?? 1}</li>{/if}
-            <li>
-              <button class="trk" class:now onclick={() => item && music.play(tracks, i, false, item)}>
-                <span class="tn">
-                  {#if now && music.playing}<span in:appear class="eq" aria-label="Playing"><i></i><i></i><i></i></span>{:else}{t.index ?? i + 1}{/if}
-                </span>
-                <span class="tt">
-                  <span class="ttl1" translate="no">{t.title}</span>
-                  {#if t.subtitle && t.subtitle !== item?.subtitle}<span transition:fold class="dim small" translate="no">{t.subtitle}</span>{/if}
-                </span>
-                <span class="td dim">{t.duration ? fmtTime(t.duration) : ''}</span>
-              </button>
-            </li>
-          {/each}
-        </ol>
-      {:else if page?.children?.length}
+      {#if page?.children?.length}
         <div in:appear class="grid">
           {#each page.children as c, i (c.id)}<Poster item={c} />{/each}
         </div>
@@ -575,7 +547,7 @@
   @media (hover: hover) { .talkb:hover { background: rgba(var(--text-rgb), 0.08); color: var(--text); } }
   .plink:hover { text-decoration: underline; }
   @media (hover: hover) {
-    .ep:hover, .trk:hover { background: rgba(var(--text-rgb), 0.07); }
+    .ep:hover { background: rgba(var(--text-rgb), 0.07); }
     .thumb .playicon, .xthumb .playicon, .face, .thumb :global(img), .xthumb :global(img) { transition: transform 0.35s var(--ease), opacity 0.2s; }
     .ep:hover .playicon, .extra:hover .playicon { opacity: 1; transform: scale(1.12); }
     .ep:hover .thumb :global(img), .extra:hover .xthumb :global(img) { transform: scale(1.04); }
@@ -584,21 +556,6 @@
   .rename { display: flex; gap: 10px; }
   button.person { text-align: center; }
   .pad { padding: 0 var(--gutter); }
-  .tracks { list-style: none; margin: 0 var(--gutter) 28px; padding: 6px; }
-  .disc { padding: 14px 12px 6px; font-size: 12px; }
-  .trk { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 6px 12px; border-radius: calc(var(--radius) - 4px); text-align: left; transition: background 0.2s; }
-  .trk:active { background: var(--panel-hi); }
-  .trk.now .ttl1, .trk.now .tn { color: var(--accent-text); }
-  .tn { width: 22px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim, rgba(255,255,255,.55)); }
-  .tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .ttl1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .td { flex: none; font-size: 14px; font-variant-numeric: tabular-nums; }
-  .small { font-size: 13px; }
-  .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
-  .eq i { width: 3px; background: var(--accent-text); border-radius: 1px; animation: eq 0.9s ease-in-out infinite; }
-  .eq i:nth-child(2) { animation-delay: -0.3s; }
-  .eq i:nth-child(3) { animation-delay: -0.6s; }
-  @keyframes eq { 0%, 100% { height: 30%; } 50% { height: 100%; } }
   .extras { margin-bottom: 26px; }
   .extras h2 { margin: 0 0 10px; padding: 0 var(--gutter); font-size: 19px; }
   .xlist { display: flex; gap: 14px; padding: 0 var(--gutter) 6px; }

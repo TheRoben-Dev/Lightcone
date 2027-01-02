@@ -52,7 +52,7 @@
         <button transition:fold class="row" onclick={() => { const r = wish; run(() => vote(r)); }}><Icon name={wish.mine ? 'check' : 'send'} /><span>{wish.mine ? 'Take your vote back' : 'Vote for it'}</span></button>
       {/if}
       {#if item.source === 'tmdb' && item.kind === 'movie' && (item.watched || (item.year ?? 9999) <= new Date().getFullYear())}
-        <button transition:fold class="row" onclick={() => run(() => seenElsewhere(item))}><Icon name={item.watched ? 'ticket' : 'check'} /><span>{item.watched ? 'Open the memory' : 'I’ve seen it'}</span></button>
+        <button transition:fold class="row" onclick={() => run(() => seenElsewhere(item))}><Icon name={item.watched ? 'ticket' : 'check'} /><span>{item.watched ? 'Open its ticket' : 'I’ve seen it'}</span></button>
       {/if}
       {#if item.kind === 'episode' && item.parentId}
         <button transition:fold class="row" onclick={() => run(() => app.navigate(itemPath(item.parentId!)))}><Icon name="tv" /><span>Go to show</span></button>

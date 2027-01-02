@@ -23,11 +23,10 @@
     { id: 'movies', path: '/movies', label: 'Movies', icon: 'film' },
     { id: 'shows', path: '/shows', label: 'Shows', icon: 'tv' },
     { id: 'anime', path: '/anime', label: 'Anime', icon: 'anime' },
-    ...(app.settings?.musicTab ? [{ id: 'music', path: '/music', label: 'Music', icon: 'music' }] : []),
     { id: 'social', path: '/social', label: 'Social', icon: 'social' },
     ...(app.clips ? [{ id: 'clips', path: '/clips', label: 'Clips', icon: 'gamepad' }] : []),
     { id: 'watchlist', path: '/watchlist', label: 'Watchlist', icon: 'bookmark' },
-    { id: 'memories', path: '/memories', label: 'Memories', icon: 'ticket' },
+    { id: 'scrapbook', path: '/scrapbook', label: 'Scrapbook', icon: 'ticket' },
     ...(app.size === 'compact' || tv.on ? [search] : []),
   ]);
   // A phone has room for six with their names. The rest are one tap away under More.
@@ -40,7 +39,7 @@
     ? app.here.params.name.toLowerCase() === app.account.username.toLowerCase()
     : app.here.name === 'social' && app.here.params.section === 'edit'));
   /** The menu entry a page a level down belongs to. */
-  const under: Record<string, string> = { item: '', u: 'social', tickets: 'memories', browse: 'search' };
+  const under: Record<string, string> = { item: '', u: 'social', browse: 'search' };
   const current = $derived(mine ? 'me' : app.here.name === 'clip' ? (app.here.params.shot ? 'social' : 'clips') : under[app.here.name] ?? app.here.name);
   /** On the entry's own page. From a page further down, its entry leads back up to it. */
   const atRoot = $derived(!(app.here.name in under) && app.here.name !== 'clip' && !(app.here.name === 'social' && app.here.params.section) && !(app.here.name === 'anime' && app.here.params.pick)

@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  // Movies, Shows or Music: a poster grid with sort and filter, and collection shelves above it.
+  // Movies or Shows: a poster grid with sort and filter, and collection shelves above it.
   import { sideways } from '../lib/sideways';
   import { locale } from '../lib/i18n.svelte';
   import { type Item, type Row as RowT } from '../lib/api';
@@ -18,9 +18,9 @@
   import { fresh, libraryView, paths, peek } from '../lib/cache';
   import { whenNear } from '../lib/more';
 
-  let { kind }: { kind: 'movie' | 'show' | 'album' } = $props();
-  const allOf = { movie: 'All movies', show: 'All shows', album: 'All albums' };
-  const titles = { movie: 'Movies', show: 'Shows', album: 'Music' };
+  let { kind }: { kind: 'movie' | 'show' } = $props();
+  const allOf = { movie: 'All movies', show: 'All shows' };
+  const titles = { movie: 'Movies', show: 'Shows' };
   const sortLabels: Record<string, string> = { Title: 'Title', Added: 'Recently added', Year: 'Year', Rating: 'Rating', Duration: 'Length', LastWatched: 'Last watched', Released: 'Release date' };
   const filterLabels: Record<string, string> = { All: 'All', Unwatched: 'Unwatched', Watched: 'Watched', InProgress: 'In progress', Watchlist: 'Watchlist' };
 

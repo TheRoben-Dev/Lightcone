@@ -451,7 +451,7 @@ public static class SocialApi
             }
             var latest = Cur.Host.Tickets.Of(ticket.ItemId)?.Number == ticket.Number;
             var had = s.Social.ReviewOf(me.Id, ticket.ItemId, ticket.Number);
-            // Kept to yourself, the words go on your ticket in Memories. A note already there is never shown to anyone.
+            // Kept to yourself, the words go on your ticket in the Scrapbook. A note already there is never shown to anyone.
             ticket = Cur.Host.Tickets.Edit(ticket.ItemId, ticket.Number, stars, b.Share ? null : text is { Length: > TicketBox.MaxNote } ? text[..TicketBox.MaxNote] : text) ?? ticket;
             if (item != null && latest)
             {

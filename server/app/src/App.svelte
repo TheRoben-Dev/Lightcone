@@ -37,8 +37,7 @@
   import Profile from './pages/Profile.svelte';
   import { social } from './lib/social.svelte';
   import { clipView } from './lib/clips.svelte';
-  import Memories from './pages/Memories.svelte';
-  import Tickets from './pages/Tickets.svelte';
+  import Scrapbook from './pages/Scrapbook.svelte';
   import CastPage from './pages/CastPage.svelte';
   import CollectSheet from './components/CollectSheet.svelte';
   import SeenSheet from './components/SeenSheet.svelte';
@@ -51,12 +50,9 @@
   import TvKeyboard from './components/TvKeyboard.svelte';
   import ShellUpdate from './components/ShellUpdate.svelte';
   import { tv, focus } from './lib/tv';
-  import MiniPlayer from './components/MiniPlayer.svelte';
   import CastRemote from './components/CastRemote.svelte';
   import { gcast } from './lib/gcast.svelte';
   import Wordmark from './components/Wordmark.svelte';
-  import NowPlaying from './components/NowPlaying.svelte';
-  import { music } from './lib/music.svelte';
   // The player pulls in hls.js and the subtitle renderers: load it only when something plays.
   const loadPlayer = () => import('./pages/Player.svelte');
 
@@ -72,8 +68,8 @@
   const pageKey = $derived(r.name + (r.name === 'settings' && app.size === 'regular' ? '' : JSON.stringify(r.params)));
   let shown = '', shownName = '', arrive: (() => void) | null = null;
   const order = $derived(app.size === 'compact'
-    ? ['home', 'movies', 'shows', 'social', 'search', 'anime', 'music', 'clips', 'watchlist', 'memories', 'add', 'settings']
-    : ['search', 'home', 'movies', 'shows', 'anime', 'music', 'social', 'clips', 'watchlist', 'memories', 'add', 'settings']);
+    ? ['home', 'movies', 'shows', 'social', 'search', 'anime', 'clips', 'watchlist', 'scrapbook', 'add', 'settings']
+    : ['search', 'home', 'movies', 'shows', 'anime', 'social', 'clips', 'watchlist', 'scrapbook', 'add', 'settings']);
   $effect.pre(() => {
     const key = pageKey, name = r.name;
     untrack(() => {
@@ -93,7 +89,7 @@
     arrive = null;
   });
   // Pages that are a level down from a tab get the edge swipe back.
-  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'tickets' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || r.name === 'u' || (r.name === 'social' && !!r.params.section) || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
+  const canSwipe = $derived(app.titled || r.name === 'item' || r.name === 'cast' || r.name === 'browse' || r.name === 'person' || r.name === 'clip' || r.name === 'u' || (r.name === 'social' && !!r.params.section) || (r.name === 'anime' && !!r.params.pick) || (r.name === 'settings' && !!r.params.pane && app.size === 'compact'));
 
   $effect(() => {
     app.playing = playing;
@@ -216,7 +212,7 @@
       {/await}
     {/key}
   {:else}
-    <div class="shell size-{app.size}" class:has-mini={!!music.current || !!gcast.current} class:has-two={!!music.current && !!gcast.current} class:titled={app.titled}>
+    <div class="shell size-{app.size}" class:has-mini={!!gcast.current} class:titled={app.titled}>
       <Nav />
       <main bind:this={main}>
         {#if r.name === 'home'}
@@ -227,8 +223,6 @@
           {#key 'show'}<Library kind="show" />{/key}
         {:else if r.name === 'anime'}
           <AnimePage section={r.params.section} pick={r.params.pick} />
-        {:else if r.name === 'music'}
-          {#key 'album'}<Library kind="album" />{/key}
         {:else if r.name === 'social' && r.params.section === 'people'}
           <SocialPeople />
         {:else if r.name === 'social' && r.params.section === 'edit'}
@@ -255,10 +249,8 @@
           {#key r.params.id}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><Person id={r.params.id} /></svelte:boundary>{/key}
         {:else if r.name === 'watchlist'}
           <Watchlist />
-        {:else if r.name === 'memories'}
-          <Memories />
-        {:else if r.name === 'tickets'}
-          <Tickets />
+        {:else if r.name === 'scrapbook'}
+          <Scrapbook />
         {:else if r.name === 'cast'}
           {#key r.params.source + r.params.key}<svelte:boundary failed={broken} onerror={(e) => console.error(e)}><CastPage source={r.params.source} person={r.params.key} /></svelte:boundary>{/key}
         {:else if r.name === 'add' && app.account?.mayUpload}
@@ -273,11 +265,9 @@
         {/if}
       </main>
       <TitlePanel />
-      <MiniPlayer />
       <CastRemote />
     </div>
   {/if}
-  {#if !playing}<NowPlaying />{/if}
   {#if !playing}<NoticesPanel /><MessagesPanel />{#if app.isAdmin}<PollMaker />{/if}{/if}
   <ItemMenu />
   <CollectSheet />
@@ -319,11 +309,8 @@
   .has-mini main {
     padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 92px);
   }
-  .has-two main {
-    padding-bottom: calc(var(--tabbar, 0px) + var(--safe-bottom) + 162px);
-  }
   /* An open title covers the tab bar of a phone, not what's playing. */
-  .titled.size-compact :global(:is(.mini, .cbar)) {
+  .titled.size-compact :global(.cbar) {
     --tabbar: 0px;
     z-index: 62;
   }

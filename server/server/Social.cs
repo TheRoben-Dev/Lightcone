@@ -276,7 +276,7 @@ public sealed class Social
         }
     }
 
-    /// <summary>A ticket got other stars or another day in Memories: its shared review shows the same.</summary>
+    /// <summary>A ticket got other stars or another day in the Scrapbook: its shared review shows the same.</summary>
     public void Follow(string accountId, Ticket t)
     {
         if (ReviewOf(accountId, t.ItemId, t.Number) is { } r && (r.Stars != t.Stars || r.When != t.When))

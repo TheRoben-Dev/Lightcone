@@ -62,7 +62,7 @@ public sealed record ImageBody(string? Type, string? Url);
 public sealed record IdsBody(List<string>? Ids);
 public sealed record HwBody(string? Value);
 public sealed record ServerSettingsBody(string? Language, string? Country);
-public sealed record UploadStartBody(string? Name, long Size, string? Kind, string? Movies, string? Shows, string? Music);
+public sealed record UploadStartBody(string? Name, long Size, string? Kind, string? Movies, string? Shows);
 public sealed record ResolveBody(string? Kind, string? Title, int? Year, int? Season, int? Episode, MatchCandidate? Pick, string? Mode, string? Library);
 public sealed record WatchedBody(List<string>? Folders, bool? AutoFile);
 public sealed record MountBody(string? Name, string? Kind, string? Server, string? Share, string? Username, string? Password, bool ReadOnly = false);
@@ -696,7 +696,8 @@ public static class ServerApi
         app.MapGet("/api/admin/libraries", async (CancellationToken ct) =>
         {
             var libs = await c.Jellyfin.LibrariesAsync(ct);
-            return Results.Ok(libs.EnumerateArray().Select(l => new
+            // A music library stays as it is in Jellyfin; the site just doesn't deal with it.
+            return Results.Ok(libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() == "music")).Select(l => new
             {
                 name = l.GetProperty("Name").GetString(),
                 type = l.TryGetProperty("CollectionType", out var t) ? t.GetString() : null,
@@ -714,7 +715,7 @@ public static class ServerApi
 
         app.MapPost("/api/admin/libraries", async (LibraryBody b, CancellationToken ct) =>
         {
-            var type = b.Type is "movies" or "tvshows" or "music" ? b.Type : null;
+            var type = b.Type is "movies" or "tvshows" ? b.Type : null;
             var name = (b.Name ?? "").Trim();
             if (type == null || name.Length == 0)
             {
@@ -1241,7 +1242,7 @@ public static class ServerApi
             return Results.Ok(new
             {
                 destinations = dests.Select(d => new { d.Type, d.Library, d.Path, d.Free, d.Total, d.Network, d.Writable }),
-                best = new[] { "movies", "tvshows", "music" }.ToDictionary(t => t, t => Ingest.Choose(dests, t, null, null)?.Path),
+                best = new[] { "movies", "tvshows" }.ToDictionary(t => t, t => Ingest.Choose(dests, t, null, null)?.Path),
             });
         });
 
@@ -1253,7 +1254,7 @@ public static class ServerApi
             }
             try
             {
-                var picks = new Dictionary<string, string?> { ["movies"] = b.Movies, ["tvshows"] = b.Shows, ["music"] = b.Music };
+                var picks = new Dictionary<string, string?> { ["movies"] = b.Movies, ["tvshows"] = b.Shows };
                 var u = await c.Ingest.StartUploadAsync(b.Name ?? "", b.Size, Me(ctx).Id, b.Kind, picks, ct);
                 return Results.Ok(new { id = u.Id, name = u.Name, offset = 0L, chunk = 16 * 1024 * 1024, type = u.Type, library = u.Library });
             }
