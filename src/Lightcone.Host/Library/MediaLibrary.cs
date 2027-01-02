@@ -97,7 +97,7 @@ public sealed partial class MediaLibrary
     /// <summary>Episodes to pass over when picking what plays next (filler someone chose to skip).</summary>
     public Func<MediaItem, bool>? PassOver { get; set; }
 
-    private bool Wanted(MediaItem episode) => PassOver?.Invoke(episode) != true;
+    public bool Wanted(MediaItem episode) => PassOver?.Invoke(episode) != true;
 
     private bool Visible(MediaItem i) => _music || !i.IsMusic;
 

@@ -1404,7 +1404,7 @@ export const table: Record<string, string> = {
   "Ticket stubs": "Biljettstubbar",
   "Every movie you finish or mark watched leaves a stub in the Ticket box.": "Varje film du ser klart eller markerar som sedd lämnar en stubbe i biljettlådan.",
   "Review card": "Betygskort",
-  "Rate a film when it ends or you mark it watched; the rating goes to Plex or Jellyfin too.": "Betygsätt en film när den slutar eller du markerar den som sedd. Betyget sparas även i Plex eller Jellyfin.",
+  "Rate a movie or a show when you finish it or mark it watched; the rating goes to Plex or Jellyfin too.": "Betygsätt en film eller serie när du sett klart den eller markerar den som sedd. Betyget sparas även i Plex eller Jellyfin.",
   "Open Memories": "Öppna Minnen",
   "Open the Ticket box": "Öppna biljettlådan",
   "Programming": "Program",

@@ -357,6 +357,50 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
         return (Missing(t, d, title, year), seen.Ticket, seen.Review);
     }
 
+    // ---------------- finished, or waiting for next week ----------------
+
+    /// <summary>
+    /// Takes back the question about a show whose season is still coming out: having seen this week's
+    /// episode isn't having seen the show. It's asked after the last one instead.
+    /// </summary>
+    public async Task<Cinema.ReportResult> SettleAsync(MediaLibrary library, Cinema.ReportResult r)
+    {
+        if (!r.Review || r.Show is not { } show || !tmdb.Ready || _index.TmdbIdOf(show) is not { } id)
+        {
+            return r;
+        }
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var d = await tmdb.GetAsync($"/3/tv/{id}", TimeSpan.FromHours(6), cts.Token);
+            var have = library.Children(show.Id).Where(e => e.Playable && e.Season != 0).Select(e => (Season: e.Season ?? 1, Number: e.Index ?? 0)).ToList();
+            return MoreToCome(d, have, DateTime.UtcNow.Date) ? r with { Review = false, Show = null } : r;
+        }
+        catch (Exception e) when (e is TmdbException or OperationCanceledException or HttpRequestException)
+        {
+            return r;
+        }
+    }
+
+    /// <summary>Whether the season someone is in goes on: an announced later season doesn't count until it's about to start.</summary>
+    internal static bool MoreToCome(JsonElement d, IReadOnlyList<(int Season, int Number)> have, DateTime today)
+    {
+        if (have.Count == 0 || !d.TryGetProperty("next_episode_to_air", out var next) || next.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+        var (season, number) = (Tmdb.Int(next, "season_number") ?? 0, Tmdb.Int(next, "episode_number") ?? 0);
+        if (have.Contains((season, number)))
+        {
+            // On the day it airs TMDB still calls it the next one. The finale is the end all the same.
+            var count = Tmdb.List(d, "seasons").Where(s => Tmdb.Int(s, "season_number") == season).Select(s => Tmdb.Int(s, "episode_count")).FirstOrDefault();
+            return Tmdb.Str(next, "episode_type") != "finale" && !(count > 0 && number >= count);
+        }
+        // Libraries that number a show otherwise than TMDB (anime) go by the date.
+        return season <= have.Max(e => e.Season)
+            || DateTime.TryParseExact(Tmdb.Str(next, "air_date"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day <= today.AddDays(14);
+    }
+
     // ---------------- endpoints ----------------
 
     /// <summary>Titles waiting for an answer. Only admins get them.</summary>

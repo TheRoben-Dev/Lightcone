@@ -352,8 +352,9 @@ export interface Memories {
   week: { hours: number; streak: number; longestStreak: number };
 }
 /** Marking a movie watched asks for its rating, like finishing it in the player. */
-export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean }
-export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; lights: string }
+/** `show`: what to review when the last episode of a show ended or was marked. */
+export interface WatchedResult { item: Item; ticket?: Ticket | null; review: boolean; show?: Item | null }
+export interface ProgressResult { hint?: string | null; ticket?: Ticket | null; review: boolean; show?: Item | null; lights: string }
 export interface UsherPick { item: Item | null; endsAt: string | null; by: string | null; lateShow: boolean; evening: boolean; times: string[]; shortestEndsAt: string | null; lineup: UsherLineup | null }
 export interface UsherLineup { id: string; title: string; why: string; endsAt: string; films: { item: Item; startsAt: string; endsAt: string }[] }
 export interface LightTarget { id: string; name: string; kind: string }

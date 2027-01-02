@@ -78,7 +78,7 @@ class AppState {
   seeing = $state<import('./api').Item | null>(null);
   /** One remembered film, opened from outside Memories. */
   memory = $state<import('./api').Ticket | null>(null);
-  /** How was it? After a finished movie (once the player has closed), or asked for. `again`: changing what was said before. */
+  /** How was it? After a finished movie or show (once the player has closed), or asked for. `again`: changing what was said before. */
   review = $state<{ item: import('./api').Item; ticket: import('./api').Ticket | null; rate: boolean; again?: boolean } | null>(null);
 
   /** Compact: phones in portrait. Medium: phones in landscape, small tablets. Regular: iPad and up. */

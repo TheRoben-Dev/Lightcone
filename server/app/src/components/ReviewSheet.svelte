@@ -1,5 +1,5 @@
 <script lang="ts">
-  // After a movie, or when someone wants to say something about a title: its ticket, the stars, a few
+  // After a movie or the last episode of a show, or when someone wants to say something about a title: its ticket, the stars, a few
   // words, and whether the people who follow you see it. Then the usher tears the ticket.
   import { onMount, tick } from 'svelte';
   import { api, type Ticket } from '../lib/api';

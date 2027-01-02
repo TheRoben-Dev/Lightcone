@@ -70,7 +70,7 @@ var clips = new Clips(opts.DataDir, ingest.Own, ingest.OwnDir);
 var clipKeys = new ClipKeys(Path.Combine(opts.DataDir, "clip-keys.json"));
 var social = new Social(opts.DataDir);
 clips.Start();
-var googleCast = new GoogleCast(opts, hostHelper, http);
+var googleCast = new GoogleCast(opts, hostHelper, http) { Settle = discover.SettleAsync };
 ServerContext? ctxs = null;
 ctxs = new ServerContext(opts, server, accounts, pairing, households, jellyfin, hostHelper, ingest, images, webSettings, http, monitorTokens, clips, clipKeys, social, push, notices, discover,
     new Polls(Path.Combine(opts.DataDir, "polls.json")), new Space(jellyfin, accounts),
@@ -419,15 +419,12 @@ app.MapPost("/api/watched", async (WatchedBody b, CancellationToken ct) =>
     {
         return Results.NotFound();
     }
-    if (item.Kind is MediaKind.Show && b.On)
-    {
-        foreach (var e in Cur.Host.Library.Seasons(item).SelectMany(s => s.Episodes))
-        {
-            Cur.Host.Library.SetWatched(e, true);
-        }
-    }
     var r = Cur.Cinema.Mark(item, b.On);
-    return Results.Ok(new { item = Cur.Map.Item(item), ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review });
+    if (item.Kind == MediaKind.Episode)
+    {
+        r = await discover.SettleAsync(Cur.Host.Library, r);
+    }
+    return Results.Ok(new { item = Cur.Map.Item(item), ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, show = r.Show == null ? null : Cur.Map.Item(r.Show) });
 });
 
 app.MapPost("/api/watchlist", async (IdFlagBody b, CancellationToken ct) =>
@@ -444,7 +441,7 @@ app.MapPost("/api/watchlist", async (IdFlagBody b, CancellationToken ct) =>
     return Results.Ok(Cur.Map.Item(item));
 });
 
-app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
+app.MapPost("/api/progress", async (ProgressBody b, HttpContext ctx) =>
 {
     if (Cur.H.Extras.Find(b.Id) is { } extra)
     {
@@ -457,11 +454,9 @@ app.MapPost("/api/progress", (ProgressBody b, HttpContext ctx) =>
     {
         return Results.NotFound();
     }
-    var state = b.State switch { "paused" => PlaybackState.Paused, "stopped" => PlaybackState.Stopped, _ => PlaybackState.Playing };
-    Cur.Host.Library.Report(item, b.Position, b.Duration, state);
     Cur.Streams.Report(Dev(ctx).Id, item.Id, b.Position, b.State);
-    var r = Cur.Cinema.Report(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing");
-    return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, lights = Cur.Cinema.Lights });
+    var r = await discover.SettleAsync(Cur.Host.Library, Cur.Cinema.Watch(Dev(ctx).Id, item, b.Position, b.Duration, b.State ?? "playing"));
+    return Results.Ok(new { hint = r.Hint, ticket = r.Ticket == null ? null : TicketDto(r.Ticket), review = r.Review, show = r.Show == null ? null : Cur.Map.Item(r.Show), lights = Cur.Cinema.Lights });
 });
 
 // ---------------- cinema ----------------
@@ -556,7 +551,7 @@ object CastDto(CastPlay p)
         reason = p.Stream?.Reason,
         stillWatching = p.StillWatching,
         error = p.Error,
-        ending = ending == null || p.EndingItem == null ? null : new { item = Cur.Map.Item(p.EndingItem), ticket = ending.Ticket == null ? null : TicketDto(ending.Ticket), review = ending.Review },
+        ending = ending == null || p.EndingItem == null ? null : new { item = Cur.Map.Item(ending.Show ?? p.EndingItem), ticket = ending.Ticket == null ? null : TicketDto(ending.Ticket), review = ending.Review },
     };
 }
 
@@ -647,6 +642,12 @@ app.MapPost("/api/rate", async (RateBody b) =>
     var stars = Math.Clamp(b.Stars, 0, 5);
     Cur.Host.Tickets.Rate(b.Id, stars);
     await RateOnServer(b.Id, stars);
+    if (stars > 0 && Cur.Host.Library.Find(b.Id) is { Kind: MediaKind.Show } show)
+    {
+        // A show has no ticket to keep the stars on. What was written about it, and who sees that, stays.
+        var had = social.ReviewOf(Cur.Account.Id, show.Id, 0);
+        social.Put(had != null ? had with { Stars = stars } : SocialApi.OfShow(Cur.Account.Id, show, stars));
+    }
     if (Cur.Host.Tickets.Of(b.Id) is { } rated)
     {
         social.Follow(Cur.Account.Id, rated);
