@@ -9,10 +9,10 @@
   import Wordmark from '../components/Wordmark.svelte';
   import CodeInput from '../components/CodeInput.svelte';
 
-  let { hello, ondone, onback, start = 'login' }: { hello: Hello; ondone: () => void; /** Back to Who's watching, on a device that knows someone. */ onback?: () => void; start?: 'login' | 'join' } = $props();
+  let { hello, ondone }: { hello: Hello; ondone: () => void } = $props();
 
   // svelte-ignore state_referenced_locally
-  let mode = $state<'setup' | 'login' | 'join' | 'code'>(hello.setup ? 'setup' : start);
+  let mode = $state<'setup' | 'login' | 'join' | 'code'>(hello.setup ? 'setup' : 'login');
   let code = $state('');
   let username = $state('');
   let displayName = $state('');
@@ -125,7 +125,6 @@
         <input class="input" bind:value={deviceName} maxlength="60" />
       </label>
     {/if}
-    {#if onback}<button class="switch" onclick={onback}>Back to Who’s watching</button>{/if}
     <p class="fine dim">
       This site is Lightcone for anything with touch, or a mouse and keyboard. The Lightcone app is for TV PCs and handhelds.
     </p>

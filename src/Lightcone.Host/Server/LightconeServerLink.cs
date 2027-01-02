@@ -6,16 +6,16 @@ using Lightcone.Host.Jellyfin;
 
 namespace Lightcone.Host.Server;
 
-/// <summary>A household account on a Lightcone Server, as Who's watching shows it.</summary>
+/// <summary>An account on a Lightcone Server.</summary>
 public sealed record ServerProfile(string Id, string Username, string Name, string Role, int Color, bool HasPin, bool HasPassword);
 
 /// <summary>What a Lightcone Server says before sign-in.</summary>
 public sealed record ServerHello(string Url, string Name, string? Version, bool Setup, string? JellyfinState);
 
-/// <summary>This device's link to a Lightcone Server: its address, the device key from pairing, and who is watching.</summary>
+/// <summary>This device's link to a Lightcone Server: its address, the device key from pairing, and the account signed in.</summary>
 public sealed record ServerLinkState(string Url, string DeviceKey, string? ServerId, string? AccountId, string? AccountName);
 
-/// <summary>The Jellyfin side of a signed-in profile: reached through the server's /jellyfin proxy.</summary>
+/// <summary>The Jellyfin side of a signed-in account: reached through the server's /jellyfin proxy.</summary>
 public sealed record ServerConnection(ServerProfile Account, JellyfinServerInfo Server, JellyfinLogin Login);
 
 /// <summary>An answer from a Lightcone Server that the person should read (wrong password, locked, not set up).</summary>
@@ -23,7 +23,7 @@ public sealed class LightconeServerException(string message) : InvalidOperationE
 
 /// <summary>
 /// Lightcone Server in the native app. The server is a household Jellyfin plus accounts: the app
-/// pairs once (user name and password, or a code from Settings › Devices), picks who is watching,
+/// signs in once (user name and password, or a code from Settings › Devices, which signs in its maker)
 /// and then talks to the server's Jellyfin through its /jellyfin proxy like any Jellyfin source,
 /// so playback, progress, skipping and the rest all work as they do there. UI-free.
 /// </summary>
@@ -110,35 +110,19 @@ public sealed class LightconeServerLink
         return connection;
     }
 
-    /// <summary>Pairs with a code from the server's Settings › Devices. Returns the household, for Who's watching.</summary>
-    public async Task<IReadOnlyList<ServerProfile>> PairAsync(string url, string code, string deviceName, CancellationToken ct = default)
+    /// <summary>Signs in as the person who made a code under the server's Settings › Devices. Returns the connection to add.</summary>
+    public async Task<ServerConnection> PairAsync(string url, string code, string deviceName, CancellationToken ct = default)
     {
         var digits = new string(code.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
-        var r = await PostAsync<PairDto>(url + "/api/native/pair", null, new { code = digits, name = deviceName }, ct);
-        Save(new ServerLinkState(url, r.DeviceKey!, State?.Url == url ? State.ServerId : null, null, null));
-        return r.Profiles ?? [];
-    }
-
-    /// <summary>Everyone in the household (for switching who is watching).</summary>
-    public async Task<IReadOnlyList<ServerProfile>> ProfilesAsync(CancellationToken ct = default)
-    {
-        var s = State ?? throw new LightconeServerException("This device isn't paired with a Lightcone Server.");
-        using var req = new HttpRequestMessage(HttpMethod.Get, s.Url + "/api/profiles");
-        req.Headers.Authorization = new("Bearer", s.DeviceKey);
-        return await SendAsync<List<ServerProfile>>(req, ct) ?? [];
-    }
-
-    /// <summary>Picks who is watching (PIN or password when the account has one). Returns the connection to add.</summary>
-    public async Task<ServerConnection> SelectAsync(ServerProfile profile, string? pin, string? password, CancellationToken ct = default)
-    {
-        var s = State ?? throw new LightconeServerException("This device isn't paired with a Lightcone Server.");
-        var r = await PostAsync<ProfileDto>(s.Url + "/api/native/profile", s.DeviceKey, new { id = profile.Id, pin, password }, ct);
-        var connection = ToConnection(s.Url, r.Account!, r.Jellyfin!);
-        Save(s with { ServerId = connection.Server.Id, AccountId = connection.Account.Id, AccountName = connection.Account.Name });
+        var paired = await PostAsync<PairDto>(url + "/api/native/pair", null, new { code = digits, name = deviceName }, ct);
+        var maker = paired.Profiles?.FirstOrDefault() ?? throw new LightconeServerException("That code doesn't belong to an account. Make one on the server's site under Settings › Devices, or sign in with your user name and password.");
+        var r = await PostAsync<ProfileDto>(url + "/api/native/profile", paired.DeviceKey, new { id = maker.Id }, ct);
+        var connection = ToConnection(url, r.Account!, r.Jellyfin!);
+        Save(new ServerLinkState(url, paired.DeviceKey!, connection.Server.Id, connection.Account.Id, connection.Account.Name));
         return connection;
     }
 
-    /// <summary>Adds the server's library as a Jellyfin source (replacing the last profile's).</summary>
+    /// <summary>Adds the server's library as a Jellyfin source (replacing the last account's).</summary>
     public Task<JellyfinSource> ConnectAsync(ServerConnection c, CancellationToken ct = default) => _jellyfin.AddServerAsync(c.Server, c.Login, ct);
 
     /// <summary>Forgets the server on this device (the device stays listed on the server until removed there).</summary>

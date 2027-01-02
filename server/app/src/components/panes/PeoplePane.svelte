@@ -30,7 +30,9 @@
     if (sort === 'new') return list.sort((a, b) => (b.created ?? '').localeCompare(a.created ?? ''));
     return list.sort((a, b) => a.name.localeCompare(b.name));
   });
-  const waiting = $derived((people ?? []).filter((a) => a.needsPassword));
+  /** Neither a password nor a PIN, and signed in nowhere: only an admin can let them in. */
+  const stuck = $derived((people ?? []).filter((a) => !a.hasPassword && !a.hasPin && !a.devices));
+  const waiting = $derived((people ?? []).filter((a) => a.needsPassword && !stuck.includes(a)));
 
   type Form = { id?: string; username: string; displayName: string; password: string; role: string; maxRating: number; mayUpload: boolean };
   let form = $state<Form | null>(null);
@@ -104,6 +106,9 @@
   {#if waiting.length}
     <div transition:fold class="group panel padded warn"><Icon name="lock" size={19} /><p>{waiting.length === 1 ? '1 person has no password of their own yet. They pick one the next time they’re here.' : `${waiting.length} people have no password of their own yet. They pick one the next time they’re here.`}</p></div>
   {/if}
+  {#each stuck as a (a.id)}
+    <div transition:fold class="group panel padded warn"><Icon name="lock" size={19} /><p><b translate="no">{a.name}</b> <span>has no password and isn’t signed in anywhere. Reset the password and give them the new one.</span></p></div>
+  {/each}
   {#if (people?.length ?? 0) > 5}
     <div in:appear class="tools">
       <label class="find"><Icon name="search" size={18} /><input class="input" type="search" placeholder="Search people" aria-label="Search people" bind:value={q} /></label>

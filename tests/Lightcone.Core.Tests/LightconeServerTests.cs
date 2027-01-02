@@ -32,7 +32,7 @@ public class LightconeServerTests : IDisposable
 
     /// <summary>
     /// Against a running server (LIGHTCONE_SERVER_TEST_URL, user LIGHTCONE_SERVER_TEST_USER/_PASSWORD,
-    /// CI's integration job sets them): sign in, load the library through the proxy, and switch profile.
+    /// CI's integration job sets them): sign in, and load the library through the proxy.
     /// </summary>
     [Fact]
     public async Task Signs_in_and_loads_the_library_from_a_real_server()
@@ -56,8 +56,6 @@ public class LightconeServerTests : IDisposable
         {
             Assert.True(source.Items.Count(i => i.Kind is MediaKind.Movie or MediaKind.Show) >= min, $"expected {min}+ titles, got {source.Items.Count}");
         }
-        var profiles = await link.ProfilesAsync();
-        Assert.Contains(profiles, p => p.Id == c.Account.Id);
         // A fresh link reads the saved pairing back.
         Assert.Equal(c.Account.Id, new LightconeServerLink(Path.Combine(_dir, "config"), jf).State?.AccountId);
         link.Forget();

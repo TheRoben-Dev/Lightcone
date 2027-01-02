@@ -246,10 +246,6 @@ class Focus {
       } else p.close();
       return;
     }
-    if (app.switching) {
-      app.switching = false;
-      return;
-    }
     if (ROOTS.includes(app.route.name) && !deep(app.route) || app.route.name === 'settings' && !app.route.params.pane) {
       // Root pages: step out to the sidebar first, then Home, then leave the app.
       const nav = document.querySelector('nav');
