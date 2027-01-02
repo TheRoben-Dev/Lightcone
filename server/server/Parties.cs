@@ -112,7 +112,7 @@ public sealed class Parties : IDisposable
     public static readonly TimeSpan Smoke = TimeSpan.FromSeconds(20);
 
     /// <summary>What the audience can throw or do (lib/houseFx.ts draws them).</summary>
-    public static readonly string[] Kinds = ["popcorn", "tomato", "laugh", "gasp", "tears", "bravo", "hush", "boom"];
+    public static readonly string[] Kinds = ["popcorn", "tomato", "laugh", "gasp", "boom"];
     private static readonly TimeSpan Together = TimeSpan.FromSeconds(6), Rest = TimeSpan.FromSeconds(12);
     public static readonly TimeSpan AwayAfter = TimeSpan.FromSeconds(12), GoneAfter = TimeSpan.FromSeconds(90), Patience = TimeSpan.FromSeconds(15);
 

@@ -65,27 +65,15 @@ vec2 mask(vec3 p){float k=1.-.34*smoothstep(-.05,-1.,p.y)+.05*smoothstep(.2,.8,p
  d=max(d,-(length((p-vec3(0,0,-.16))/vec3(.70*k,.90,.42))-1.)*.44);d=max(d,-p.z-.02);d=max(d,(p.y-.80-.22*abs(p.x))*.8);
  d-=.035*smoothstep(.10,.0,brow(p.xy))*step(0.,p.z);d-=.05*exp(-dot((p.xy-vec2(0,-.02))*vec2(5.,2.6),(p.xy-vec2(0,-.02))*vec2(5.,2.6)))*step(0.,p.z);
  d=max(d,-max(mouth(p.xy),.20-p.z));return vec2(d*.8,0.);}
-vec2 rose(vec3 p){float d=9.;p.y-=.28;
- for(int i=0;i<15;i++){float f=float(i);float a=f*2.3999;float ra=.07+.036*f;float c=cos(a),s=sin(a);vec3 q=vec3(p.x*c-p.z*s,p.y,p.x*s+p.z*c);
-  float open=f/15.;float y=q.y+.30;float R=ra*(.62+.62*smoothstep(-.1,.62,y)+.34*open*smoothstep(.42,.75,y));
-  float ang=atan(q.x,q.z);float top=.66-.34*open-.16*ang*ang*(.6+open)+.02*sin(ang*9.+f);
-  float sh=abs(length(q.xz)-R)-.014;sh=max(sh,y-top);sh=max(sh,-y+.02*f*.3);sh=max(sh,(abs(ang)-1.35)*ra);d=min(d,sh*.62);}
- d=min(d,(length((p+vec3(0,.28,0))*vec3(1.,1.3,1.))-.24)*.8);
- vec2 res=vec2(d,0.);vec3 w=p+vec3(.05*sin(p.y*3.),0,0);float st=cap(w,vec3(0,-.45,0),vec3(0,-1.28,0),.042);
- vec3 l=p-vec3(.24,-.84,.0);l.xy=mat2(.75,.66,-.66,.75)*l.xy;st=min(st,(length(l*vec3(1.,2.3,6.))-.27)*.16*1.);l=p-vec3(-.24,-.98,.0);l.xy=mat2(.75,-.66,.66,.75)*l.xy;st=min(st,(length(l*vec3(1.,2.3,6.))-.25)*.16);
- for(int i=0;i<5;i++){float a=float(i)*1.2566;vec3 q=p;q.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*q.xz;q-=vec3(.22,-.38,0);q.xy=mat2(.8,-.6,.6,.8)*q.xy;st=min(st,(length(q*vec3(1.,5.,2.6))-.22)*.2);}
- if(st<res.x)res=vec2(st,1.);return res;}
 vec2 bomb(vec3 p){vec2 res=vec2(length(p-vec3(0,-.16,0))-.64,0.);float n=max(length(p.xz)-.19,abs(p.y-.50)-.10)-.02;if(n<res.x)res=vec2(n,1.);
  float f=9.;vec3 a=vec3(0,.58,0);for(int i=1;i<7;i++){float t=float(i)/6.;vec3 b=vec3(.42*t*t,.58+.30*sin(t*2.1),.06*t);f=min(f,cap(p,a,b,.045));a=b;}if(f<res.x)res=vec2(f,2.);return res;}
-vec2 torch(vec3 p){float l=p.y;float rr=.19+.15*smoothstep(.20,.46,l);float d=max(length(p.xz)-rr,abs(l+.06)-.80)*.8-.02;vec2 res=vec2(d,l>.40?1.:l<-.70?1.:0.);
- float b=max(length(p.xz)-.365,abs(l-.70)-.055)-.015;if(b<res.x)res=vec2(b,1.);float g=(length((p-vec3(0,.72,0))*vec3(1,2.4,1))-.32)*.4;if(g<res.x)res=vec2(g,2.);float k=length((p-vec3(0,.02,.20))*vec3(1,.55,1))-.085;if(k*.6<res.x)res=vec2(k*.6,3.);return res;}
-vec2 map(vec3 p){return kind==4?mask(p):kind==5?rose(p):kind==6?bomb(p):kind==7?torch(p): kind==0?tomato(p):kind==1?corn(p):kind==2?grain(p):chunk(p);}
+vec2 map(vec3 p){return kind==4?mask(p):kind==6?bomb(p): kind==0?tomato(p):kind==1?corn(p):kind==2?grain(p):chunk(p);}
 void main(){float G=second==1?4.:8.;vec2 g=uv*G;vec2 c=floor(g);vec2 q=(fract(g)*2.-1.)*1.14;float fr=c.x+c.y*G;float PEN=second==1?.040:.055;
  // 32 frames of tomato, three popcorns of 8, and 4 each of a kernel and a piece of skin.
- if(second==1){id=0.;if(fr<8.){kind=4;id=floor(fr/4.);}else if(fr<12.)kind=5;else if(fr<14.)kind=6;else kind=7;}
+ if(second==1){id=0.;if(fr<8.){kind=4;id=floor(fr/4.);}else if(fr<14.)kind=6;else{A=vec4(0);B=vec4(0);return;}}
  else if(fr<32.){kind=0;id=0.;}else if(fr<56.){kind=1;id=floor((fr-32.)/8.);fr=mod(fr-32.,8.)*4.;}else if(fr<60.){kind=2;id=0.;fr=(fr-56.)*8.;}else{kind=3;id=fr-60.;fr=(fr-60.)*8.+3.;}
  mat3 R=rot(kind==0?vec3(.95,.22,.35):vec3(.7,.6+id*.3,.4),fr/32.*6.28318);if(kind==0)R=R*rot(vec3(1,0,0),-.7);
- float f4=mod(fr,4.);if(kind==4)R=rot(vec3(0,1,0),(f4-1.5)*.34)*rot(vec3(1,0,0),.10);if(kind==5){R=rot(vec3(1,0,0),.55+.22*f4)*rot(vec3(0,1,0),f4*1.7);q*=1.13;}if(kind==6)R=rot(vec3(0,0,1),f4*.16-.08);if(kind==7)R=rot(vec3(1,0,0),f4<2.5?.55:-.1);
+ float f4=mod(fr,4.);if(kind==4)R=rot(vec3(0,1,0),(f4-1.5)*.34)*rot(vec3(1,0,0),.10);if(kind==6)R=rot(vec3(0,0,1),f4*.16-.08);
  vec3 o=vec3(q,3.),d=vec3(0,0,-1);float t=1.6,tn=1.6;vec2 m=vec2(1);float near=9.;bool hit=false;
  for(int i=0;i<110;i++){m=map((o+d*t)*R);if(m.x<near){near=m.x;tn=t;}if(m.x<.0012){hit=true;break;}t+=m.x*.85;if(t>4.6)break;}
  float al=hit?1.:smoothstep(PEN+.007,PEN-.005,near);if(!hit&&al<=0.){A=vec4(0);B=vec4(0);return;}if(!hit)t=tn;bool ink=!hit;
@@ -103,18 +91,16 @@ void main(){float G=second==1?4.:8.;vec2 g=uv*G;vec2 c=floor(g);vec2 q=(fract(g)
    {vec2 m=f-vec2(0,.52);float dm=abs(m.x)*1.9+abs(m.y)*.8-.13;if(dm<0.)col=id<.5?vec3(.95,.22,.22):vec3(.25,.52,.98);}
    if(mo<.0){col=vec3(.42,.03,.12);gl=.2;if(id<.5){if(f.y>-.155+.42*f.x*f.x)col=vec3(1.,.98,.93);if(length((f-vec2(0,-.60))*vec2(.8,1.))<.22)col=vec3(1.,.36,.38);}else if(length((f-vec2(0,-.72))*vec2(.9,1.))<.17)col=vec3(.95,.36,.48);}
    if(abs(mo)<.020||eye(f)<0.)ink=true;if(brow(f)<.0)col=id<.5?vec3(.95,.22,.22):vec3(.25,.52,.98);}}
- else if(kind==5){if(m.y<.5){col=vec3(1.,.20,.33);gl=.45;if(ao<.34)col=vec3(.70,.03,.22);if(ao<.12)ink=true;}else{col=vec3(.25,.68,.28);gl=.2;}}
  else if(kind==6){col=m.y<.5?vec3(.24,.25,.42):m.y<1.5?vec3(.55,.58,.72):vec3(.96,.80,.52);gl=m.y<1.5?.8:.1;}
- else if(kind==7){col=m.y<.5?vec3(.23,.34,.72):m.y<1.5?vec3(.98,.74,.25):m.y<2.5?vec3(1.,.98,.80):vec3(.95,.25,.25);gl=m.y>1.5&&m.y<2.5?1.:.8;if(m.y<.5&&abs(fract(s.y*7.)-.5)<.10&&s.y<.1&&s.y>-.55)col*=.55;}
  else{col=m.y<.5?vec3(.9,.09,.05):vec3(1.,.42,.25);gl=.9;}
- gl=min(gl,.8);if(kind==0&&hit&&m.y<.5&&M(p+n*.05)<.022)ink=true;if(kind==1&&ao<.40)ink=true;if(ink){col=kind==1?vec3(.36,.15,.05):kind==2?vec3(.42,.16,.02):kind==4?(id<.5?vec3(.24,.04,.08):vec3(.06,.07,.30)):kind==6||kind==7?vec3(.05,.04,.13):vec3(.20,.01,.09);n=vec3(0,0,1);gl=1.;}A=vec4(col*al,al);B=vec4(n.xy*.5+.5,ao,gl)*al;}`.replace('TAU6', '1.0471976');
+ gl=min(gl,.8);if(kind==0&&hit&&m.y<.5&&M(p+n*.05)<.022)ink=true;if(kind==1&&ao<.40)ink=true;if(ink){col=kind==1?vec3(.36,.15,.05):kind==2?vec3(.42,.16,.02):kind==4?(id<.5?vec3(.24,.04,.08):vec3(.06,.07,.30)):kind==6?vec3(.05,.04,.13):vec3(.20,.01,.09);n=vec3(0,0,1);gl=1.;}A=vec4(col*al,al);B=vec4(n.xy*.5+.5,ao,gl)*al;}`.replace('TAU6', '1.0471976');
 
 // ---- the liquid: drops add up to a height, and the height gets a surface
 const BLOB_V = `#version 300 es
 layout(location=0) in vec4 a;layout(location=1) in vec4 b;uniform vec2 size;out vec2 q;out vec3 w;
 void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;q=c;w=vec3(b.x,b.y,b.w);float s=sin(b.z),k=cos(b.z);vec2 p=c*a.zw;p=vec2(p.x*k-p.y*s,p.x*s+p.y*k)+a.xy;gl_Position=vec4(p/size*vec2(2,-2)+vec2(-1,1),0,1);}`;
 const BLOB_F = `#version 300 es
-precision highp float;in vec2 q;in vec3 w;out vec4 o;void main(){float r=1.-dot(q,q);if(r<=0.)discard;float k=r*r*w.x;o=vec4(k,k*max(w.y,0.),k*w.z,k*step(w.y,-.5));}`;
+precision highp float;in vec2 q;in vec3 w;out vec4 o;void main(){float r=1.-dot(q,q);if(r<=0.)discard;float k=r*r*w.x;o=vec4(k,k*w.y,k*w.z,0);}`;
 const LIQUID = HEAD + `in vec2 uv;out vec4 o;uniform sampler2D f;uniform vec2 px,size;uniform float time,u;
 float H(vec2 p){vec4 t=texture(f,p);float d=t.z/max(t.x,1e-3);return t.x-(.36+d*(2.4*fbm(p*size/u*.014)+d*2.8));}
 float S(float x){return x<=0.?0.:1.5*(1.-exp(-sqrt(x)*.52));}
@@ -135,8 +121,7 @@ void main(){vec2 p=uv;float h=H(p);float sd=smoothstep(.0,.05,H(p+vec2(-7.,10.)*
  // A light that bounces back along the shadow side, and the white shapes that make it wet.
  float b=dot(n,normalize(vec3(.62,-.60,.50)));c=mix(c,vec3(1.,.42,.50),smoothstep(.945,.96,b)*.75);
  float s=dot(n,normalize(vec3(-.50,.66,.95)));c=mix(c,vec3(1.,.97,.94),smoothstep(.962,.970,s)*step(.25,S(h)));
- bool water=raw.w>raw.x*.5;if(water){c=vec3(.33,.70,1.);c=mix(vec3(.12,.40,.93),c,smoothstep(.30-w,.30+w,d));c=mix(vec3(.08,.20,.72),c,smoothstep(-.02-w,-.02+w,d));c=mix(c,vec3(.70,.93,1.),smoothstep(.72-w,.72+w,d));c=mix(c,vec3(.45,.95,1.),smoothstep(.93,.945,b)*.8);c=mix(c,vec3(1.),smoothstep(.950,.958,s)*step(.2,S(h)));}
- c=mix(water?vec3(.04,.07,.34):vec3(.20,.01,.09),c,smoothstep(pen-.8,pen+.8,far));o=vec4(c*a,a+(1.-a)*sd);}`;
+ c=mix(vec3(.20,.01,.09),c,smoothstep(pen-.8,pen+.8,far));o=vec4(c*a,a+(1.-a)*sd);}`;
 
 // ---- shapes in the picture, lit from where the light is now
 const SHAPE_V = `#version 300 es
@@ -191,7 +176,7 @@ void main(){float ty=D.y,sd=D.z,t=D.w;float r=length(q),a=0.,add=1.;vec3 c=C.rgb
   c=mix(k,vec3(.16,.03,.10),smoothstep(-.045-aa,-.045+aa,d));}
  else if(ty<9.5){ // the dark behind a screen that is gone; it burns open again
   float n=fbm(q*5.+sd*7.);float e=mix(-.35,1.75,pow(t,1.25))+.5*(n-.5)-r;float f=fwidth(e);a=smoothstep(f,-f,e);c=mix(vec3(.05,.03,.08),vec3(.10,.06,.14),step(.52,fbm(q*3.+sd)));c=mix(c,vec3(1.,.48,.10),smoothstep(-.045,-.035,e)*step(.02,t));c=mix(c,vec3(1.,.92,.55),smoothstep(-.020,-.012,e)*step(.02,t));}
- else if(ty<10.5){ // a cut-in: a strip with two eyes that can't believe it
+ else{ // a cut-in: a strip with two eyes that can't believe it
   float asp=C.r;float op=min(smoothstep(0.,.07,t),smoothstep(1.,.90,t));float beat=floor(t*26.);float jag=.05*(n2(vec2(q.x*16.,beat*3.1))-.5);float e=op*.90+jag-abs(q.y);if(e<=0.){o=vec4(0);return;}a=1.;
   vec2 p=vec2(q.x*asp,-q.y)*.92;c=vec3(.80,.84,1.);c=mix(c,vec3(.60,.62,.93),smoothstep(-.01,.01,p.y-.30+.10*sin(p.x*2.2)));
   // gloom in lines from above
@@ -212,16 +197,9 @@ void main(){float ty=D.y,sd=D.z,t=D.w;float r=length(q),a=0.,add=1.;vec3 c=C.rgb
   // speed in from both ends, then the edges
   float se=abs(q.x);float y2=q.y*26.;float id=floor(y2);float from=1.-.42*h1(id+beat*7.);c=mix(c,vec3(.08,.03,.18),step(from,se)*step(abs(fract(y2)-.5),.5*(se-from)/(1.001-from)));
   c=mix(c,vec3(1.,.97,.92),step(e,.100));c=mix(c,vec3(.08,.03,.18),step(e,.052));}
- else if(ty<11.5){ // the beam of a torch, in two flat tones
-  float x=q.x*.5+.5;float wd=mix(.05,.97,x);float e=(wd-abs(q.y));float f=fwidth(e);vec2 z=vec2((q.x-1.)*C.r,q.y*C.g);z=vec2(z.x*cos(D.x)-z.y*sin(D.x),z.x*sin(D.x)+z.y*cos(D.x))/C.b*vec2(1.,1.486);c=vec3(1.,.95,.68);a=smoothstep(.995,1.005,length(z))*smoothstep(-f,f,e)*(.34+.30*smoothstep(-f,f,wd*.62-abs(q.y)))*(1.-.45*x);}
- else if(ty<12.5){float f=fwidth(r);a=smoothstep(1.,1.-2.*f,r)*(.30+.24*smoothstep(.80+f,.80-f,r));}
- else if(ty<13.5){ // the mark of someone who has had enough
-  float pu=1.+.08*sin(t*50.);vec2 m=abs(q)*1.02/pu;float e=abs(length(m-vec2(.98,.98))-.68)-.165*smoothstep(1.15,.5,max(m.x,m.y));e=max(e,max(m.x,m.y)-.90);float f=fwidth(e);a=smoothstep(.075+f,.075-f,e);c=mix(vec3(.20,.01,.09),c,smoothstep(f,-f,e));}
- else{ // a petal that turns over in the air
-  float k=cos(t*D.w*0.+t*(7.+9.*h1(sd*50.))+sd*40.);vec2 m=vec2(q.x/max(abs(k),.16),q.y);float wd=.80*sqrt(max(0.,1.-m.y*m.y))*(1.-.30*m.y);float notch=smoothstep(.16,.0,abs(m.x))*.24;float e=min(wd-abs(m.x),(.98-notch-m.y)*.9);float f=fwidth(e);a=smoothstep(-f,f,e);c=k>0.?c:c*vec3(.80,.55,.72);c=mix(c,c*vec3(.86,.62,.74),step(.0,m.x*sign(k)+.25*m.y-.05));c=mix(c,min(c+.25,1.),step(abs(m.x+.20),.05)*step(abs(m.y-.15),.42));c=mix(vec3(.34,.03,.16),c,smoothstep(.13-f,.13+f,e));}
  a*=C.a;o=vec4(c*a,a*(1.-add));}`;
 const CARD_F = `#version 300 es
-precision highp float;in vec2 uv;in vec4 C;in vec3 R;flat in float fr;out vec4 o;uniform sampler2D A;uniform vec3 pal[8];
+precision highp float;in vec2 uv;in vec4 C;in vec3 R;flat in float fr;out vec4 o;uniform sampler2D A;uniform vec3 pal[4];
 void main(){vec2 p=(vec2(mod(fr,4.),floor(fr/4.))+vec2(uv.x,1.-uv.y))/4.;vec4 a=texture(A,p);if(a.a<.01)discard;vec3 k=a.rgb/a.a;int i=int(C.y+.5)*2;vec3 c=pal[i]*k.r+pal[i+1]*k.g+vec3(1)*k.b+vec3(.10,.01,.08)*max(0.,1.-k.r-k.g-k.b);o=vec4(c,1.)*a.a*C.x;}`;
 // The film itself, in pieces: where a corner is, where it was in the picture, how far the edge is, and its light.
 const GLASS_V = `#version 300 es
@@ -241,8 +219,8 @@ const COPY = `#version 300 es
 precision highp float;in vec2 uv;out vec4 o;uniform sampler2D f,g;uniform float k;void main(){vec4 c=texture(f,uv);vec3 b=texture(g,uv).rgb*k;c.rgb+=b;c.rgb=min(c.rgb,vec3(1));c.a=clamp(max(c.a,max(b.r,max(b.g,b.b))*.35),0.,1.);o=min(c,vec4(1));}`;
 
 // ---- letters, drawn with a broad brush once: red is the light tone, green the dark one, blue white, nothing is ink
-const LETTERS = ['H', 'A', 'S', '!', '?', 'B', 'R', 'V', 'O', 'M', 'K'];
-const INKS = [1, 0.86, 0.2, 1, 0.5, 0.1, /* water, hush */ 1, 1, 1, 0.66, 0.78, 1, /* red */ 1, 0.28, 0.24, 0.74, 0.04, 0.2, /* roses */ 1, 0.95, 0.9, 1, 0.5, 0.64];
+const LETTERS = ['H', 'A', '!', '?', 'B', 'O', 'M', 'K'];
+const INKS = [1, 0.86, 0.2, 1, 0.5, 0.1, /* red */ 1, 0.28, 0.24, 0.74, 0.04, 0.2];
 function alphabet() {
   // Strokes as lines through points, each with how broad the brush is there.
   type P = [number, number, number];
@@ -251,12 +229,9 @@ function alphabet() {
   const shapes: Record<string, P[][]> = {
     H: [[[27, 13, 20], [24, 88, 13]], [[73, 11, 15], [77, 90, 22]], [[22, 56, 12], [80, 45, 17]]],
     A: [[[53, 9, 15], [18, 90, 21]], [[50, 10, 19], [84, 89, 15]], [[28, 66, 12], [76, 60, 15]]],
-    S: [[[80, 24, 14], ...ring(52, 30, 26, 19, -0.5, -Math.PI - 0.6, fat(16, 21)), [50, 50, 23], ...ring(50, 69, 28, 20, -0.9, Math.PI - 0.1, fat(21, 17)), [16, 78, 11]]],
     '!': [[[54, 6, 27], [48, 62, 10]], [[46, 82, 19], [47, 84, 19]]],
     '?': [[...ring(50, 31, 24, 21, -Math.PI + 0.1, 1.0, fat(13, 22)), [48, 56, 17], [46, 66, 13]], [[45, 84, 18], [46, 86, 18]]],
     B: [[[28, 10, 19], [25, 91, 17]], [[24, 16, 15], ...ring(50, 30, 23, 16, -1.5, 1.6, fat(14, 19)), [28, 48, 14]], [[28, 49, 13], ...ring(53, 67, 27, 19, -1.5, 1.6, fat(14, 22)), [24, 86, 15]]],
-    R: [[[28, 11, 18], [25, 91, 19]], [[22, 17, 15], ...ring(52, 32, 25, 18, -1.5, 1.7, fat(14, 21)), [30, 52, 13]], [[46, 52, 15], [84, 90, 20]]],
-    V: [[[18, 11, 20], [51, 88, 15]], [[83, 10, 15], [49, 89, 19]]],
     O: [ring(50, 50, 30, 33, -2.2, 4.2, fat(15, 22))],
     M: [[[24, 12, 18], [17, 90, 16]], [[24, 13, 15], [50, 64, 15]], [[78, 11, 14], [49, 65, 16]], [[77, 12, 16], [85, 90, 21]]],
     K: [[[28, 10, 20], [25, 91, 16]], [[80, 11, 13], [30, 58, 18]], [[44, 46, 15], [84, 90, 21]]],
@@ -425,7 +400,7 @@ export class Stage {
     const shapes = (all: Shape[]) => [0, 1].forEach((k) => { const list = all.filter((s) => (s.frame >= 100 ? 1 : 0) === k); if (!list.length) return; const u = use('shape'); tex(0, this.sheets[k][0]); tex(1, this.sheets[k][1]); g.uniform1f(u.G, k ? 4 : 8); g.uniform1i(u.A, 0); g.uniform1i(u.B, 1); g.uniform2f(u.size, this.w, this.h); this.many(list.flatMap((s) => [s.x, s.y, s.size, s.stretch, s.roll, s.frame % 100, s.a, s.heat, s.way, s.blur, 0, 0]), 12, list.length); });
     const bits = (list: Bit[]) => { if (!list.length) return; const u = use('bit'); g.uniform2f(u.size, this.w, this.h); this.many(list.flatMap((b) => { const k = b.age / b.life, z = 1 + b.grow * (1 - (1 - k) ** 3); return [b.x, b.y, b.w * z, b.h * z, b.turn, b.type, b.seed, k, ...b.c, b.a * (b.type === 0 ? 1 - k : 1)]; }), 12, list.length); };
     const on = this.bits.filter((b) => b.age >= 0);
-    const behind = (b: Bit) => b.type === 2 || (b.type >= 8 && b.type < 13);
+    const behind = (b: Bit) => b.type === 2 || b.type >= 8;
     bits(on.filter((b) => b.type === 9)); bits(on.filter((b) => behind(b) && b.type !== 9 && !b.front)); this.glass(use, tex);
     shapes(this.shapes); bits(on.filter((b) => b.front || !behind(b))); shapes(this.over);
     if (this.cards.length) { const u = use('card'); tex(0, this.letters); g.uniform1i(u.A, 0); g.uniform2f(u.size, this.w, this.h); g.uniform3fv(u['pal[0]'], INKS); this.many(this.cards.flatMap((k) => [k.x, k.y, k.size, k.wide ?? 1, k.turn ?? 0, LETTERS.indexOf(k.l), k.a ?? 1, k.pal ?? 0, 0, 0, 0, 0]), 12, this.cards.length); }
@@ -607,92 +582,7 @@ export function gasp(seed: number, s: Stage, size = 1): Act {
     draw(t, s) {
       const a = t - 0.28; if (a < 0) return;
       const e = 1 - soft((t - LIFE + 0.28) / 0.15), jig = Math.sin(Math.floor(t * 12) * 2.1) * 0.05, cx = way > 0 ? w * 0.80 : w * 0.20;
-      for (const [i, l] of ['!', '?'].entries()) { const k = spring((a - i * 0.08) * 2.4) * e; if (k > 0.02) s.cards.push({ x: cx + (i - 0.5) * 76 * u * size, y: y - high * 1.35 - (i ? 8 : 0) * u, l, size: 92 * u * Math.min(size, 1.5) * k, turn: 0.1 + jig + i * 0.14, pal: 2 }); }
-    },
-  };
-}
-
-// The other mask, and everything it has in it.
-export function tears(seed: number, s: Stage, size = 1, flood = false): Act {
-  const r = chances(seed), { w, h, u } = s, K = u * size, x0 = (flood ? 0.5 : r(0.28, 0.72)) * w, R = 118 * K, LIFE = flood ? 4.6 : 3.4, END = LIFE - 1.05;
-  type T = { x: number; y: number; vx: number; vy: number; z: number; t: number };
-  let jet: T[] = [], due = 0;
-  const pop = (t: number) => spring(t * 1.4) * (1 - soft((t - LIFE + 0.5) / 0.35)), y = (t: number) => h + R * 1.1 - pop(t) * R * 1.9, G = 1750 * K;
-  const pool = Array.from({ length: flood ? 34 : 15 }, (_, i, { length: n } = { length: flood ? 34 : 15 }) => ({ x: flood ? (i / (n - 1)) * w : x0 + ((i / (n - 1)) * 2 - 1) * 330 * K, k: flood ? 1 : Math.sin((i / (n - 1)) * Math.PI), off: r(0, TAU) }));
-  return {
-    life: LIFE,
-    step(dt, t, s) {
-      if (t > 0.34 && t < END) { due += dt; while (due > 1 / 110) { due -= 1 / 110; const pulse = 0.82 + 0.18 * Math.sin(t * 15); for (const k of [-1, 1]) { const v = r(0.95, 1.05) * pulse; jet.push({ x: x0 + k * R * 0.36, y: y(t) - R * 0.02, vx: k * 330 * K * v * (flood ? 1.5 : 1), vy: -760 * K * v, z: r(13, 17) * K, t: 0 }); } } }
-      for (const d of jet) {
-        d.t += dt; d.vy += G * dt; d.x += d.vx * dt; d.y += d.vy * dt;
-        if (d.y > h - 8 * K && d.vy > 0) { d.t = 99; if (r() < 0.22) s.bit({ x: d.x, y: h - 14 * K, vx: r(-260, 260) * K, vy: -r(180, 560) * K, type: 5, w: r(5, 11) * K, life: 0.6, fall: 1600 * K, c: [0.35, 0.75, 1] }); }
-      }
-      jet = jet.filter((d) => d.t < 2);
-    },
-    draw(t, s) {
-      const sob = Math.sin(t * 21) * 0.5 + 0.5;
-      s.over.push({ x: x0 + Math.sin(t * 42) * 2.4 * K, y: y(t) + sob * 6 * K, size: R, stretch: 1 - 0.03 * sob, roll: Math.sin(t * 5) * 0.07, way: Math.PI / 2, frame: 105 + (Math.floor(t * 4) % 2), a: 1, heat: 0, blur: 0 });
-      const level = (flood ? 78 : 30) * K * soft((t - 0.9) / (flood ? 1.7 : 1)) * (1 - soft((t - END - 0.15) / 0.8));
-      for (const d of jet) { const v = Math.hypot(d.vx, d.vy); s.drops.push({ x: d.x, y: d.y, rx: d.z * (1.2 + v / (800 * K)), ry: d.z, w: 0.62, pulp: -1, turn: Math.atan2(d.vy, d.vx), gone: 0 }); }
-      if (level > 1) for (const p of pool) s.drops.push({ x: p.x, y: h + 6 * K, rx: (flood ? w / 15 : 62 * K), ry: Math.max(2, level * 1.9 * (0.35 + 0.65 * p.k) + Math.sin(t * 7 + p.off) * level * 0.22), w: 1, pulp: -1, turn: 0, gone: 0 });
-    },
-  };
-}
-
-// Roses onto the stage, and the petals that come loose.
-export function bravo(seed: number, s: Stage, size = 1, all = false): Act {
-  const r = chances(seed), { w, h, u } = s, K = u * size, x0 = (all ? 0.5 : r(0.28, 0.72)) * w, G = 1.5 * h, LIFE = all ? 4.4 : 3.3;
-  const roses = Array.from({ length: all ? 22 : 5 }, (_, i) => ({ x: all ? r(0.04, 0.96) * w : x0 + (i - 2) * 112 * K + r(-20, 20) * K, late: all ? r(0, 1.9) : i * 0.11 + r(0, 0.05), top: r(0.52, 0.86) * h, vx: r(-0.1, 0.1) * w, size: r(104, 132) * K, turn: r(-0.5, 0.5), spin: r(1.6, 3.6) * (r() < 0.5 ? -1 : 1), frame: 108 + Math.floor(r(0, 4)), burst: false }));
-  const word = [...'BRAVO!'];
-  return {
-    life: LIFE,
-    step(_, t, s) {
-      for (const b of roses) {
-        const a = t - b.late, v0 = Math.sqrt(2 * G * b.top);
-        if (b.burst || a < v0 / G - 0.05) continue;
-        b.burst = true; const x = b.x + b.vx * a, y = h + 60 * K - v0 * a + 0.5 * G * a * a;
-        // At the top it gives off a ring of petals.
-        s.bit({ x, y, type: 3, w: 58 * K, grow: 1, life: 0.26, c: [1, 0.86, 0.9], a: 0.9, seed: r() });
-        for (let i = 0; i < 11; i++) { const q = r(0, TAU), v = r(160, 520) * K, z = r(11, 20) * K; s.bit({ x, y, vx: Math.cos(q) * v, vy: Math.sin(q) * v - 60 * K, type: 14, w: z, h: z * 1.3, drag: 2.6, fall: 260 * K, life: r(1, 1.8), turn: r(0, TAU), spin: r(-3, 3), c: [1, r(0.42, 0.62), r(0.58, 0.7)], seed: r() }); }
-        for (let i = 0; i < 2; i++) s.bit({ x: x + r(-90, 90) * K, y: y + r(-80, 80) * K, type: 6, w: r(20, 38) * K, life: 0.4, c: [1, 0.88, 0.5], in: r(0.05, 0.4) });
-      }
-    },
-    draw(t, s) {
-      for (const b of roses) { const a = t - b.late; if (a < 0) continue; const y = h + 60 * K - Math.sqrt(2 * G * b.top) * a + 0.5 * G * a * a; if (y < h + 130 * K) s.shapes.push({ x: b.x + b.vx * a, y, size: b.size, stretch: 1, roll: b.turn + b.spin * a, way: 0, frame: b.frame, a: 1, heat: 0, blur: 0 }); }
-      const z = (all ? 86 : 52) * u * Math.min(1.2, size), cx = clamp(x0, z * 5.3, w - z * 5.3);
-      word.forEach((l, i) => { const a = t - 0.35 - i * 0.07, k = spring(a * 2) * (1 - soft((t - LIFE + 0.8) / 0.2)); if (a > 0 && k > 0.02) s.cards.push({ x: cx + (i - 2.5) * z * 1.5 * (w < 560 ? 0.9 : 1), y: h * 0.27 + Math.abs(i - 2.5) * z * 0.1 - Math.abs(Math.sin(a * 5)) * z * 0.16, l, size: z * k, turn: (i - 2.5) * 0.06 + Math.sin(Math.floor(t * 12) * 1.9 + i) * 0.035, pal: 3 }); });
-    },
-  };
-}
-
-// The usher's torch finds the one who is talking.
-export function hush(seed: number, s: Stage, size = 1, all = false): Act {
-  const r = chances(seed), { w, h, u } = s, K = u * size, LIFE = 2.7;
-  const lamps = Array.from({ length: all ? 4 : 1 }, (_, i) => { const from = all ? (i + 0.5) / 4 : r(0, 1) < 0.5 ? r(0.1, 0.28) : r(0.72, 0.9); return { from: from * w, to: (all ? 0.5 : clamp(1 - from + r(-0.1, 0.1), 0.34, 0.66)) * w, late: i * 0.1, off: r(0, TAU) }; });
-  const ty = h * 0.4; let marked = false;
-  const aim = (l: (typeof lamps)[0], t: number) => { const k = soft((t - l.late - 0.1) / 0.75), q = Math.sin((t - l.late) * 7 + l.off) * (1 - k); return { x: l.to + q * 0.22 * w, y: ty + Math.cos((t - l.late) * 6) * (1 - k) * 0.16 * h }; };
-  return {
-    life: LIFE,
-    step(_, t, s) {
-      const x = lamps[0].to;
-      if (t > 0.9 && !marked) {
-        marked = true; s.kick = Math.max(s.kick, 0.35 * size);
-        s.bit({ x: x + (all ? 300 : 205) * K, y: ty - 92 * K, type: 13, w: 50 * K, life: 1.35, turn: 0.2, c: [1, 0.2, 0.22], front: true });
-        for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU + r(-0.1, 0.1), d = r(190, 220) * K; s.bit({ x: x + Math.cos(a) * d * 1.25, y: ty + Math.sin(a) * d * 0.72, vx: Math.cos(a) * 320 * K, vy: Math.sin(a) * 240 * K, type: 1, w: r(28, 60) * K, h: r(4, 7) * K, life: r(0.18, 0.28), drag: 3, c: [1, 0.9, 0.55], along: true }); }
-      }
-      for (const l of lamps) {
-        const a = t - l.late; if (a < 0.14 || t > LIFE - 0.22) continue;
-        // The light is drawn anew every time, from where the lamp is now.
-        const p = aim(l, t), fx = l.from, fy = h - 64 * K, d = Math.hypot(p.x - fx, p.y - fy), way = Math.atan2(p.y - fy, p.x - fx), sx = fx + Math.cos(way) * 78 * K, sy = fy + Math.sin(way) * 78 * K, half = (d - 78 * K) / 2, al = all ? 0.55 : 1;
-        s.bit({ x: sx + Math.cos(way) * half, y: sy + Math.sin(way) * half, type: 11, w: half, h: 128 * K, turn: way, life: 0.009, c: [half, 128 * K, 205 * K], a: al });
-        s.bit({ x: p.x, y: p.y, type: 12, w: 205 * K, h: 138 * K, life: 0.009, c: [1, 0.96, 0.72], a: al });
-      }
-    },
-    draw(t, s) {
-      const end = 1 - soft((t - LIFE + 0.3) / 0.25);
-      for (const l of lamps) { const a = t - l.late; if (a < 0) continue; const p = aim(l, t), up = spring(a * 2) * end, fy = h - 64 * K, way = Math.atan2(p.y - fy, p.x - l.from); s.over.push({ x: l.from, y: fy + (1 - up) * 190 * K, size: 96 * K, stretch: 1, roll: way + Math.PI / 2, way: 0, frame: 115, a: 1, heat: 0, blur: 0 }); }
-      const word = [...(all ? 'SHHHHH!' : 'SHHH!')], z = (all ? 74 : 50) * K, n = word.length;
-      word.forEach((l, i) => { const a = t - 0.9 - i * 0.045, k = spring(a * 2.4) * end; if (a > 0 && k > 0.02) s.cards.push({ x: lamps[0].to + (i - (n - 1) / 2) * z * 1.5, y: ty + Math.sin(i * 1.9) * z * 0.1, l, size: z * (1 - (i / n) * 0.18) * k, turn: -0.06 + Math.sin(Math.floor(t * 12) * 2.3 + i * 1.7) * 0.07, pal: 1 }); });
+      for (const [i, l] of ['!', '?'].entries()) { const k = spring((a - i * 0.08) * 2.4) * e; if (k > 0.02) s.cards.push({ x: cx + (i - 0.5) * 76 * u * size, y: y - high * 1.35 - (i ? 8 : 0) * u, l, size: 92 * u * Math.min(size, 1.5) * k, turn: 0.1 + jig + i * 0.14, pal: 1 }); }
     },
   };
 }

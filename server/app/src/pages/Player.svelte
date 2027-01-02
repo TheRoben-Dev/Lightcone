@@ -329,7 +329,7 @@
       if (e.key === 'Shift') return;
       if (typing || sheet || casting || recap || e.ctrlKey || e.metaKey || e.altKey) return;
       // Shift and a number throws something, and the controls stay away.
-      const nr = together && e.shiftKey ? /^Digit([1-8])$/.exec(e.code) : null;
+      const nr = together && e.shiftKey ? /^Digit([1-5])$/.exec(e.code) : null;
       if (nr) {
         e.preventDefault();
         if (!e.repeat) room.throw(KINDS[Number(nr[1]) - 1]);
@@ -1238,7 +1238,7 @@
     ['C', 'Subtitles on or off'],
     ['< >', 'Slower or faster'],
     ['N', 'Next episode'],
-    ...(party ? ([['Shift and 1 to 8', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
+    ...(party ? ([['Shift and 1 to 5', 'Throw popcorn, a tomato and so on']] as [string, string][]) : []),
     ['Esc', 'Leave full screen, then the player'],
   ]);
   function toggleSubs() {
