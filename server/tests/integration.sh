@@ -447,6 +447,9 @@ api GET /api/admin/storage/shares | tee /dev/stderr | grep -q '"path": *"/mnt/ow
 api POST /api/admin/storage/check -d '{}' | python3 -c 'import json,sys; p=next(x for x in json.load(sys.stdin)["places"] if x["path"]=="/mnt/own-nas"); assert (p["state"],p["kind"],p["fix"])==("readonly","smb",None) and p["steps"], p' || fail "the check got the server's own share wrong"
 umount /mnt/own-nas
 
+# Jellyfin may still be reading a film that just came in; a share that is in use doesn't let go.
+share_off() { for _ in $(seq 1 15); do systemctl stop "$(basename "$U")" && return; sleep 2; done; fuser -vm /mnt/lightcone/ci-nas || true; fail "something keeps the share in use"; }
+
 step "One place for uploads: the share gets an Uploads folder, and everything is sorted into it"
 home() { curl -s -b "$JAR" -X PUT "$URL/api/admin/uploads" -H 'content-type: application/json' -d "{\"folder\":$1}"; }
 [ "$(fcode "$URL/api/admin/uploads")" = 403 ] || fail "a member could see the upload location"
@@ -477,7 +480,7 @@ for e in json.load(sys.stdin)["entries"]:
 done
 landed Movies | grep "Cosmos" || { api GET /api/media/inbox; fail "the film isn't in Uploads/Movies"; }
 landed Shows | grep "S01E02" || { api GET /api/media/inbox; fail "the episode isn't in Uploads/Shows"; }
-systemctl stop "$(basename "$U")"
+share_off
 no="$(curl -s -b "$JAR" -X POST "$URL/api/media/uploads" -H 'content-type: application/json' -d "{\"name\":\"Spring 2019.mkv\",\"size\":$size,\"kind\":\"movie\"}")"; echo "$no"
 echo "$no" | grep -q 'be reached right now' || fail "an upload was taken while the share was away"
 [ -z "$(find /mnt/lightcone/ci-nas -name '*.part' 2>/dev/null)" ] || fail "the upload went to the system disk"
@@ -537,7 +540,7 @@ api POST /api/admin/shrink -d "{\"titles\":[{\"id\":\"$(echo "${two% *}" | sed '
 for _ in $(seq 1 120); do state="$(api GET /api/admin/shrink | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][-1]; print(j["state"], j["error"] or "")')"; case "$state" in done*|failed*|skipped*) break ;; esac; sleep 2; done
 [ "$state" = "done " ] || fail "shrinking on the share ended as: $state"
 [ "$(stat -c %s "$NAS/Movies/Weighty Testreel (2014)/Weighty Testreel (2014).mkv")" -lt $(( $(stat -c %s "$WORK/big.mkv") / 2 )) ] || fail "the film on the share isn't smaller"
-systemctl stop "$(basename "$U")"
+share_off
 [ "$(disk)" = "(False, False, True)" ] || { api GET /api/admin/health; fail "a share that is off: $(disk)"; }
 for _ in 1 2 3 4 5; do systemctl start "$(basename "$U")" && break; sleep 2; done
 api POST /api/admin/moves/files -d "{\"path\":\"$SHARE/Heavy Testreel (2015)\",\"to\":\"$LOCAL\"}" >/dev/null || fail "moving a folder from Files didn't start"
@@ -546,18 +549,21 @@ moved
 [ "$(movie Heavy)" = "$was" ] || fail "back in its old place it isn't what it was: $(movie Heavy)"
 
 step "A large file to an NFS share the server mounts itself, a connection that loses data, and a NAS that hangs"
+mkdir -p /etc/nfs.conf.d; printf '[lockd]\ngrace-time=10\n[nfsd]\ngrace-time=10\nlease-time=10\n' >/etc/nfs.conf.d/ci.conf   # a server that just started makes everyone wait 90 s for locks
 apt-get install -y -qq nfs-kernel-server >"$WORK/apt.log" 2>&1 || { tail -5 "$WORK/apt.log"; fail "the NFS server didn't install"; }
 modprobe nfsd 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >"$WORK/apt.log" 2>&1 && modprobe nfsd; } || fail "this kernel has no NFS server"
 install -d -m 777 "$WORK/nfs" "$WORK/nfs/Movies"; echo "$WORK/nfs 127.0.0.1(rw,sync,no_subtree_check,all_squash,insecure,fsid=77)" >/etc/exports; systemctl restart nfs-server; exportfs -ra
 NFS=/mnt/own-nfs; mkdir -p "$NFS"
 mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,soft,nfsvers=3,timeo=30,retrans=3 || fail "the NFS share couldn't be mounted"
+timeout 150 flock "$NFS/Movies/.try" true || fail "the NFS server gives no locks"; rm -f "$NFS/Movies/.try"
 api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$NFS/Movies\"}" >/dev/null || fail "the NFS share couldn't be added to a library"
 api POST /api/admin/storage/check -d '{}' | python3 -c 'import json,sys; p=next(x for x in json.load(sys.stdin)["places"] if x["path"]=="/mnt/own-nfs/Movies"); assert (p["state"],p["kind"],p["write"])==("risky","nfs",True) and any("hard,timeo=600" in (x["cmd"] or "") for x in p["steps"]), p' || fail "the connection that can lose data wasn't noticed"
 install -d -m 777 "$LOCAL/Large"; head -c 1500000001 /dev/urandom >"$LOCAL/Large/large.bin"; sum="$(sha256sum <"$LOCAL/Large/large.bin")"
 api POST /api/admin/moves/files -d "{\"path\":\"$LOCAL/Large\",\"to\":\"$NFS/Movies\"}" >/dev/null || fail "moving to the NFS share didn't start"
 moved
 [ "$(sha256sum <"$WORK/nfs/Movies/Large/large.bin")" = "$sum" ] && [ ! -e "$LOCAL/Large" ] || fail "the large file isn't whole on the NFS share"
-umount "$NFS" && mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,hard,nfsvers=3,timeo=600 || fail "the NFS share couldn't be mounted again"
+for _ in $(seq 1 15); do umount "$NFS" && break; sleep 2; done
+mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,hard,nfsvers=3,timeo=600 || fail "the NFS share couldn't be mounted again"
 iptables -I INPUT -i lo -p tcp --dport 2049 -j DROP   # the NAS is off, and "hard" waits for it
 ( cd "$NFS" && ls >/dev/null ) & waits=$!
 sleep 25
