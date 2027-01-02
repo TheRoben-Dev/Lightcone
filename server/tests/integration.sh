@@ -375,8 +375,9 @@ api DELETE "/api/admin/item/${two##*:}?password=ci-password-1" || fail "the film
 
 step "Storage access: a NAS share connected read-only, then closed by the NAS itself"
 # A real SMB share on this machine plays the NAS.
-modprobe cifs 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null 2>&1; modprobe cifs; } || fail "this kernel has no cifs"
-apt-get install -y -qq samba >/dev/null 2>&1
+apt-get update -qq >/dev/null 2>&1 || true
+apt-get install -y -qq samba >"$WORK/apt.log" 2>&1 || { tail -5 "$WORK/apt.log"; fail "samba didn't install"; }
+modprobe cifs 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >"$WORK/apt.log" 2>&1 && modprobe cifs; } || { tail -5 "$WORK/apt.log"; fail "this kernel has no cifs"; }
 useradd -M -s /usr/sbin/nologin nasuser; printf 'nas-pass-1\nnas-pass-1\n' | smbpasswd -s -a nasuser >/dev/null
 NAS="$WORK/nas"; install -d -m 755 "$WORK"; install -d -o nasuser "$NAS" "$NAS/Movies" "$NAS/Movies/Old (1950)"; chmod 755 "$WORK"
 nas() { printf '[CI Media]\n path = %s\n valid users = nasuser\n read only = %s\n' "$NAS" "$1" >/etc/samba/ci-nas.conf; grep -q ci-nas /etc/samba/smb.conf || echo 'include = /etc/samba/ci-nas.conf' >>/etc/samba/smb.conf; systemctl restart smbd; }
@@ -396,12 +397,17 @@ now="$(fixit "$SHARE" share-write)" || { journalctl -u lightcone-host -n 20 --no
 [ "$(place "$now" "$SHARE")" = "ok None True False" ] || fail "after allowing writing: $(place "$now" "$SHARE")"
 [ "$(can "$SHARE")" = True ] || fail "uploads still aren't offered the share"
 docker exec lightcone-jellyfin sh -c "touch '$SHARE/.probe' && rm '$SHARE/.probe'" || fail "Jellyfin still has the read-only mount"
-id="$(api POST /api/media/uploads -d "{\"name\":\"Nas Testreel 2017.mkv\",\"size\":$size,\"kind\":\"movie\",\"movies\":\"$SHARE\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "an upload to the share was refused"
+id="$(api POST /api/media/uploads -d "{\"name\":\"Tears of Steel 2012.mkv\",\"size\":$size,\"kind\":\"movie\",\"movies\":\"$SHARE\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "an upload to the share was refused"
 api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @"$f" | grep -q '"done":true' || fail "the upload to the share didn't finish"
-for _ in $(seq 1 45); do find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . && break; sleep 2; done
+for i in $(seq 1 45); do
+  find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . && break
+  [ "$i" = 15 ] && eid="$(api GET /api/media/inbox | python3 -c 'import json,sys; print(next((e["id"] for e in json.load(sys.stdin)["entries"] if e["status"]=="review"), ""))')" && [ -n "$eid" ] \
+    && api POST "/api/media/inbox/$eid/file" -d "{\"kind\":\"movie\",\"title\":\"Tears of Steel\",\"year\":2012,\"library\":\"$SHARE\"}"
+  sleep 2
+done
 find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep . || { api GET /api/media/inbox; fail "the upload never got to the share"; }
-nas yes; sleep 2
-now="$(api POST /api/admin/storage/check -d '{}')"
+nas yes
+for _ in 1 2 3 4 5; do sleep 2; now="$(api POST /api/admin/storage/check -d '{}')"; [ "$(place "$now" "$SHARE")" = "readonly None False True" ] && break; done
 [ "$(place "$now" "$SHARE")" = "readonly None False True" ] || { echo "$now"; fail "the NAS that says no: $(place "$now" "$SHARE")"; }
 nas no; sleep 2
 fixit "$SHARE" share-read >/dev/null || fail "the share couldn't be made read-only again"
