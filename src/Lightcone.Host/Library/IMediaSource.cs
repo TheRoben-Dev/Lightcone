@@ -81,8 +81,8 @@ public interface IMediaSource
     Task<ItemDetails?> DetailsAsync(MediaItem item, CancellationToken ct = default) => Task.FromResult<ItemDetails?>(null);
 
     /// <summary>Ids of this source's movies and shows a person is in (as cast or crew).</summary>
-    /// <summary>Saves the person's 1–5 star rating of a title on the server (0 clears it).</summary>
-    Task RateAsync(MediaItem item, int stars, CancellationToken ct = default) => Task.CompletedTask;
+    /// <summary>Saves the person's rating of a title on the server: 1 to 10 points, half a star each (0 clears it).</summary>
+    Task RateAsync(MediaItem item, int points, CancellationToken ct = default) => Task.CompletedTask;
 
     Task<IReadOnlyList<string>> TitlesWithAsync(Person person, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>>([]);
 

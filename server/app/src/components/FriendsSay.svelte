@@ -18,8 +18,8 @@
     {#each about.reviews as r (r.id)}
       <article class="card panel">
         <header>
-          <button class="who" onclick={() => openPerson(r.by)}><Avatar account={r.by} size={38} /><span class="n"><b translate="no">{r.by.name}</b><span class="dim">{ago(r.added)}</span></span></button>
-          {#if r.stars}<Stars value={r.stars} size={17} />{/if}
+          <button class="who" onclick={() => openPerson(r.by)}><Avatar account={r.by} size={38} /><span class="n"><b translate="no">{r.by.name}</b><span class="dim sub">{#if r.season != null}<span>{r.seasonTitle}</span>{/if}<span>{ago(r.added)}</span></span></span></button>
+          {#if r.points}<Stars value={r.points} size={17} />{/if}
         </header>
         {#if r.text}<Covered review={r}><p translate="no">{r.text}</p></Covered>{/if}
         <button class="more dim" onclick={() => app.navigate('/social/review/' + r.id)}>
@@ -39,6 +39,7 @@
   .who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; }
   .n { min-width: 0; display: grid; font-size: 15px; }
   .n b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+  .sub > span + span::before { content: '·'; margin: 0 5px; }
   .n .dim { font-size: 13px; }
   p { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
   .more { display: flex; align-items: center; gap: 12px; min-height: 36px; font-size: 13.5px; font-weight: 600; text-align: left; }

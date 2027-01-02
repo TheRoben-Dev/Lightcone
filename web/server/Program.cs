@@ -437,7 +437,7 @@ app.MapPost("/api/rate", async (RateBody b) =>
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            await host.Library.RateAsync(item, stars, cts.Token);
+            await host.Library.RateAsync(item, stars * 2, cts.Token);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
         {

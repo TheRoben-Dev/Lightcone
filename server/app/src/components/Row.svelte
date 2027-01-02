@@ -7,6 +7,8 @@
   import Icon from './Icon.svelte';
   import Poster from './Poster.svelte';
   import { app } from '../lib/store.svelte';
+  import { menu } from '../lib/menu.svelte';
+  import { tv } from '../lib/tv';
 
   let { title, items, wide = false, onmore }: { title: string; items: Item[]; wide?: boolean; onmore?: () => void } = $props();
 
@@ -47,7 +49,7 @@
     <div class="rail">
       <div class="scroll-x track" use:sideways={{ arrows: false }} use:flow bind:this={scroller} {onscroll}>
         {#each items.slice(0, limit) as item (item.id)}
-          <div class="cell"><Poster {item} {wide} /></div>
+          <div class="cell"><Poster {item} {wide} />{#if wide && item.continuing && !tv.on}<button class="dots" onclick={() => menu.open(item)} aria-label="More" title="More" aria-haspopup="dialog"><Icon name="more" size={20} stroke={3} /></button>{/if}</div>
         {/each}
       </div>
       {#if !atStart}<button class="arrow left" onclick={() => page(-1)} tabindex="-1" aria-hidden="true"><Icon name="back" size={20} /></button>{/if}
@@ -116,5 +118,9 @@
     flex: 0 0 var(--w);
     width: var(--w);
     scroll-snap-align: start;
+    position: relative;
   }
+  .dots { position: absolute; z-index: 2; top: 4px; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; color: #fff; }
+  .dots::before { content: ''; position: absolute; inset: 6px; z-index: -1; border-radius: 50%; background: rgba(0, 0, 0, 0.55); transition: background-color 0.15s; }
+  @media (hover: hover) { .dots:hover::before { background: rgba(0, 0, 0, 0.8); } }
 </style>

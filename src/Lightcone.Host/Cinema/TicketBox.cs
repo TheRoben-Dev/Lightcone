@@ -8,9 +8,37 @@ namespace Lightcone.Host.Cinema;
 /// playful seat, a running admission number and (once rated) stars. Titles and posters are kept
 /// so a stub still reads right after its source is gone. <c>Marked</c>: printed because the movie
 /// was marked watched, not played to the end here. <c>Note</c>: what the person wants to remember.
+/// <c>Points</c>: the rating out of ten, half a star each. Stubs from before half stars only have <c>Stars</c>,
+/// which stays beside it for versions that know nothing else; read <see cref="Score"/>.
 /// </summary>
 public sealed record Ticket(string ItemId, string Title, int? Year, string? PosterUrl, DateTime When, double? Runtime, string Seat, int Number,
-    int Stars = 0, string? Genre = null, string? Director = null, bool Marked = false, string? Note = null);
+    int Stars = 0, string? Genre = null, string? Director = null, bool Marked = false, string? Note = null, int Points = 0)
+{
+    /// <summary>The rating out of ten (0 = none): four whole stars from before are 8.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Score => Rating.Of(Points, Stars);
+
+    public Ticket Rated(int points) => this with { Points = Rating.Clamp(points), Stars = Rating.Stars(points) };
+}
+
+/// <summary>Ratings are 0 (none) to 10 points, shown as five stars with halves.</summary>
+public static class Rating
+{
+    public static int Clamp(int points) => Math.Clamp(points, 0, 10);
+
+    /// <summary>In whole stars, rounded up, as it was kept before half stars.</summary>
+    public static int Stars(int points) => (Clamp(points) + 1) / 2;
+
+    /// <summary>Points, or the whole stars of something rated (or sent) before there were points.</summary>
+    public static int Of(int? points, int stars) => Clamp(points is > 0 ? points.Value : stars * 2);
+
+    /// <summary>The middle one; between two, the half rounds up. Null without any.</summary>
+    public static int? Median(IEnumerable<int> points)
+    {
+        var p = points.Order().ToList();
+        return p.Count == 0 ? null : p.Count % 2 == 1 ? p[p.Count / 2] : (p[p.Count / 2 - 1] + p[p.Count / 2] + 1) / 2;
+    }
+}
 
 /// <summary>Ticket stubs in tickets.json, newest first, plus a one-time backfill from what was already watched.</summary>
 public sealed class TicketBox
@@ -153,10 +181,10 @@ public sealed class TicketBox
     }
 
     /// <summary>
-    /// Changes one stub: its stars, its note ("" clears it) or the day it was watched. Null leaves
+    /// Changes one stub: its rating (<paramref name="points"/>, or whole <paramref name="stars"/>), its note ("" clears it) or the day it was watched. Null leaves
     /// a part as it is. Returns the stub, or null when there is no such one.
     /// </summary>
-    public Ticket? Edit(string itemId, int number, int? stars = null, string? note = null, DateTime? when = null)
+    public Ticket? Edit(string itemId, int number, int? stars = null, string? note = null, DateTime? when = null, int? points = null)
     {
         Ticket t;
         lock (_gate)
@@ -167,9 +195,9 @@ public sealed class TicketBox
                 return null;
             }
             t = _state.Tickets[i];
-            if (stars is { } s)
+            if ((points ?? stars * 2) is { } p)
             {
-                t = t with { Stars = Math.Clamp(s, 0, 5) };
+                t = t.Rated(p);
             }
             if (note != null)
             {

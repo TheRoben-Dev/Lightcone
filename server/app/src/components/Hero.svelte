@@ -9,6 +9,7 @@
   import { app } from '../lib/store.svelte';
   import { tileColor } from '../lib/themes';
   import { fmtTime } from '../lib/api';
+  import { menu } from '../lib/menu.svelte';
 
   let { item, resume = false }: { item: Item; resume?: boolean } = $props();
   const title = $derived(item.kind === 'episode' ? (item.parentTitle ?? item.title) : item.title);
@@ -51,6 +52,7 @@
           </button>
         {/if}
         <button class="btn" onclick={details}><Icon name="info" size={18} />Details</button>
+        {#if resume}<button transition:fold class="btn round" onclick={() => menu.open(item)} aria-label="More" title="More" aria-haspopup="dialog"><Icon name="more" size={18} stroke={3} /></button>{/if}
       </div>
 {/snippet}
 

@@ -1,6 +1,21 @@
 // Svenska. Keys are the English texts exactly as the site writes them (a text node, label or tooltip);
 // anything missing here stays English. Terms follow the desktop app's Swedish.
 export const table: Record<string, string> = {
+  "Reset progress": "Nollställ",
+  "Progress reset": "Nollställt",
+  "Remove from Continue watching": "Ta bort från Fortsätt titta",
+  "Removed from Continue watching": "Borttagen från Fortsätt titta",
+  "Season options": "Val för säsongen",
+  "Mark season watched": "Markera säsongen som sedd",
+  "Mark season unwatched": "Markera säsongen som osedd",
+  "Review this season": "Recensera säsongen",
+  "reviewed a season": "recenserade en säsong",
+  "The whole show": "Hela serien",
+  "What is it about?": "Vad gäller det?",
+  "Use it": "Använd",
+  "1 star": "1 stjärna",
+  "Marked Specials watched": "Specialavsnitt markerade som sedda",
+  "Marked Specials unwatched": "Specialavsnitt markerade som osedda",
   // Free up space: shrinking movies and shows
   "Free up space": "Frigör utrymme",
   "Make movies and shows smaller instead of deleting them. The server works through them one at a time and keeps out of the way of anyone watching.": "Gör filmer och serier mindre i stället för att ta bort dem. Servern tar dem en i taget och håller sig ur vägen för den som tittar.",
@@ -1648,6 +1663,13 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
+  "Marked Season {0} watched": "Säsong {0} markerad som sedd",
+  "Marked Season {0} unwatched": "Säsong {0} markerad som osedd",
+  "Mark all of {0} unwatched? Your reviews stay.": "Markera allt i {t0} som osett? Dina recensioner finns kvar.",
+  "Mark every episode of “{0}” unwatched? Your reviews stay.": "Markera alla avsnitt av ”{0}” som osedda? Dina recensioner finns kvar.",
+  "Start {0} over? All of it is marked unwatched. Your reviews stay.": "Börja om med {t0}? Allt markeras som osett. Dina recensioner finns kvar.",
+  "Start “{0}” over? Every episode is marked unwatched. Your reviews stay.": "Börja om med ”{0}”? Alla avsnitt markeras som osedda. Dina recensioner finns kvar.",
+  "Your seasons’ median: {0} stars": "Medianen av dina säsonger: {0} stjärnor",
   "You voted for “{0}”": "Du röstade på ”{0}”",
   "Nobody wants “{0}” any more, so it’s off the list": "Ingen vill ha ”{0}” längre, så den är borttagen från listan",
   // Free up space

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // After a movie or the last episode of a show, or when someone wants to say something about a title: its ticket, the stars, a few
+  // After a movie or the last episode of a show or season, or when someone wants to say something about a title: its ticket, the stars, a few
   // words, and whether the people who follow you see it. Then the usher tears the ticket.
   import { onMount, tick } from 'svelte';
   import { api, type Ticket } from '../lib/api';
@@ -7,20 +7,26 @@
   import { fold, still } from '../lib/motion';
   import { social, socialApi } from '../lib/social.svelte';
   import { tv } from '../lib/tv';
+  import { starsOf, wholeOf } from '../lib/stars';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import Stars from './Stars.svelte';
   import TicketStub from './TicketStub.svelte';
   import Toggle from './Toggle.svelte';
 
   const r = app.review!;
   const show = r.item.kind === 'show';
+  /** Which of the two it is about. When a show ends with a season, one question covers both and can be turned. */
+  let season = $state(r.season && !r.whole ? r.season : null);
   const recall = () => { try { return localStorage.getItem('lc.review.share') !== '0'; } catch { return true; } };
   let ticket = $state<Ticket | null>(r.ticket);
   /** A movie that has no ticket yet: how it will look. The seat and number come with the real one. */
   const opened = new Date().toISOString();
-  const draft = $derived<Ticket | null>(ticket ?? (show ? null : { itemId: r.item.id, title: r.item.title, year: r.item.year, poster: r.item.poster, when: opened, runtime: r.item.duration, seat: '', number: 0, stars: 0, marked: true, inLibrary: true }));
+  const draft = $derived<Ticket | null>(ticket ?? (show ? null : { itemId: r.item.id, title: r.item.title, year: r.item.year, poster: r.item.poster, when: opened, runtime: r.item.duration, seat: '', number: 0, points: 0, marked: true, inLibrary: true }));
   let asking = $state(r.rate);
-  let stars = $state(r.ticket?.stars ?? 0);
+  let points = $state(r.ticket?.points ?? 0);
+  /** The median of your season ratings, for the show as a whole. Only ever offered. */
+  let suggest = $state(0);
   let hover = $state(0);
   let text = $state('');
   let share = $state(recall());
@@ -32,7 +38,7 @@
   let leaving = $state(false);
   let stub = $state<TicketStub | null>(null);
   const words = ['', 'Not for me', 'It was OK', 'Good', 'Really good', 'Loved it'];
-  const shown = $derived(hover || stars);
+  const shown = $derived(hover || points);
   const writing = $derived(asking && !tv.on);
 
   onMount(() => {
@@ -40,10 +46,13 @@
     if (!tv.on) void before();
   });
   async function before() {
+    const about = season;
     try {
-      const was = await socialApi.before(ticket?.itemId ?? r.item.id, ticket?.number);
+      const was = await socialApi.before(ticket?.itemId ?? r.item.id, ticket?.number, about?.number);
+      if (about !== season) return;
+      suggest = was.suggest ?? 0;
       if (!ticket && was.ticket) ticket = was.ticket;
-      if (!stars) stars = was.review?.stars ?? was.ticket?.stars ?? 0;
+      if (!points) points = was.review?.points ?? was.ticket?.points ?? 0;
       // A note to yourself never gets shared by surprise: the switch starts off.
       if (was.review) share = was.review.shared;
       else if (was.ticket?.note && !chosen) share = false;
@@ -55,6 +64,19 @@
     }
   }
 
+  /** What was typed about the other one waits for its turn. */
+  const drafts = new Map<number, { points: number; text: string; spoiler: boolean; share: boolean }>();
+  function turn(to: typeof season) {
+    if (busy || to?.number === season?.number) return;
+    drafts.set(season?.number ?? 0, { points, text, spoiler, share });
+    season = to;
+    hover = suggest = 0;
+    had = false;
+    const d = drafts.get(to?.number ?? 0);
+    ({ points, text, spoiler, share } = d ?? { points: 0, text: '', spoiler: false, share: recall() });
+    void before();
+  }
+
   function close() {
     if (leaving) return;
     leaving = true;
@@ -63,11 +85,11 @@
   /** On a TV the stars are all there is: picking them is the whole thing. */
   async function rate(n: number) {
     hover = 0;
-    stars = n;
+    points = n;
     if (!tv.on || busy) return;
     busy = true;
-    void api.rate(ticket?.itemId ?? r.item.id, n).catch(() => {});
-    app.notify(n === 1 ? 'Rated 1 star' : `Rated ${n} stars`, 'good');
+    void api.rate(ticket?.itemId ?? r.item.id, n, season?.number).catch(() => {});
+    app.notify(n === 2 ? 'Rated 1 star' : `Rated ${starsOf(n)} stars`, 'good');
     if (stub) await stub.tear();
     close();
   }
@@ -75,12 +97,19 @@
     if (busy) return;
     busy = true;
     try {
-      const got = await socialApi.save({ itemId: ticket?.itemId ?? r.item.id, number: ticket?.number, stars, text, share, spoiler });
+      const got = await socialApi.save({ itemId: ticket?.itemId ?? r.item.id, number: ticket?.number, season: season?.number, points, text, share, spoiler });
       if (got.ticket) ticket = got.ticket;
       app.notify(share ? 'Shared in Social' : show ? 'Saved for yourself' : 'Saved on your ticket', 'good');
       if (got.review) social.put(got.review);
       social.changed();
       await tick();
+      if (season && r.whole) {
+        // The season is done, and the show is still to be asked about.
+        busy = false;
+        drafts.delete(0);
+        turn(null);
+        return;
+      }
       if (stub && !had) {
         await stub.tear();
       }
@@ -103,20 +132,20 @@
   <div class="col">
     <h2 class="label">{asking ? 'How was it?' : 'Your ticket'}</h2>
     {#if draft}
-      <div class="tick"><TicketStub bind:this={stub} ticket={draft} stars={shown} small={app.size !== 'regular'} /></div>
+      <div class="tick"><TicketStub bind:this={stub} ticket={draft} points={shown} small={app.size !== 'regular'} /></div>
     {:else}
-      <div class="plain">{#if r.item.poster}<span class="pic"><Cover src={r.item.poster} /></span>{/if}<p translate="no">{r.item.title}</p></div>
+      <div class="plain">{#if r.item.poster}<span class="pic"><Cover src={r.item.poster} /></span>{/if}<p translate="no">{r.item.title}</p>{#if season && !r.whole}<span class="se">{season.title}</span>{/if}</div>
+    {/if}
+    {#if r.whole && r.season && asking}
+      <div class="which" role="group" aria-label="What is it about?">
+        <button class="chip" class:on={!season} aria-pressed={!season} disabled={busy} onclick={() => turn(null)}>The whole show</button>
+        <button class="chip" class:on={!!season} aria-pressed={!!season} disabled={busy} onclick={() => turn(r.season!)}>{r.season.title}</button>
+      </div>
     {/if}
     {#if asking}
-      <div class="stars" role="radiogroup" aria-label="Rating" tabindex="-1" onpointerleave={() => (hover = 0)}>
-        {#each [1, 2, 3, 4, 5] as n}
-          <button class="star" class:on={n <= shown} role="radio" aria-checked={n === stars} aria-label="{n} star{n > 1 ? 's' : ''}" disabled={busy}
-            onpointerenter={(e) => { if (e.pointerType === 'mouse' && !busy) hover = n; }} onclick={() => rate(n)}>
-            <svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.2 1.3-6.6-4.9-4.6 6.6-.8z" /></svg>
-          </button>
-        {/each}
-      </div>
-      <p class="words">{words[shown] || ' '}</p>
+      <div class="stars"><Stars value={points} size={42} disabled={busy} onrate={rate} onhover={(n) => (hover = n)} /></div>
+      <p class="words">{#if shown}<span>{words[wholeOf(shown)]}</span><span translate="no">{` · ${shown}/10`}</span>{:else}{' '}{/if}</p>
+      {#if suggest && !season && suggest !== points}<button transition:fold class="btn sug" disabled={busy} onclick={() => rate(suggest)}><Icon name="star" size={17} /><span>{`Your seasons’ median: ${starsOf(suggest)} stars`}</span><b>Use it</b></button>{/if}
     {/if}
     {#if writing}
       <div transition:fold class="write">
@@ -127,7 +156,7 @@
     {/if}
     <div class="actions">
       {#if writing}
-        <button class="btn primary" disabled={busy || (!stars && !text.trim())} onclick={save}><Icon name={share ? 'send' : 'lock'} size={18} />{share ? (show ? 'Share review' : 'Share with ticket') : 'Save for myself'}</button>
+        <button class="btn primary" disabled={busy || (!points && !text.trim())} onclick={save}><Icon name={share ? 'send' : 'lock'} size={18} />{share ? (show ? 'Share review' : 'Share with ticket') : 'Save for myself'}</button>
       {:else if !asking && !tv.on}
         <button class="btn" onclick={() => (asking = true)}>Write a review</button>
       {/if}
@@ -145,12 +174,14 @@
   .tick { width: 100%; display: grid; place-items: center; }
   .plain { display: grid; justify-items: center; gap: 14px; }
   .plain p { margin: 0; font-size: 21px; font-weight: 700; text-align: center; }
+  .se { color: var(--dim); font-weight: 600; margin-top: -8px; }
+  .which { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .chip { min-height: 44px; padding: 0 18px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+  .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .sug { margin-top: -6px; gap: 10px; }
+  .sug b { color: var(--accent-text); }
   .pic { width: 112px; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--panel-hi); box-shadow: 0 16px 30px -10px rgba(0, 0, 0, 0.6); }
-  .stars { display: flex; gap: 6px; }
-  .star { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 50%; transition: transform 0.2s var(--ease); }
-  .star:active { transform: scale(0.88); }
-  .star svg { width: 38px; height: 38px; fill: color-mix(in srgb, var(--dim) 40%, transparent); transition: fill 0.2s, transform 0.3s var(--ease), filter 0.3s; }
-  .star.on svg { fill: var(--accent); transform: scale(1.08); filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.5)); }
+  .stars :global(svg.on) { transform: scale(1.06); filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.5)); }
   .words { margin: -12px 0 0; min-height: 1.4em; color: var(--dim); }
   .write { width: min(560px, 100%); display: grid; gap: 12px; }
   textarea { width: 100%; min-height: 108px; padding: 13px 15px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); outline: none; font-size: 16px; line-height: 1.5; resize: vertical; }

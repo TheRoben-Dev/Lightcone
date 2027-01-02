@@ -361,7 +361,8 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
 
     /// <summary>
     /// Takes back the question about a show whose season is still coming out: having seen this week's
-    /// episode isn't having seen the show. It's asked after the last one instead.
+    /// episode isn't having seen the show. It's asked after the last one instead. A season that did end is
+    /// asked about by itself while the show is about to go on.
     /// </summary>
     public async Task<Cinema.ReportResult> SettleAsync(MediaLibrary library, Cinema.ReportResult r)
     {
@@ -374,7 +375,12 @@ public sealed partial class Discover(Tmdb tmdb, Requests requests, WebPush push,
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             var d = await tmdb.GetAsync($"/3/tv/{id}", TimeSpan.FromHours(6), cts.Token);
             var have = library.Children(show.Id).Where(e => e.Playable && e.Season != 0).Select(e => (Season: e.Season ?? 1, Number: e.Index ?? 0)).ToList();
-            return MoreToCome(d, have, DateTime.UtcNow.Date) ? r with { Review = false, Show = null } : r;
+            if (!MoreToCome(d, have, DateTime.UtcNow.Date) || r is { Whole: false, Season: { } early } && early.Number < have.Max(e => e.Season))
+            {
+                return r;
+            }
+            var ended = r.Season is { } s && d.TryGetProperty("next_episode_to_air", out var next) && Tmdb.Int(next, "season_number") > s.Number;
+            return ended ? r with { Whole = false } : r with { Review = false, Show = null, Season = null, Whole = false };
         }
         catch (Exception e) when (e is TmdbException or OperationCanceledException or HttpRequestException)
         {

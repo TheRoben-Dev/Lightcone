@@ -17,7 +17,7 @@
   {:else}
     <span class="show">
       <span class="pic chamfer">{#if review.poster}<Cover src={review.poster} />{/if}</span>
-      <span class="txt"><b translate="no">{review.title}</b><span class="dim m" translate="no">{[review.year, review.genre].filter(Boolean).join(' · ')}</span>{#if review.stars}<Stars value={review.stars} size={19} />{/if}</span>
+      <span class="txt"><b translate="no">{review.title}</b>{#if review.season != null}<span class="se">{review.seasonTitle}</span>{/if}<span class="dim m" translate="no">{[review.year, review.genre].filter(Boolean).join(' · ')}</span>{#if review.points}<Stars value={review.points} size={19} />{/if}</span>
     </span>
   {/if}
   {#if review.text}<span class="words"><span class="say" class:hid aria-hidden={hid} translate="no">{review.text}</span>{#if hid}<span transition:fold class="pill">Spoilers</span>{/if}</span>{/if}
@@ -36,6 +36,7 @@
   .pic { flex: none; width: 25.4%; aspect-ratio: 2 / 3; border-radius: 7px; overflow: hidden; background: var(--panel-hi); }
   .txt { flex: 1; min-width: 0; display: grid; gap: 6px; justify-items: start; }
   .txt b { font-size: 18px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .se { font-size: 15px; font-weight: 650; }
   .m { font-size: 13.5px; }
   .say { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .foot { display: flex; align-items: center; gap: 12px; margin-top: auto; font-size: 13px; }

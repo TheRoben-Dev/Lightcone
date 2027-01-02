@@ -48,7 +48,7 @@ public static partial class Talk
                 spot = new Spot(about, c.AccountId, c.Title ?? c.Game ?? "", $"/api/clips/{c.Id}/thumb", c.Url, false, c.Comments, null) { Kind = c.IsShot ? "screenshot" : "clip" };
                 break;
             case "review" when s.Social.Review(p[1]) is { } r && (r.AccountId == me || r.Shared && s.Social.MaySee(me, r.AccountId)):
-                spot = new Spot(about, r.AccountId, r.Title, SocialApi.Poster(s, r.PosterUrl), "/social/review/" + r.Id, r.AccountId != me && SocialApi.Covered(r), r.Comments, null);
+                spot = new Spot(about, r.AccountId, r.Name, SocialApi.Poster(s, r.PosterUrl), "/social/review/" + r.Id, r.AccountId != me && SocialApi.Covered(r), r.Comments, null);
                 break;
             case "episode" when p.Length == 3 && s.Episodes.Get(p[1]) is { } t:
                 var here = Episode(t);
