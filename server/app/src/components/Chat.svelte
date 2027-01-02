@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What you and one person wrote, with the box to write in under it. Movies and shows are cards that open.
+  // What you and one person or a group wrote, with the box to write in under it. Movies and shows are cards that open.
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { api, ApiError, get } from '../lib/api';
@@ -7,14 +7,15 @@
   import { fresh, peek } from '../lib/cache';
   import { clock, locale } from '../lib/i18n.svelte';
   import { live } from '../lib/live';
-  import { messages, messagesApi, type Chat, type Draft, type Marked, type Message, type News } from '../lib/messages.svelte';
-  import { social, type By } from '../lib/social.svelte';
+  import { messages, messagesApi, type Chat, type Draft, type Marked, told, type Message, type News, type With } from '../lib/messages.svelte';
+  import { openPerson, social } from '../lib/social.svelte';
   import { appear, fold } from '../lib/motion';
   import { tv } from '../lib/tv';
   import { gifs, type Gif } from '../lib/gifs.svelte';
   import { names, type Throw } from '../lib/houseKinds';
   import { joinParty } from '../lib/party.svelte';
   import { swiping } from '../lib/swipe.svelte';
+  import Avatar from './Avatar.svelte';
   import Cover from './Cover.svelte';
   import GifPicker from './GifPicker.svelte';
   import HouseArt from './HouseArt.svelte';
@@ -23,7 +24,7 @@
   import SceneCard from './SceneCard.svelte';
   import TitlePicker from './TitlePicker.svelte';
 
-  let { id, onmet }: { id: string; onmet: (p: By) => void } = $props();
+  let { id, onmet }: { id: string; onmet: (p: With) => void } = $props();
   // svelte-ignore state_referenced_locally
   const who = id, path = messagesApi.path(who);
   const had = peek<Chat>(path);
@@ -31,6 +32,9 @@
   let more = $state(had?.more ?? false);
   let may = $state(had?.may ?? true);
   let loaded = $state(!!had);
+  let met = $state.raw<With | null>(had?.with ?? null);
+  const group = $derived(met?.group);
+  const others = $derived(group?.people.filter((p) => p.id !== app.account?.id).map((p) => p.id) ?? [who]);
   let error = $state('');
   let box = $state<HTMLElement>();
   export const log = () => box;
@@ -56,10 +60,17 @@
       may = now.may;
       loaded = true;
       error = '';
+      met = now.with;
       onmet(now.with);
       see();
       if (end || first) await tick().then(toEnd);
     } catch (e) {
+      // Out of the group: back to the list.
+      if (!gone && who.startsWith('g-') && e instanceof ApiError && e.status === 404) {
+        app.notify(e.message);
+        void messages.refresh();
+        return messages.open();
+      }
       if (!loaded) error = (e as Error).message;
     } finally {
       loading = false;
@@ -71,7 +82,7 @@
     if (n.with !== who) return;
     const m = n.message;
     // A title sent again takes the place of the first, so that one is looked up.
-    if (!m || m.mine || m.title || !loaded) return void load();
+    if (!m || m.mine || m.title || m.event || !loaded) return void load();
     if (loading) again = true;
     if (list.some((x) => x.id === m.id)) return;
     const end = atEnd();
@@ -126,7 +137,7 @@
 
   let seen = '';
   function see() {
-    const last = list.filter((m) => !m.mine).at(-1);
+    const last = list.filter((m) => !m.mine && !m.event).at(-1);
     if (!last || last.id === seen || document.hidden) return;
     seen = last.id;
     messagesApi.see(who, last.at).then(() => messages.refresh()).catch(() => (seen = ''));
@@ -230,7 +241,7 @@
     tapped = tapped === id ? '' : id;
   }
   async function drop(m: Message) {
-    if (!confirm('Delete this message for both of you?')) return;
+    if (!confirm(group ? 'Delete this message for everyone?' : 'Delete this message for both of you?')) return;
     try {
       await messagesApi.remove(who, m.id);
       if (loading) again = true;
@@ -250,7 +261,7 @@
   /** The last of a few written in one go carries their time. */
   const ends = (i: number) => {
     const m = all[i], next = all[i + 1];
-    return !next || next.mine !== m.mine || Date.parse(next.at) - Date.parse(m.at) > 5 * 60000;
+    return !next || next.mine !== m.mine || next.from?.id !== m.from?.id && !m.mine || !!next.event || Date.parse(next.at) - Date.parse(m.at) > 5 * 60000;
   };
 </script>
 
@@ -266,6 +277,9 @@
     {:else if loaded && !all.length}<p in:appear class="dim note">Nothing here yet. Say hi, or send a movie or show.</p>{/if}
     {#each all as m, i (m.id)}
       {#if day(m) !== day(all[i - 1])}<div class="day dim">{dayName(m)}</div>{/if}
+      {#if m.event}<p class="event dim" translate="no">{told(m.event, app.account?.id)}</p>
+      {:else}
+      {#if m.from && !m.mine && (i === 0 || !!all[i - 1].event || ends(i - 1) || day(m) !== day(all[i - 1]))}<button class="by" onclick={() => { messages.close(); openPerson(m.from!); }}><Avatar account={m.from} size={22} /><b translate="no">{m.from.name}</b></button>{/if}
       <div class="msg" class:mine={m.mine} class:end={ends(i)} class:wait={m.state === 'sending'}>
         {#if m.title}
           <div class="body">
@@ -290,12 +304,13 @@
         {#if tapped === m.id && may && !m.state}<div transition:fold class="kinds"><HouseRow small onpick={(k) => mark(m, k)} /></div>{/if}
         {#if m.marks?.length}
           <div class="marks" transition:fold>
-            {#each m.marks as k (k.kind)}<button class="mark" class:on={k.mine} disabled={!may} onclick={() => mark(m, k.kind)} aria-label={names[k.kind]} title={names[k.kind]} aria-pressed={k.mine}><HouseArt kind={k.kind} size={20} />{#if k.count > 1}<span translate="no">{k.count}</span>{/if}</button>{/each}
+            {#each m.marks as k (k.kind)}<button class="mark" class:on={k.mine} disabled={!may} onclick={() => mark(m, k.kind)} aria-label={names[k.kind]} title={k.who?.join(', ') || names[k.kind]} aria-pressed={k.mine}><HouseArt kind={k.kind} size={20} />{#if k.count > 1}<span translate="no">{k.count}</span>{/if}</button>{/each}
           </div>
         {/if}
         {#if m.state === 'failed'}<span transition:fold class="dim under"><span>Not sent</span><button onclick={() => retry(m.id)}>Try again</button><button onclick={() => (pending = pending.filter((x) => x.id !== m.id))}>Delete</button></span>
         {:else if ends(i) || tapped === m.id}<span transition:fold class="dim under"><span translate="no">{clock(new Date(m.at))}</span>{#if m.mine && !m.state && (tapped === m.id || !(m.text || m.gif))}<button onclick={() => drop(m)}>Delete</button>{/if}</span>{/if}
       </div>
+      {/if}
     {/each}
   </div>
 
@@ -320,9 +335,12 @@
   {#await show then Show}{#if Show}<div class="air"><Show bus={air} shaken={() => box} /></div>{/if}{/await}
 </div>
 <TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
-<TitlePicker open={partying} title="Watch together" party={[who]} onswipe={messages.close} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
+<TitlePicker open={partying} title="Watch together" party={others} group={group ? who : undefined} onswipe={messages.close} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to, group: group ? { id: who, name: met!.name } : undefined }; } }} />
 
 <style>
+  .event { flex: none; align-self: center; max-width: 90%; margin: 4px 0; font-size: 13px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+  .by { flex: none; align-self: flex-start; display: flex; align-items: center; gap: 7px; min-height: 28px; margin-top: 4px; font-size: 13px; color: var(--dim); }
+  .by b { font-weight: 650; }
   .party { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; font-size: 14px; color: var(--dim); }
   .party .btn { min-height: 36px; padding: 0 16px; margin-left: 4px; }
   .body { position: relative; display: flex; align-items: center; gap: 4px; max-width: 100%; }

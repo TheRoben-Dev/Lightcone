@@ -5,10 +5,12 @@
   import { fresh, peek } from '../lib/cache';
   import { ago } from '../lib/clips.svelte';
   import { live } from '../lib/live';
-  import { messages } from '../lib/messages.svelte';
+  import { messages, told } from '../lib/messages.svelte';
   import { socialPaths, type By, type Follows } from '../lib/social.svelte';
   import { appear, flow, fold } from '../lib/motion';
   import Avatar from './Avatar.svelte';
+  import ChatFace from './ChatFace.svelte';
+  import GroupSheet from './GroupSheet.svelte';
   import Icon from './Icon.svelte';
 
   let lists = $state.raw<Follows | null>(peek<Follows>(socialPaths.follows) ?? null);
@@ -20,21 +22,24 @@
   $effect(() => live.keepLooking(() => void messages.refresh(), 5000));
   const chats = $derived(messages.got?.chats ?? []);
   const others = $derived((lists?.following ?? []).filter((p) => p.followsYou && !chats.some((c) => c.with.id === p.id)).sort((a, b) => a.name.localeCompare(b.name)));
+  let making = $state(false);
+  const mutual = $derived((lists?.following ?? []).filter((p) => p.followsYou).length);
   const fits = (p: By) => !q.trim() || `${p.name} ${p.username ?? ''}`.toLowerCase().includes(q.trim().toLowerCase());
   const shownChats = $derived(chats.filter((c) => fits(c.with)));
   const shownOthers = $derived(others.filter(fits));
 </script>
 
 <div class="wrap">
+  {#if mutual > 1}<button transition:fold class="line new-group" onclick={() => (making = true)}><span class="plus"><Icon name="people" size={20} /></span><b>New group</b></button>{/if}
   {#if chats.length + others.length > 8}<input transition:fold class="input" type="search" placeholder="Name or user name" aria-label="Find in your people" autocomplete="off" bind:value={q} />{/if}
   {#if shownChats.length}
     <div use:flow>
       {#each shownChats as c (c.with.id)}
         <button class="line" class:new={c.unread} onclick={() => messages.open(c.with.id)}>
-          <Avatar account={c.with} size={46} />
+          <ChatFace chat={c.with} />
           <span class="txt">
             <span class="top"><b translate="no">{c.with.name}</b><span class="dim at">{ago(c.at)}</span></span>
-            <span class="last">{#if c.mine}<span>You:</span>{' '}{/if}{#if c.title && !c.text}<Icon name="film" size={14} />{/if}<span translate="no">{c.text ?? c.title ?? (c.gif ? 'GIF' : c.swipe ? 'Swipe to match' : '')}</span></span>
+            <span class="last">{#if c.event}<span translate="no">{told(c.event, app.account?.id)}</span>{:else}{#if c.mine}<span>You:</span>{' '}{:else if c.from}<span translate="no">{c.from}:</span>{' '}{/if}{#if c.title && !c.text}<Icon name="film" size={14} />{/if}<span translate="no">{c.text ?? c.title ?? (c.gif ? 'GIF' : c.swipe ? 'Swipe to match' : '')}</span>{/if}</span>
           </span>
           {#if c.unread}<span in:appear class="count" aria-label="{c.unread} unread">{c.unread > 99 ? '99+' : c.unread}</span>{/if}
         </button>
@@ -52,7 +57,11 @@
   {/if}
 </div>
 
+<GroupSheet open={making} onclose={() => (making = false)} />
+
 <style>
+  .new-group { min-height: 54px; }
+  .plus { flex: none; display: grid; place-items: center; width: 46px; height: 38px; color: var(--accent-text); }
   .wrap { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
   .input { min-height: 44px; font-size: 16px; background: var(--panel-hi); }
   .line { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px; border-radius: var(--radius); text-align: left; }

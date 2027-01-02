@@ -213,6 +213,8 @@ mid=$(friend GET "/api/messages/$oid" | python3 -c 'import json,sys; print(json.
 friend POST "/api/messages/$oid/$mid/mark" -d '{"kind":"tomato","on":true,"seed":7}' | grep -q '"kind":"tomato","mine":true' || fail "couldn't react to a message"
 api GET "/api/messages/$fid" | grep -q '"kind":"tomato","mine":false' || fail "the reaction isn't there for the other"
 [ "$(fcode -X POST "$URL/api/messages/$oid" -H 'content-type: application/json' -d '{"gif":{"url":"https://example.com/a.gif","w":10,"h":10}}')" = 400 ] || fail "a GIF from anywhere was let through"
+[ "$(fcode -X POST "$URL/api/groups" -H 'content-type: application/json' -d "{\"people\":[\"$oid\"]}")" = 400 ] || fail "a group of two was made"
+[ "$(fcode "$URL/api/messages/g-000000000000")" = 404 ] || fail "a group that isn't there was opened"
 friend GET /api/messages | grep -q '"unread":1' || fail "the answer isn't counted as unread"
 
 step "A shared list, a tag in a clip, an answer, an award and the top shelf"

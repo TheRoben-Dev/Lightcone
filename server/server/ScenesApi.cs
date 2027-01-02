@@ -31,7 +31,7 @@ public static class ScenesApi
     /// <summary>Also when it was only sent to them. The message is what opens it: taken back, the scene is closed again.</summary>
     internal static bool MaySee(ServerContext s, Account me, Scene x) =>
         x.Ready && (x.AccountId == me.Id || Posted(s, me, x)
-            || s.Messages.Between(x.AccountId, me.Id).Messages.Any(m => m.Scene == x.Id && m.From == x.AccountId) && (me.Role != Role.Kids || Title(x) != null));
+            || s.Messages.WasSent(me.Id, x.Id, x.AccountId) && (me.Role != Role.Kids || Title(x) != null));
 
     /// <summary>A spoiler, and they haven't watched it: for an episode that episode, not the show.</summary>
     internal static bool Covered(Account me, Scene x)
@@ -95,7 +95,7 @@ public static class ScenesApi
             {
                 return Error("Pick where it goes: Social, or a friend.");
             }
-            if (to.Count > 20 || to.Any(x => s.Accounts.Get(x) == null || !MessagesApi.MayWrite(s, me.Id, x)))
+            if (to.Count > 20 || to.Any(x => !MessagesApi.MaySend(s, me.Id, x)))
             {
                 return Error("You can send scenes to people who follow you back.");
             }
@@ -260,7 +260,7 @@ public static class ScenesApi
             return;
         }
         // They may have stopped following each other, or been removed, in the meantime.
-        var sent = to.Count(x => s.Accounts.Get(x) != null && MessagesApi.MayWrite(s, me.Id, x) && MessagesApi.Send(s, me, x, made.Text, null, scene: made) != null);
+        var sent = to.Count(x => MessagesApi.MaySend(s, me.Id, x) && MessagesApi.Send(s, me, x, made.Text, null, scene: made) != null);
         if (!made.Shared && sent == 0)
         {
             s.Scenes.Remove(made.Id);

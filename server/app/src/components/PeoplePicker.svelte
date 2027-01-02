@@ -2,12 +2,13 @@
   // Ticking some of your own people: the ones you follow and the ones who follow you. Nobody else is ever listed.
   import { app } from '../lib/store.svelte';
   import { fresh, peek } from '../lib/cache';
+  import { messages } from '../lib/messages.svelte';
   import { socialPaths, type By, type Follows, type Person } from '../lib/social.svelte';
   import { appear, flow, fold } from '../lib/motion';
-  import Avatar from './Avatar.svelte';
+  import ChatFace from './ChatFace.svelte';
   import Icon from './Icon.svelte';
 
-  let { to = $bindable(), had = [], most = 20, seers = false, friends = false, skip = [], none }: { to: string[]; /** Picked before, listed also when you lost touch. */ had?: By[]; most?: number; /** Only those who can see your page. */ seers?: boolean; /** Only those who follow each other. */ friends?: boolean; /** Left out. */ skip?: string[]; none: string } = $props();
+  let { to = $bindable(), had = [], most = 20, seers = false, friends = false, skip = [], groups = false, none }: { to: string[]; /** Picked before, listed also when you lost touch. */ had?: By[]; most?: number; /** Only those who can see your page. */ seers?: boolean; /** Only those who follow each other. */ friends?: boolean; /** Left out. */ skip?: string[]; /** Your groups in Messages too, on top. */ groups?: boolean; none: string } = $props();
   let lists = $state.raw<Follows | null>(peek<Follows>(socialPaths.follows) ?? null);
   let q = $state('');
   fresh<Follows>(socialPaths.follows).then((r) => { if (r) lists = r.data; }).catch((e) => app.notify((e as Error).message, 'error'));
@@ -21,9 +22,10 @@
       for (const id of all.keys()) if (!back.has(id) || !mine.has(id)) all.delete(id);
     }
     for (const id of skip) all.delete(id);
-    return [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const yours = groups ? (messages.got?.chats ?? []).map((c) => c.with).filter((c) => c.group) : [];
+    return [...yours, ...[...all.values()].sort((a, b) => a.name.localeCompare(b.name))];
   });
-  const shown = $derived(people.filter((p) => !q.trim() || to.includes(p.id) || `${p.name} ${p.username}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const shown = $derived(people.filter((p) => !q.trim() || to.includes(p.id) || `${p.name} ${p.username ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())));
   const toggle = (id: string) => (to = to.includes(id) ? to.filter((x) => x !== id) : to.length < most ? [...to, id] : to);
   export const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? '';
   export const any = () => !lists || !!people.length;
@@ -35,7 +37,7 @@
   <div class="who" use:flow>
     {#each shown as p (p.id)}
       <button type="button" class="p" role="checkbox" aria-checked={to.includes(p.id)} onclick={() => toggle(p.id)}>
-        <Avatar account={p} size={38} /><span class="n" translate="no">{p.name}</span>
+        <ChatFace chat={p} size={38} /><span class="n" translate="no">{p.name}</span>
         <span class="box" class:on={to.includes(p.id)}>{#if to.includes(p.id)}<Icon name="check" size={16} />{/if}</span>
       </button>
     {/each}

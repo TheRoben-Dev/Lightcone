@@ -10,6 +10,8 @@
   /** `more`: asks people to the party you're in. Else it starts one with app.partying. */
   let { more = false, onclose }: { more?: boolean; onclose?: () => void } = $props();
   const item = $derived(more ? room.p?.item : app.partying?.item);
+  /** Everyone in a group from Messages, with one card there. */
+  const group = $derived(more ? undefined : app.partying?.group);
   const open = $derived(!!item && (more || !!app.partying));
   const inside = $derived(more && room.p ? [...room.p.members.map((m) => m.who.id), ...room.p.invited.map((i) => i.id)] : []);
   let picker = $state<ReturnType<typeof PeoplePicker> | null>(null);
@@ -26,7 +28,7 @@
       if (more) {
         await room.invite(to);
         app.notify(to.length === 1 ? `Invited ${picker?.nameOf(to[0])}` : `Invited ${to.length} people`, 'good');
-      } else await startParty(item.id, to);
+      } else await startParty(item.id, to, undefined, group?.id);
       close();
     } catch (err) {
       app.notify((err as Error).message, 'error');
@@ -46,10 +48,11 @@
             {#if item.kind === 'episode'}<span class="dim" translate="no">S{item.season ?? '?'} · E{item.index ?? '?'} · {item.title}</span>{:else if item.kind === 'show'}<span class="dim">Starts with your next episode</span>{:else if item.year}<span class="dim" translate="no">{item.year}</span>{/if}</span>
         </div>
       {/if}
-      <PeoplePicker bind:this={picker} bind:to friends skip={inside} none={more ? 'Everyone you can invite is here already.' : 'You can invite people once you follow each other.'} />
+      {#if group}<p class="grp">Everyone in <b translate="no">{group.name}</b> gets invited.</p>
+      {:else}<PeoplePicker bind:this={picker} bind:to friends skip={inside} none={more ? 'Everyone you can invite is here already.' : 'You can invite people once you follow each other.'} />{/if}
       {#if picker && !picker.any() && !more}<button type="button" class="btn" onclick={() => { close(); app.navigate('/social/people'); }}><Icon name="search" size={18} />Find people</button>{/if}
-      <button class="btn primary" disabled={busy || (more && !to.length)}><Icon name={more ? 'plane' : 'people'} size={18} />{more ? 'Invite' : to.length ? 'Invite and open' : 'Open without inviting'}</button>
-      {#if !more}<p class="dim">Nothing plays until someone presses play. They get a message with a Join button.</p>{/if}
+      <button class="btn primary" disabled={busy || (more && !to.length)}><Icon name={more ? 'plane' : 'people'} size={18} />{more ? 'Invite' : to.length || group ? 'Invite and open' : 'Open without inviting'}</button>
+      {#if !more}<p class="dim">Nothing plays until someone presses play. {group ? 'The group gets a card with a Join button.' : 'They get a message with a Join button.'}</p>{/if}
     </form>
   {/if}
 </Sheet>

@@ -81,6 +81,85 @@ public sealed class MessagesTests : IDisposable
     }
 
     [Fact]
+    public void A_group_is_for_who_is_in_it_and_from_when_they_came()
+    {
+        var m = Make();
+        var id = m.Make("ann", ["bo", "cy"], "Film club").Id!;
+        m.Add("ann", id, "Before");
+        Assert.Equal("added", m.Bring("bo", id, ["dee", "cy"])!.Messages[^1].Event);
+        m.Add("bo", id, "After");
+
+        m = Make();
+        var c = m.Group("dee", id)!;
+        Assert.Equal(["ann", "bo", "cy", "dee"], c.People);
+        Assert.Equal(["dee"], c.Messages.Last(x => x.Event == "added").About!);
+        Assert.Equal(["added", "After"], c.Messages.Where(x => c.Sees("dee", x)).Select(x => x.Event ?? x.Text));
+        Assert.Equal(["Before", "After"], m.Group("cy", id)!.Unread("cy").Select(x => x.Text));
+        Assert.Equal(["After"], c.Unread("dee").Select(x => x.Text));
+        Assert.Null(m.Group("eve", id));
+        Assert.Empty(m.Between("eve", id).Messages);
+        Assert.Throws<InvalidOperationException>(() => m.Add("eve", id, "Hi"));
+        Assert.Null(m.Bring("eve", id, ["eve"]));
+        Assert.Equal(id, Assert.Single(m.Of("dee")).Other("dee"));
+    }
+
+    [Fact]
+    public void Leaving_a_group_closes_it_and_passes_it_on()
+    {
+        var m = Make();
+        var id = m.Make("ann", ["bo", "cy"], null).Id!;
+        var words = m.Add("bo", id, "Hi").Message.Id;
+        Assert.Null(m.Out("bo", id, "cy"));
+        Assert.Equal("removed", m.Out("ann", id, "cy")!.Messages[^1].Event);
+        Assert.Null(m.Group("cy", id));
+        Assert.Null(m.Mark("cy", id, words, "tomato", true));
+        Assert.Equal("bo", m.Out("ann", id, "ann")!.Owner);
+        Assert.Empty(m.Of("ann"));
+        Assert.Equal("Hi", m.Group("bo", id)!.Messages.Single(x => x.Event == null).Text);
+        m.Out("bo", id, "bo");
+        Assert.Empty(Make().Of("bo"));
+    }
+
+    [Fact]
+    public void A_group_goes_on_without_an_account_that_is_deleted()
+    {
+        var m = Make();
+        var id = m.Make("ann", ["bo", "cy"], null).Id!;
+        m.Add("ann", id, "Mine");
+        m.Mark("ann", id, m.Add("bo", id, "Yours").Message.Id, "boom", true);
+        m.Mute("bo", id, true);
+        m.ForgetAccount("ann");
+        var c = Make().Group("bo", id)!;
+        Assert.Equal(["bo", "cy"], c.People);
+        Assert.Equal("bo", c.Owner);
+        Assert.Equal(["bo"], c.Muted);
+        Assert.Equal("Yours", Assert.Single(c.Messages).Text);
+        Assert.Empty(c.Messages[0].Marks!);
+    }
+
+    [Fact]
+    public void In_a_group_a_title_sent_again_is_new_once_anyone_read_it()
+    {
+        var m = Make();
+        var id = m.Make("ann", ["bo", "cy"], null).Id!;
+        var first = m.Add("ann", id, null, Dune, "Dune").Message;
+        Assert.True(m.Add("bo", id, null, Dune, "Dune").News);
+        Assert.False(m.Add("ann", id, "Really", Dune, "Dune").News);
+        m.See("cy", id, DateTime.UtcNow.AddSeconds(1));
+        Assert.True(m.Add("ann", id, "Again", Dune, "Dune").News);
+        Assert.Null(m.Group("ann", id)!.Messages.Find(x => x.Id == first.Id));
+    }
+
+    [Fact]
+    public void A_group_has_an_end_to_its_room()
+    {
+        var m = Make();
+        var id = m.Make("ann", Enumerable.Range(0, 20).Select(i => "p" + i), null).Id!;
+        Assert.Equal(Messages.MaxPeople, m.Group("ann", id)!.People.Count);
+        Assert.Null(m.Bring("ann", id, ["late"]));
+    }
+
+    [Fact]
     public void Only_your_own_messages_can_be_taken_back()
     {
         var m = Make();

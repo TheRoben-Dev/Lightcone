@@ -23,7 +23,7 @@
   import PeoplePicker from './PeoplePicker.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { open, title, party, onpick, onswipe, onclose }: { open: boolean; title: string; /** Who you watch with. They can be changed in the window. */ party?: string[]; onpick: (p: Pick, to: string[]) => void; /** A round of swiping opens over where this was. */ onswipe?: () => void; onclose: () => void } = $props();
+  let { open, title, party, group, onpick, onswipe, onclose }: { open: boolean; title: string; /** Who you watch with. They can be changed in the window. */ party?: string[]; /** The group in Messages it is for: then it's for everyone in it. */ group?: string; onpick: (p: Pick, to: string[]) => void; /** A round of swiping opens over where this was. */ onswipe?: () => void; onclose: () => void } = $props();
 
   let q = $state('');
   let found = $state.raw<Pick[] | null>(null);
@@ -66,7 +66,7 @@
   async function swipe() {
     starting = true;
     try {
-      await swiping.start(to);
+      await swiping.start(to, group);
       onclose();
       onswipe?.();
     } catch (e) {
@@ -77,7 +77,7 @@
   }
   let asked = '';
   async function suggest(people: string[]) {
-    const path = `/api/parties/picks?with=${people.map(encodeURIComponent).join(',')}`;
+    const path = `/api/parties/picks?with=${people.map(encodeURIComponent).join(',')}${group ? `&group=${encodeURIComponent(group)}` : ''}`;
     asked = path;
     failed = false;
     const had = peek<Picks>(path);
@@ -141,7 +141,7 @@
         {#each picks?.people ?? [] as p (p.id)}
           <span class="p" in:appear><Avatar account={p} size={30} /><span class="n" translate={p.id === app.account?.id ? undefined : 'no'}>{p.id === app.account?.id ? 'You' : p.name}</span></span>
         {/each}
-        <button type="button" class="btn small" aria-expanded={asking} aria-label={asking ? 'Done' : 'Change who’s watching'} onclick={() => (asking = !asking)}><Icon name={asking ? 'check' : 'people'} size={16} />{asking ? 'Done' : 'Change'}</button>
+        {#if !group}<button type="button" class="btn small" aria-expanded={asking} aria-label={asking ? 'Done' : 'Change who’s watching'} onclick={() => (asking = !asking)}><Icon name={asking ? 'check' : 'people'} size={16} />{asking ? 'Done' : 'Change'}</button>{/if}
       </div>
       {#if asking}<div transition:fold class="asking"><PeoplePicker bind:to friends most={11} none="You can invite people once you follow each other." /></div>{/if}
     {/if}

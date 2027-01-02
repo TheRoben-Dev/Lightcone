@@ -579,7 +579,7 @@ public static class SocialApi
         {
             var me = Me(ctx);
             var to = (b.To ?? []).Distinct().Where(x => x != me.Id).ToList();
-            if (to.Count is 0 or > 20 || to.Any(x => s.Accounts.Get(x) == null || s.Social.Follows(me.Id, x) != true && s.Social.Follows(x, me.Id) != true))
+            if (to.Count is 0 or > 20 || to.Any(x => Messages.IsGroup(x) ? !MessagesApi.MaySend(s, me.Id, x) : s.Accounts.Get(x) == null || s.Social.Follows(me.Id, x) != true && s.Social.Follows(x, me.Id) != true))
             {
                 return Error("Pick who to send it to.");
             }

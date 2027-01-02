@@ -8,12 +8,12 @@ public static class GroupPicksApi
 {
     public static void Map(WebApplication app, ServerContext s)
     {
-        app.MapGet("/api/parties/picks", async (HttpContext ctx, string? with) =>
+        app.MapGet("/api/parties/picks", async (HttpContext ctx, string? with, string? group) =>
         {
             var me = (Account)ctx.Items["account"]!;
             var ids = (with ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
             // The same people a party can be started with.
-            if (ids.Count >= Parties.Most || ids.Any(x => x == me.Id || s.Accounts.Get(x) == null || !MessagesApi.MayWrite(s, me.Id, x)))
+            if (ids.Count >= Parties.Most || ids.Any(x => !MessagesApi.MayAsk(s, me.Id, x, group)))
             {
                 return Results.Json(new { error = "You can invite people once you follow each other." }, statusCode: 403);
             }
