@@ -4,6 +4,7 @@
   import { fresh, peek } from '../lib/cache';
   import { openPerson, socialPaths, type Follows } from '../lib/social.svelte';
   import { flow, fold } from '../lib/motion';
+  import { sideways } from '../lib/sideways';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
 
@@ -17,7 +18,7 @@
 
 {#if people.length}
   <nav transition:fold aria-label="People you follow">
-    <div class="scroll-x row" use:flow>
+    <div class="scroll-x row" use:sideways use:flow>
       {#each people as p (p.id)}
         <button class="one" onclick={() => openPerson(p)} title={p.name}>
           <span class="pic"><Avatar account={p} size={60} /></span><span class="name" translate="no">{p.name}</span>
