@@ -54,6 +54,15 @@ public sealed class WatchingTests
     }
 
     [Fact]
+    public void Closing_the_page_ends_it()
+    {
+        Say("playing");
+        Assert.False(_all.Close("ann", "phone"));
+        Assert.True(_all.Close("ann", "pc"));
+        Assert.Null(_all.Of("ann"));
+    }
+
+    [Fact]
     public void Of_two_screens_the_one_that_plays_counts()
     {
         Say("playing", "m1", device: "tv");

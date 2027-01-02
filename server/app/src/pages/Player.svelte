@@ -462,6 +462,8 @@
     const sleeper = window.setInterval(sleepTick, 1000);
     const where = () => offset + (video?.currentTime ?? 0);
     watching.place = where;
+    const shut = () => void navigator.sendBeacon?.('/api/watching/closed');
+    window.addEventListener('pagehide', shut);
     if (!watching.mine) void watching.load();
     const follower = party ? window.setInterval(follow, 200) : 0;
     if (party) {
@@ -493,6 +495,7 @@
       clearInterval(sleeper);
       clearInterval(follower);
       if (watching.place === where) watching.place = null;
+      window.removeEventListener('pagehide', shut);
       clearTimeout(saidTimer);
       if (party && room.status === status) room.status = room.moved = room.acted = null;
       if (party && app.route.name !== 'play') room.leave();

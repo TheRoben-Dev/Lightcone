@@ -101,6 +101,17 @@ public static class WatchingApi
             return Results.Ok(Mine(s, me));
         });
 
+        // Sent by a player's page that is closing.
+        app.MapPost("/api/watching/closed", (HttpContext ctx) =>
+        {
+            var me = Me(ctx).Id;
+            if (s.Watching.Close(me, ((PairedDevice)ctx.Items["device"]!).Id) && s.Social.Of(me).Watching)
+            {
+                TellFriends(s, me);
+            }
+            return Results.Ok();
+        });
+
         app.MapPost("/api/watching/{id}/ask", (HttpContext ctx, string id) =>
         {
             var me = Me(ctx);
