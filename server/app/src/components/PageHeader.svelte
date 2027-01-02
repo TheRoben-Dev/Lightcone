@@ -6,6 +6,7 @@
   import Avatar from './Avatar.svelte';
   import { app } from '../lib/store.svelte';
   import { notices } from '../lib/notices.svelte';
+  import { messages } from '../lib/messages.svelte';
   import { openPerson } from '../lib/social.svelte';
 
   let { title, actions, back }: { title: string; actions?: Snippet; /** A page a level down: where its Back leads when there's nothing to go back to. */ back?: string } = $props();
@@ -19,10 +20,8 @@
   <div class="act">
     {#if actions}{@render actions()}{/if}
     {#if app.size === 'compact'}
+      <button transition:fold class="btn round ghost bell" onclick={() => messages.open()} aria-label="Messages" aria-haspopup="dialog"><Icon name="mail" />{#if messages.unread}<span transition:fold class="count">{messages.unread > 99 ? '99+' : messages.unread}</span>{/if}</button>
       <button transition:fold class="btn round ghost bell" onclick={() => (app.notices = true)} aria-label="Notifications" aria-haspopup="dialog"><Icon name="bell" />{#if notices.count}<span transition:fold class="count">{notices.count > 99 ? '99+' : notices.count}</span>{/if}</button>
-      {#if app.account?.mayUpload && !back}
-        <button transition:fold class="btn round ghost" onclick={() => app.navigate('/add')} aria-label="Add media"><Icon name="upload" /></button>
-      {/if}
       {#if !back}<button transition:fold class="btn round ghost" onclick={() => app.navigate('/settings')} aria-label="Settings"><Icon name="settings" /></button>{/if}
       {#if app.account}
         <button transition:fold class="btn round ghost" onclick={() => openPerson(app.account!)} aria-label="My page"><Avatar account={app.account} size={30} /></button>
@@ -61,4 +60,5 @@
     gap: 6px;
     align-items: center;
   }
+  @media (max-width: 599px) { .act { gap: 0; } }
 </style>

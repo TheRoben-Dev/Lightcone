@@ -42,19 +42,6 @@ public sealed class NoticesTests : IDisposable
     }
 
     [Fact]
-    public void A_title_sent_again_is_the_same_line_with_the_new_note()
-    {
-        var n = Make();
-        var dune = new SentTitle("tmdb:movie:1", "movie", 2021);
-        Assert.True(n.Send("ann", "bo", dune, "Dune", null, "See it big"));
-        Assert.True(n.Send("ann", "cy", dune, "Dune", null, null));
-        Assert.False(n.Send("ann", "bo", dune, "Dune", null, "Tonight!"));
-        Assert.Equal([("bo", "Tonight!"), ("cy", null)], Make().Of("ann").Select(x => (x.People[0], x.Note)));
-        n.ForgetAccount("bo");
-        Assert.Equal(dune, Assert.Single(n.Of("ann")).Sent);
-    }
-
-    [Fact]
     public void Someone_who_leaves_takes_their_lines_along()
     {
         var n = Make();

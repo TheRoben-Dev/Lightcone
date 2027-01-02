@@ -19,7 +19,7 @@
 
 {#if top.length}
   <section transition:fold>
-    <header><h2 class="label">Requested, most wanted first</h2><button class="more label" data-notices onclick={all}>See all</button></header>
+    <header><h2 class="label">Requested, most wanted first</h2><button class="more label" data-pop="notices" onclick={all}>See all</button></header>
     <div class="scroll-x row" use:sideways use:flow>
       {#each top as r (r.id)}
         <div class="one">

@@ -121,3 +121,14 @@ export function openItem(item: Item) {
   app.tapped = item;
   app.navigate(itemPath(item.id));
 }
+
+/** Svelte action: a box to write in grows with what is written. */
+export function fit(el: HTMLTextAreaElement, _: string) {
+  const go = () => {
+    if (!el.value) return void (el.style.height = '');
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(130, el.scrollHeight)}px`;
+  };
+  go();
+  return { update: go };
+}

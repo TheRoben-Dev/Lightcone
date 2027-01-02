@@ -7,7 +7,7 @@ public sealed record Notice
 {
     public required string Id { get; init; }
 
-    /// <summary>follow, accepted, like, comment, reply, mention, award, tagged, helper, listed, listfollow, sent, ready, declined, joined, upload or poll.</summary>
+    /// <summary>follow, accepted, like, comment, reply, mention, award, tagged, helper, listed, listfollow, ready, declined, joined, upload or poll.</summary>
     public required string Kind { get; init; }
 
     /// <summary>"clip:…", "review:…" or a request's id. The same kind about the same thing is one line with more people.</summary>
@@ -18,7 +18,7 @@ public sealed record Notice
     public string? Title { get; init; }
     public string? Poster { get; init; }
 
-    /// <summary>What someone sent along with a title, and which title it is.</summary>
+    /// <summary>A title from a friend and the words with it, from before those became messages (<see cref="Messages"/>).</summary>
     public string? Note { get; init; }
     public SentTitle? Sent { get; init; }
     public DateTime At { get; init; } = DateTime.UtcNow;
@@ -89,24 +89,25 @@ public sealed class Notices
         }
     }
 
-    /// <summary>A title from a friend. Sent again, it is the same line with the new note. False: that line was there already.</summary>
-    public bool Send(string to, string who, SentTitle sent, string title, string? poster, string? note)
+    /// <summary>Titles friends sent were notifications before there were messages. Hands each one over, then lets go of them.</summary>
+    public void MoveSent(Action<string, Notice> move)
     {
         lock (_gate)
         {
-            if (!_all.TryGetValue(to, out var list))
+            var sent = _all.SelectMany(x => x.Value.Where(n => n.Kind == "sent").Select(n => (To: x.Key, Notice: n))).ToList();
+            if (sent.Count == 0)
             {
-                _all[to] = list = [];
+                return;
             }
-            var about = $"{who}|{sent.Id}";
-            var had = list.RemoveAll(n => n.Kind == "sent" && n.About == about) > 0;
-            list.Insert(0, new Notice { Id = Social.NewId(), Kind = "sent", About = about, People = [who], Title = title, Poster = poster, Note = note, Sent = sent });
-            if (list.Count > Most)
+            foreach (var (to, n) in sent)
             {
-                list.RemoveRange(Most, list.Count - Most);
+                move(to, n);
+            }
+            foreach (var list in _all.Values)
+            {
+                list.RemoveAll(n => n.Kind == "sent");
             }
             Save();
-            return !had;
         }
     }
 

@@ -23,7 +23,9 @@
   import TitlePanel from './components/TitlePanel.svelte';
   import NoticesPanel from './components/NoticesPanel.svelte';
   import PollMaker from './components/PollMaker.svelte';
+  import MessagesPanel from './components/MessagesPanel.svelte';
   import { notices } from './lib/notices.svelte';
+  import { messages } from './lib/messages.svelte';
   import Watchlist from './pages/Watchlist.svelte';
   import Settings from './pages/Settings.svelte';
   import Clips from './pages/Clips.svelte';
@@ -96,16 +98,20 @@
 
   $effect(() => {
     app.playing = playing;
-    if (playing) app.notices = false;
+    if (!playing) return;
+    app.notices = false;
+    app.chat = null;
   });
-  // A tapped notification can open /notifications or /requests: Home, with that side of the pop-up over it.
+  // A tapped notification can open /notifications, /requests or someone's messages: Home, with that pop-up over it.
   $effect(() => {
-    if ((app.route.name !== 'notifications' && app.route.name !== 'requests') || !hello?.account) return;
+    if (!['notifications', 'requests', 'messages'].includes(app.route.name) || !hello?.account) return;
+    const chat = app.route.name === 'messages' ? app.route.params.id : null;
     if (app.route.name === 'requests') notices.tab = 'requests';
     // Once this page is drawn: a page can't be swapped in the middle of drawing one.
     queueMicrotask(() => {
       app.navigate('/', true);
-      app.notices = true;
+      if (chat !== null) messages.open(chat);
+      else app.notices = true;
     });
   });
 
@@ -122,6 +128,7 @@
     forgetPages();
     social.reset();
     notices.reset();
+    messages.reset();
     awards.reset();
     clipView.all = null;
     try {
@@ -272,7 +279,7 @@
     </div>
   {/if}
   {#if !playing}<NowPlaying />{/if}
-  {#if !playing}<NoticesPanel />{#if app.isAdmin}<PollMaker />{/if}{/if}
+  {#if !playing}<NoticesPanel /><MessagesPanel />{#if app.isAdmin}<PollMaker />{/if}{/if}
   <ItemMenu />
   <CollectSheet />
   <DownloadSheet />

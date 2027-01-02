@@ -5,7 +5,7 @@
   import { tv } from '../lib/tv';
   import { fadeIn, fadeOut, grow, growIn, pullDown, sheetIn, sheetOut, shrinkOut, steady, still } from '../lib/motion';
 
-  let { open, onclose, title, raw = false, wide = false, children }: { open: boolean; onclose: () => void; title?: string; /** The title is a film's or a person's own name: never translated. */ raw?: boolean; wide?: boolean; children: Snippet } = $props();
+  let { open, onclose, title, raw = false, wide = false, scroller, head, children }: { open: boolean; onclose: () => void; title?: string; /** The title is a film's or a person's own name: never translated. */ raw?: boolean; wide?: boolean; /** What scrolls inside it, when that isn't the sheet itself. */ scroller?: () => HTMLElement | null | undefined; /** Instead of the title, which then only names the sheet. */ head?: Snippet; children: Snippet } = $props();
   const phone = $derived(app.size === 'compact');
   const enter = (n: HTMLElement) => (phone ? sheetIn(n) : growIn(n, { from: 0.92, duration: 280 }));
   const leave = (n: HTMLElement) => (phone ? sheetOut(n) : shrinkOut(n));
@@ -49,7 +49,7 @@
     out:leave
     onoutrostart={(e) => { leaving = true; steady(e); }}
     onintrostart={(e) => { leaving = false; steady(e); }}
-    use:pullDown={{ close: onclose, on: phone }}
+    use:pullDown={{ close: onclose, scroller, on: phone }}
     use:grow
     role="dialog"
     aria-label={title}
@@ -58,7 +58,7 @@
     {#if phone}
       <div class="grab" aria-hidden="true"><span></span></div>
     {/if}
-    {#if title}<h3 class="label" translate={raw ? 'no' : undefined}>{title}</h3>{/if}
+    {#if head}{@render head()}{:else if title}<h3 class="label" translate={raw ? 'no' : undefined}>{title}</h3>{/if}
     {@render children()}
   </div>
 </div>
