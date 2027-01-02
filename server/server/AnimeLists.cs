@@ -149,6 +149,22 @@ public sealed class AnimeLists
     }
 
     // The same title is the same for everyone, whichever source it comes from.
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        if (Renamed.In(new Dictionary<string, bool>(_overrides), ids) is not { } next)
+        {
+            return;
+        }
+        _overrides.Clear();
+        foreach (var (k, v) in next)
+        {
+            _overrides[k] = v;
+        }
+        Json.Save(_overridesFile, next);
+        Bump();
+    }
+
     private static string Key(MediaItem i) =>
         $"{(i.Kind == MediaKind.Show ? "tv" : "movie")}:" + (i.TmdbId is { } t ? "tmdb:" + t : i.TvdbId is { } v ? "tvdb:" + v : i.ImdbId is { } m ? "imdb:" + m : i.Id);
 

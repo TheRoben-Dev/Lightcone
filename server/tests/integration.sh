@@ -373,6 +373,209 @@ api DELETE "/api/admin/item/${two##*:}?password=ci-password-1" || fail "the film
 [ ! -e "$LOCAL/Sintel (2010)" ] || fail "the film is still on disk"
 [ -d "$LOCAL" ] || fail "the library folder went with the film"
 
+step "Storage access: a NAS share connected read-only, then closed by the NAS itself"
+# A real SMB share on this machine plays the NAS.
+sed -i '/[[:space:]]\/mnt[[:space:]]/d' /etc/fstab; systemctl daemon-reload   # the runner lists a disk for /mnt that it doesn't have
+apt-get update -qq >/dev/null 2>&1 || true
+apt-get install -y -qq samba >"$WORK/apt.log" 2>&1 || { tail -5 "$WORK/apt.log"; fail "samba didn't install"; }
+modprobe cifs 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >"$WORK/apt.log" 2>&1 && modprobe cifs; } || { tail -5 "$WORK/apt.log"; fail "this kernel has no cifs"; }
+useradd -M -s /usr/sbin/nologin nasuser; printf 'nas-pass-1\nnas-pass-1\n' | smbpasswd -s -a nasuser >/dev/null
+NAS="$WORK/nas"; install -d -m 755 "$WORK"; install -d -o nasuser "$NAS" "$NAS/Movies" "$NAS/Movies/Old (1950)"; chmod 755 "$WORK"
+nas() { printf '[CI Media]\n path = %s\n valid users = nasuser\n read only = %s\n' "$NAS" "$1" >/etc/samba/ci-nas.conf; grep -q ci-nas /etc/samba/smb.conf || echo 'include = /etc/samba/ci-nas.conf' >>/etc/samba/smb.conf; systemctl restart smbd; }
+nas no
+api POST /api/admin/mounts -d '{"kind":"smb","server":"127.0.0.1","share":"CI Media","name":"ci-nas","username":"nasuser","password":"nas-pass-1","readOnly":true}' || { journalctl -n 20 --no-pager; fail "the share didn't connect"; }
+SHARE=/mnt/lightcone/ci-nas/Movies
+api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$SHARE\"}" >/dev/null || fail "the share couldn't be added to a library"
+# place <json> <path>: state, cause as shown, offered fix, and whether writing worked.
+place() { python3 -c 'import json,sys; p=next(x for x in json.loads(sys.argv[1])["places"] if x["path"]==sys.argv[2]); print(p["state"], (p["fix"] or {}).get("do"), p["write"], len(p["guides"])>0)' "$1" "$2"; }
+fixit() { api POST /api/admin/storage/fix -d "{\"path\":\"$1\",\"do\":\"$2\"}"; }
+can() { api GET /api/media/destinations | python3 -c 'import json,sys; print(next(d["writable"] for d in json.load(sys.stdin)["destinations"] if d["path"]==sys.argv[1]))' "$1"; }
+[ "$(fcode -X POST "$URL/api/admin/storage/check" -H 'content-type: application/json' -d '{}')" = 403 ] || fail "a member could check the storage"
+now="$(api POST /api/admin/storage/check -d '{}')"; echo "$now"
+[ "$(place "$now" "$SHARE")" = "readonly share-write False False" ] || fail "the read-only share: $(place "$now" "$SHARE")"
+[ "$(can "$SHARE")" = False ] || fail "uploads were offered a read-only share"
+now="$(fixit "$SHARE" share-write)" || { journalctl -u lightcone-host -n 20 --no-pager; fail "the share couldn't be opened for writing"; }
+[ "$(place "$now" "$SHARE")" = "ok None True False" ] || fail "after allowing writing: $(place "$now" "$SHARE")"
+[ "$(can "$SHARE")" = True ] || fail "uploads still aren't offered the share"
+docker exec lightcone-jellyfin sh -c "touch '$SHARE/.probe' && rm '$SHARE/.probe'" || fail "Jellyfin still has the read-only mount"
+id="$(api POST /api/media/uploads -d "{\"name\":\"Tears of Steel 2012.mkv\",\"size\":$size,\"kind\":\"movie\",\"movies\":\"$SHARE\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "an upload to the share was refused"
+api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @"$f" | grep -q '"done":true' || fail "the upload to the share didn't finish"
+for i in $(seq 1 45); do
+  find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep -q . && break
+  [ "$((i % 5))" = 0 ] && eid="$(api GET /api/media/inbox | python3 -c 'import json,sys; print(next((e["id"] for e in json.load(sys.stdin)["entries"] if e["status"]=="review"), ""))')" && [ -n "$eid" ] \
+    && api POST "/api/media/inbox/$eid/file" -d "{\"kind\":\"movie\",\"title\":\"Tears of Steel\",\"year\":2012,\"library\":\"$SHARE\"}" || true
+  sleep 2
+done
+find "$NAS/Movies" -name '*.mkv' -not -path '*/.lightcone-incoming/*' | grep . || { api GET /api/media/inbox; fail "the upload never got to the share"; }
+nas yes
+for _ in 1 2 3 4 5; do sleep 2; now="$(api POST /api/admin/storage/check -d '{}')"; [ "$(place "$now" "$SHARE")" = "readonly None False True" ] && break; done
+[ "$(place "$now" "$SHARE")" = "readonly None False True" ] || { echo "$now"; fail "the NAS that says no: $(place "$now" "$SHARE")"; }
+nas no; sleep 2
+fixit "$SHARE" share-read >/dev/null || fail "the share couldn't be made read-only again"
+U="$(ls /etc/systemd/system/mnt-lightcone-ci*.mount)"; sed -i 's/dir_mode=02775/dir_mode=2775/' "$U"; systemctl daemon-reload
+for _ in 1 2 3 4 5; do systemctl restart "$(basename "$U")" && break; sleep 2; done   # as older versions connected them
+now="$(api POST /api/admin/storage/check -d '{}')"; [ "$(place "$now" "$SHARE")" = "blocked reconnect False False" ] || { echo "$now"; fail "an older share: $(place "$now" "$SHARE")"; }
+now="$(fixit "$SHARE" reconnect)"; [ "$(place "$now" "$SHARE")" = "readonly share-write False False" ] || { echo "$now"; fail "an older share, reconnected: $(place "$now" "$SHARE")"; }
+grep -q '^Options=.*,ro$' /etc/systemd/system/mnt-lightcone-ci*.mount || fail "the unit isn't read-only again"
+fixit "$SHARE" share-write >/dev/null
+
+step "The library scan: how far it is, when it ended, and stopping it"
+[ "$(fcode "$URL/api/admin/scan")" = 403 ] || fail "a member could see the scan"
+scan() { api "${1:-GET}" /api/admin/scan | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["running"], s["result"], bool(s["ended"]))'; }
+for _ in $(seq 1 90); do [ "$(scan | cut -d" " -f1)" = False ] && break; sleep 2; done
+api POST /api/admin/scan >/dev/null || fail "a scan didn't start"
+scan DELETE; for _ in $(seq 1 60); do now="$(scan)"; [ "${now%% *}" = False ] && break; sleep 1; done
+case "$now" in "False cancelled True"|"False completed True") ;; *) fail "after stopping the scan: $now" ;; esac
+api POST /api/admin/scan >/dev/null; sleep 2; for _ in $(seq 1 90); do now="$(scan)"; [ "${now%% *}" = False ] && break; sleep 2; done
+[ "$now" = "False completed True" ] || fail "a whole scan ended as: $now"
+
+step "A folder that is in a library twice, and a share the server mounts itself"
+jf() { docker exec lightcone-jellyfin curl -fsS -H "X-Emby-Token: $jkey" -H 'content-type: application/json' "$@"; }
+jf -X POST "http://127.0.0.1:8096/Library/VirtualFolders/Paths?refreshLibrary=false" -d "{\"Name\":\"Movies\",\"PathInfo\":{\"Path\":\"$LOCAL\"}}"
+twice() { jf http://127.0.0.1:8096/Library/VirtualFolders | grep -o "\"$LOCAL\"" | wc -l; }
+once() { api GET "$1" | grep -o "\"path\": *\"$LOCAL\"" | wc -l; }
+echo "Jellyfin has it $(twice) times"
+[ "$(once /api/admin/libraries)" = 1 ] || fail "Libraries lists the folder $(once /api/admin/libraries) times"
+[ "$(once /api/media/destinations)" = 1 ] || fail "Add media lists the folder $(once /api/media/destinations) times"
+api DELETE "/api/admin/libraries/Movies/paths?path=$LOCAL" >/dev/null || fail "the folder couldn't be taken out"
+[ "$(once /api/admin/libraries)" = 0 ] || fail "the folder is still in the library"
+[ -d "$LOCAL" ] || fail "taking a folder out of a library deleted it"
+for _ in 1 2; do api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$LOCAL\"}" >/dev/null; done
+[ "$(once /api/admin/libraries)" = 1 ] || fail "adding it again went wrong"
+mkdir -p /mnt/own-nas; mount -t cifs "//127.0.0.1/CI Media" /mnt/own-nas -o "username=nasuser,password=nas-pass-1,ro" || fail "the server couldn't mount the share"
+api GET /api/admin/storage/shares | tee /dev/stderr | grep -q '"path": *"/mnt/own-nas"' || fail "the server's own share isn't listed"
+api POST /api/admin/storage/check -d '{}' | python3 -c 'import json,sys; p=next(x for x in json.load(sys.stdin)["places"] if x["path"]=="/mnt/own-nas"); assert (p["state"],p["kind"],p["fix"])==("readonly","smb",None) and p["steps"], p' || fail "the check got the server's own share wrong"
+umount /mnt/own-nas
+
+# Jellyfin may still be reading a film that just came in; a share that is in use doesn't let go.
+share_off() { for _ in $(seq 1 15); do systemctl stop "$(basename "$U")" && return; sleep 2; done; fuser -vm /mnt/lightcone/ci-nas || true; fail "something keeps the share in use"; }
+
+step "One place for uploads: the share gets an Uploads folder, and everything is sorted into it"
+home() { curl -s -b "$JAR" -X PUT "$URL/api/admin/uploads" -H 'content-type: application/json' -d "{\"folder\":$1}"; }
+[ "$(fcode "$URL/api/admin/uploads")" = 403 ] || fail "a member could see the upload location"
+home "\"$SHARE\"" | grep -q 'would be inside' || fail "a place inside a library was accepted"
+r="$(home '"/mnt/lightcone/ci-nas"')"; echo "$r"
+echo "$r" | grep -q '"folder":"/mnt/lightcone/ci-nas/Uploads"' && echo "$r" | grep -q '"state":"ok"' || fail "the upload location wasn't set"
+[ -d "$NAS/Uploads/Movies" ] && [ -d "$NAS/Uploads/Shows" ] || fail "the folders weren't made on the share"
+[ "$(api GET /api/admin/libraries | grep -o '"path": *"/mnt/lightcone/ci-nas/Uploads/[A-Za-z]*"' | wc -l)" = 2 ] || fail "the folders aren't in the libraries"
+# send <name> <kind>: the folder asked for is another one, which no longer counts.
+send() {
+  local id; id="$(api POST /api/media/uploads -d "{\"name\":\"$1\",\"size\":$size,\"kind\":\"$2\",\"movies\":\"$LOCAL\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" || fail "the upload of $1 was refused"
+  api PATCH "/api/media/uploads/$id?offset=0" -H 'content-type: application/offset+octet-stream' --data-binary @"$f" | grep -q '"done":true' || fail "the upload of $1 didn't finish"
+}
+send "Cosmos Laundromat 2015.mkv" auto
+send "Caminandes/Season 1/02.mkv" episode
+landed() { find "$NAS/Uploads/$1" -name '*.mkv' -not -path '*/.lightcone-incoming/*'; }
+for i in $(seq 1 60); do
+  [ -n "$(landed Movies)" ] && [ -n "$(landed Shows)" ] && break
+  if [ "$((i % 5))" = 0 ]; then
+    api GET /api/media/inbox | python3 -c 'import json,sys
+for e in json.load(sys.stdin)["entries"]:
+  if e["status"]=="review": print(e["id"], e["wantKind"] or "movie")' | while read -r eid kind; do
+      if [ "$kind" = episode ]; then d='{"kind":"episode","title":"Caminandes","season":1,"episode":2}'; else d='{"kind":"movie","title":"Cosmos Laundromat","year":2015}'; fi
+      api POST "/api/media/inbox/$eid/file" -d "$d" || true
+    done
+  fi
+  sleep 2
+done
+landed Movies | grep "Cosmos" || { api GET /api/media/inbox; fail "the film isn't in Uploads/Movies"; }
+landed Shows | grep "S01E02" || { api GET /api/media/inbox; fail "the episode isn't in Uploads/Shows"; }
+share_off
+no="$(curl -s -b "$JAR" -X POST "$URL/api/media/uploads" -H 'content-type: application/json' -d "{\"name\":\"Spring 2019.mkv\",\"size\":$size,\"kind\":\"movie\"}")"; echo "$no"
+echo "$no" | grep -q 'be reached right now' || fail "an upload was taken while the share was away"
+[ -z "$(find /mnt/lightcone/ci-nas -name '*.part' 2>/dev/null)" ] || fail "the upload went to the system disk"
+for _ in 1 2 3 4 5; do systemctl start "$(basename "$U")" && break; sleep 2; done
+api GET /api/admin/uploads | grep -q '"state":"ok"' || fail "the upload location didn't come back with the share"
+home null | grep -q '"home":null' || fail "the upload location couldn't be turned off"
+
+step "Storage access: this server's own folder, and looking through it by hand"
+now="$(api POST /api/admin/storage/check -d '{}')"
+[ "$(place "$now" "$LOCAL")" = "partly folder-write True False" ] || { echo "$now"; fail "the local folder: $(place "$now" "$LOCAL")"; }
+now="$(fixit "$LOCAL" folder-write)"
+[ "$(place "$now" "$LOCAL")" = "ok None True False" ] || { echo "$now"; fail "after allowing writing: $(place "$now" "$LOCAL")"; }
+[ -z "$(find "$LOCAL" "$NAS" -name '.lightcone-check-*')" ] || fail "the check left files behind"
+install -d -m 755 "$LOCAL/Junk/more"; head -c 5000 /dev/zero >"$LOCAL/Junk/a.bin"; head -c 700 /dev/zero >"$LOCAL/Junk/more/b.bin"; ln -s /etc "$LOCAL/Junk/etc"
+files() { api GET "/api/admin/storage/files?path=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1")"; }
+files "$LOCAL" | grep -q '"name":"Junk"' || fail "the folder isn't in the list"
+files "$LOCAL/Junk/etc" >/dev/null 2>&1 && fail "the browser followed a link out"
+files /etc >/dev/null 2>&1 && fail "the browser left its folders"
+w="$(api GET "/api/admin/storage/weigh?path=$LOCAL/Junk")"; echo "$w"
+echo "$w" | grep -q '"files":3,"folders":1,"size":5700' || fail "the folder was weighed wrong"
+gone() { curl -s -b "$JAR" -o /dev/null -w '%{http_code}' -X POST "$URL/api/admin/storage/delete" -H 'content-type: application/json' -d "{\"path\":\"$1\",\"password\":\"$2\",\"files\":$3,\"size\":$4}"; }
+[ "$(gone "$LOCAL/Junk" wrong 3 5700)" = 403 ] || fail "deleted without the password"
+[ "$(gone "$LOCAL/Junk" ci-password-1 2 5700)" = 409 ] || fail "deleted more than was shown"
+[ "$(gone "$LOCAL" ci-password-1 1 1)" = 409 ] || fail "deleted a library's own folder"
+[ "$(gone /data/lc-local ci-password-1 1 1)" = 409 ] || fail "deleted around a library"
+test -d "$LOCAL/Junk" || fail "a refused delete deleted"
+[ "$(gone "$LOCAL/Junk" ci-password-1 3 5700)" = 200 ] || fail "the folder couldn't be deleted"
+[ ! -e "$LOCAL/Junk" ] && [ -f /etc/passwd ] || fail "the wrong things are gone"
+
+step "Moving a film to the share and back, and shrinking one there"
+# movie <word>: its id and whether it is watched.
+movie() { api POST /api/refresh >/dev/null || true; api GET /api/library/movie | python3 -c 'import json,sys; print(next((i["id"]+" "+str(i["watched"]) for i in json.load(sys.stdin)["items"] if sys.argv[1] in i["title"]), ""))' "$1"; }
+moved() { for _ in $(seq 1 120); do state="$(api GET /api/admin/moves | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][-1]; print(j["state"], j["error"] or j["note"] or "")')"; case "$state" in done*|failed*|cancelled*) break ;; esac; sleep 2; done; [ "$state" = "done " ] || { api GET /api/admin/moves; fail "moving ended as: $state"; }; }
+disk() { api GET /api/admin/health | python3 -c 'import json,sys; d=next((d for d in json.load(sys.stdin)["disks"] if d["path"]==sys.argv[1]), None); print(d and (d["online"], d["free"]>0, d["network"]))' /mnt/lightcone/ci-nas; }
+echo "text that belongs to it" >"$LOCAL/Heavy Testreel (2015)/Heavy Testreel (2015).en.srt"; sum="$(sha256sum <"$big")"
+# Seek bar previews: Jellyfin can't read its own description of them back.
+task="$(jf http://127.0.0.1:8096/ScheduledTasks | python3 -c 'import json,sys; print(next(t["Id"] for t in json.load(sys.stdin) if t["Key"]=="RefreshTrickplayImages"))')"; jf -X POST "http://127.0.0.1:8096/ScheduledTasks/Running/$task"
+for _ in $(seq 1 90); do sleep 2; jf "http://127.0.0.1:8096/ScheduledTasks/$task" | grep -q '"State":"Idle"' && break; done
+jf "http://127.0.0.1:8096/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Trickplay" | python3 -c 'import json,sys; assert next(i for i in json.load(sys.stdin)["Items"] if "Heavy" in i["Name"]).get("Trickplay")' || fail "the film has no seek bar previews to test with"
+was="$(movie Heavy)"; [ "${was#* }" = True ] || fail "the film to move isn't there or isn't watched: $was"
+[ "$(fcode "$URL/api/admin/moves")" = 403 ] || fail "a member could see what is moved"
+api POST /api/admin/moves/plan -d "{\"titles\":[\"$(echo "${was% *}" | sed 's/.*://')\"]}"; echo
+api POST /api/admin/moves -d "{\"titles\":[\"$(echo "${was% *}" | sed 's/.*://')\"],\"to\":{\"movie\":\"$SHARE\"}}" >/dev/null || fail "moving didn't start"
+moved
+[ "$(sha256sum <"$NAS/Movies/Heavy Testreel (2015)/Heavy Testreel (2015).mkv")" = "$sum" ] && [ -f "$NAS/Movies/Heavy Testreel (2015)/Heavy Testreel (2015).en.srt" ] || fail "the film isn't whole on the share"
+[ ! -e "$LOCAL/Heavy Testreel (2015)" ] || fail "the original is still there"
+[ -z "$(find "$LOCAL" "$NAS" -name '.lightcone-move-*')" ] || fail "moving left files behind"
+new="$(movie Heavy)"; echo "$was, now $new"
+[ "${new#* }" = True ] && [ "$new" != "$was" ] || fail "the film lost its history: $new"
+api GET "/api/item?id=${was% *}" | grep -q "Testreel" || fail "a link to the film from before doesn't work"
+api GET /api/admin/space | python3 -c 'import json,sys; t=next(t for t in json.load(sys.stdin)["titles"] if "Heavy" in t["title"]); assert t["folders"]==[sys.argv[1]] and t["size"]>0, t' "$SHARE" || fail "Free up space has the film wrong"
+[ "$(disk)" = "(True, True, True)" ] || { api GET /api/admin/health; fail "the share isn't under Settings > Server: $(disk)"; }
+install -d -o nasuser "$NAS/Movies/Weighty Testreel (2014)"; install -o nasuser -m 644 "$WORK/big.mkv" "$NAS/Movies/Weighty Testreel (2014)/Weighty Testreel (2014).mkv"
+api POST /api/admin/scan >/dev/null; for _ in $(seq 1 45); do two="$(movie Weighty)"; [ -n "$two" ] && break; sleep 2; done; [ -n "$two" ] || fail "the film on the share never showed up"
+api POST /api/admin/shrink/clear >/dev/null
+api POST /api/admin/shrink -d "{\"titles\":[{\"id\":\"$(echo "${two% *}" | sed 's/.*://')\"}],\"target\":\"720\",\"password\":\"ci-password-1\"}" >/dev/null || fail "shrinking on the share didn't start"
+for _ in $(seq 1 120); do state="$(api GET /api/admin/shrink | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][-1]; print(j["state"], j["error"] or "")')"; case "$state" in done*|failed*|skipped*) break ;; esac; sleep 2; done
+[ "$state" = "done " ] || fail "shrinking on the share ended as: $state"
+[ "$(stat -c %s "$NAS/Movies/Weighty Testreel (2014)/Weighty Testreel (2014).mkv")" -lt $(( $(stat -c %s "$WORK/big.mkv") / 2 )) ] || fail "the film on the share isn't smaller"
+share_off
+[ "$(disk)" = "(False, False, True)" ] || { api GET /api/admin/health; fail "a share that is off: $(disk)"; }
+for _ in 1 2 3 4 5; do systemctl start "$(basename "$U")" && break; sleep 2; done
+api POST /api/admin/moves/files -d "{\"path\":\"$SHARE/Heavy Testreel (2015)\",\"to\":\"$LOCAL\"}" >/dev/null || fail "moving a folder from Files didn't start"
+moved
+[ "$(sha256sum <"$big")" = "$sum" ] && [ ! -e "$NAS/Movies/Heavy Testreel (2015)" ] || fail "the film didn't come back whole"
+[ "$(movie Heavy)" = "$was" ] || fail "back in its old place it isn't what it was: $(movie Heavy)"
+
+step "A large file to an NFS share the server mounts itself, a connection that loses data, and a NAS that hangs"
+mkdir -p /etc/nfs.conf.d; printf '[lockd]\ngrace-time=10\n[nfsd]\ngrace-time=10\nlease-time=10\n' >/etc/nfs.conf.d/ci.conf   # a server that just started makes everyone wait 90 s for locks
+apt-get install -y -qq nfs-kernel-server >"$WORK/apt.log" 2>&1 || { tail -5 "$WORK/apt.log"; fail "the NFS server didn't install"; }
+modprobe nfsd 2>/dev/null || { apt-get install -y -qq "linux-modules-extra-$(uname -r)" >"$WORK/apt.log" 2>&1 && modprobe nfsd; } || fail "this kernel has no NFS server"
+install -d -m 777 "$WORK/nfs" "$WORK/nfs/Movies"; echo "$WORK/nfs 127.0.0.1(rw,sync,no_subtree_check,all_squash,insecure,fsid=77)" >/etc/exports; systemctl restart nfs-server; exportfs -ra
+NFS=/mnt/own-nfs; mkdir -p "$NFS"
+mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,soft,nfsvers=3,timeo=30,retrans=3 || fail "the NFS share couldn't be mounted"
+timeout 150 flock "$NFS/Movies/.try" true || fail "the NFS server gives no locks"; rm -f "$NFS/Movies/.try"
+api POST "/api/admin/libraries/Movies/paths" -d "{\"path\":\"$NFS/Movies\"}" >/dev/null || fail "the NFS share couldn't be added to a library"
+api POST /api/admin/storage/check -d '{}' | python3 -c 'import json,sys; p=next(x for x in json.load(sys.stdin)["places"] if x["path"]=="/mnt/own-nfs/Movies"); assert (p["state"],p["kind"],p["write"])==("risky","nfs",True) and any("hard,timeo=600" in (x["cmd"] or "") for x in p["steps"]), p' || fail "the connection that can lose data wasn't noticed"
+install -d -m 777 "$LOCAL/Large"; head -c 1500000001 /dev/urandom >"$LOCAL/Large/large.bin"; sum="$(sha256sum <"$LOCAL/Large/large.bin")"
+api POST /api/admin/moves/files -d "{\"path\":\"$LOCAL/Large\",\"to\":\"$NFS/Movies\"}" >/dev/null || fail "moving to the NFS share didn't start"
+moved
+[ "$(sha256sum <"$WORK/nfs/Movies/Large/large.bin")" = "$sum" ] && [ ! -e "$LOCAL/Large" ] || fail "the large file isn't whole on the NFS share"
+for _ in $(seq 1 15); do umount "$NFS" && break; sleep 2; done
+mount -t nfs "127.0.0.1:$WORK/nfs" "$NFS" -o rw,hard,nfsvers=3,timeo=600 || fail "the NFS share couldn't be mounted again"
+iptables -I INPUT -i lo -p tcp --dport 2049 -j DROP   # the NAS is off, and "hard" waits for it
+( cd "$NFS" && ls >/dev/null ) & waits=$!
+sleep 25
+for u in health libraries storage/shares storage/files moves space uploads scan "fs?path=$NFS/Movies" "fs?path=/mnt"; do
+  for _ in 1 2 3; do t="$(curl -s -m 30 -b "$JAR" -o /dev/null -w '%{time_total}' "$URL/api/admin/$u")" || { iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; fail "/api/admin/$u hangs along with the NAS"; }; done; echo "$u: $t s"
+done
+curl -sf -m 10 -b "$JAR" -o /dev/null "$URL/api/media/destinations" && curl -sf -m 10 -b "$JAR" -o /dev/null "$URL/api/library/movie" || { iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; fail "the site hangs along with the NAS"; }
+iptables -D INPUT -i lo -p tcp --dport 2049 -j DROP; wait "$waits" || true
+for _ in $(seq 1 60); do api GET "/api/admin/fs?path=$NFS/Movies" >/dev/null 2>&1 && break; sleep 2; done
+api GET "/api/admin/fs?path=$NFS/Movies" | grep -q Large || fail "the NAS came back, but Lightcone didn't notice"
+api DELETE "/api/admin/libraries/Movies/paths?path=$NFS/Movies" >/dev/null || fail "the NFS folder couldn't be taken out"
+
 step "Native app link (dotnet test)"
 # As the invoking user, not root (dotnet's first-run setup refuses root's borrowed runtime dir).
 as_user=(); [ -n "${SUDO_USER:-}" ] && as_user=(sudo -u "$SUDO_USER" -H)

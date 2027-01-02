@@ -36,7 +36,13 @@ public sealed record StatsTotals(int Active, int Playing, int Paused, int Direct
 
 public sealed record StatsWarning(string Level, string Code, string Message);
 
-public sealed record StatsDisk(string Path, long Total, long Free, bool Network);
+/// <param name="Uses">What is on it: the libraries' names, Game clips, Inbox.</param>
+/// <param name="Online">False for a NAS or disk that should be there and doesn't answer; its sizes are 0 then.</param>
+public sealed record StatsDisk(string Path, long Total, long Free, bool Network, IReadOnlyList<string> Uses, bool Online = true)
+{
+    /// <summary>The folders on it that Lightcone uses.</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
+}
 
 /// <summary>
 /// The read-only stats API: who is watching what (Jellyfin's sessions merged with the companion's own
@@ -683,29 +689,7 @@ public sealed class Stats
         }
         var review = _c.Ingest.Entries.Count(e => e.Status is InboxStatus.Review or InboxStatus.Failed);
         var inbox = new { waiting = _c.Ingest.Entries.Count(e => e.Status == InboxStatus.Waiting), review };
-        return new HealthResult(name, version, restart, error, HostInfo(), Disks(_c), tasks, failed, inbox, review, helper, helperError);
-    }
-
-    /// <summary>The disks behind the media folders and the Inbox (one entry per file system).</summary>
-    internal static List<StatsDisk> Disks(ServerContext c)
-    {
-        var disks = new List<StatsDisk>();
-        var seen = new HashSet<string>();
-        foreach (var root in c.Server.BrowseRoots.Append(c.Server.InboxDir).Where(Directory.Exists))
-        {
-            try
-            {
-                var d = new DriveInfo(root);
-                if (seen.Add($"{d.TotalSize}:{d.AvailableFreeSpace / (64 * 1024 * 1024)}"))
-                {
-                    disks.Add(new StatsDisk(root, d.TotalSize, d.AvailableFreeSpace, ServerApi.IsNetwork(root)));
-                }
-            }
-            catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
-            {
-            }
-        }
-        return disks;
+        return new HealthResult(name, version, restart, error, HostInfo(), await StorageApi.DisksAsync(_c, ct), tasks, failed, inbox, review, helper, helperError);
     }
 
     /// <summary>Load and memory from /proc (the container sees the host's), null elsewhere.</summary>
@@ -745,7 +729,11 @@ public sealed class Stats
         {
             w.Add(new("warn", "restart-pending", "Jellyfin wants a restart."));
         }
-        foreach (var d in h.Disks)
+        foreach (var d in h.Disks.Where(d => !d.Online))
+        {
+            w.Add(new("error", "disk-offline", $"{d.Path} isn't connected{(d.Uses.Count > 0 ? $" ({string.Join(", ", d.Uses)})" : "")}."));
+        }
+        foreach (var d in h.Disks.Where(d => d.Online))
         {
             var pct = d.Total > 0 ? d.Free * 100.0 / d.Total : 100;
             if (pct < 5 || d.Free < 10L * 1024 * 1024 * 1024)

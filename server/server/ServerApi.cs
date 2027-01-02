@@ -40,7 +40,9 @@ public sealed record ServerContext(
     SharedLists Lists,
     Scenes Scenes,
     Shrinker Shrinker,
-    CheckUp CheckUp)
+    CheckUp CheckUp,
+    Mover Mover,
+    AnimeLists AnimeLists)
 {
     /// <summary>Reachable without a device: the welcome check, setup, sign-in and pairing.</summary>
     public static bool IsOpen(string path) => path is "/api/hello" or "/api/setup" or "/api/login" or "/api/signup" or "/api/pair" or "/api/pair/admin" or "/api/reset/admin" or "/api/native/pair" or "/api/native/login" or "/api/clips/connect";
@@ -138,6 +140,9 @@ public static class ServerApi
         ReportsApi.Map(app, c);
         ShrinkApi.Map(app, c);
         CheckUpApi.Map(app, c);
+        StorageApi.Map(app, c);
+        MoveApi.Map(app, c);
+        UploadsApi.Map(app, c);
         Talk.Map(app, c);
         ScenesApi.Map(app, c);
         MarksApi.Map(app, c);
@@ -723,19 +728,22 @@ public static class ServerApi
         app.MapGet("/api/admin/libraries", async (CancellationToken ct) =>
         {
             var libs = await c.Jellyfin.LibrariesAsync(ct);
-            // A music library stays as it is in Jellyfin; the site just doesn't deal with it.
-            return Results.Ok(libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() == "music")).Select(l => new
+            // A music library stays as it is in Jellyfin; the site just doesn't deal with it. Collections are Jellyfin's own folder.
+            var shown = libs.EnumerateArray().Where(l => !(l.TryGetProperty("CollectionType", out var k) && k.GetString() is "music" or "boxsets" or "playlists")).ToList();
+            static IEnumerable<string?> Paths(JsonElement l) => l.TryGetProperty("Locations", out var p) ? p.EnumerateArray().Select(x => x.GetString()) : [];
+            var looked = (await Task.WhenAll(shown.SelectMany(Paths).OfType<string>().Distinct().Select(async path => (path, look: await Drives.SoonAsync(path, () => new
+            {
+                exists = Directory.Exists(path), readable = Readable(path), writable = Ingest.Writable(path), free = Ingest.FreeBytes(path), network = IsNetwork(path),
+            }))))).ToDictionary(x => x.path, x => x.look);
+            return Results.Ok(shown.Select(l => new
             {
                 name = l.GetProperty("Name").GetString(),
                 type = l.TryGetProperty("CollectionType", out var t) ? t.GetString() : null,
                 id = l.TryGetProperty("ItemId", out var i) ? i.GetString() : null,
-                paths = l.TryGetProperty("Locations", out var p) ? p.EnumerateArray().Select(x => new
+                paths = l.TryGetProperty("Locations", out _) ? Paths(l).Select(path =>
                 {
-                    path = x.GetString(),
-                    exists = Directory.Exists(x.GetString()),
-                    readable = Readable(x.GetString()),
-                    free = Ingest.FreeBytes(x.GetString() ?? "/"),
-                    network = IsNetwork(x.GetString() ?? ""),
+                    var look = looked.GetValueOrDefault(path ?? "");
+                    return new { path, exists = look?.exists ?? false, readable = look?.readable ?? false, writable = look?.writable ?? false, free = look?.free, network = look?.network ?? true };
                 }).ToList() : null,
             }));
         });
@@ -751,7 +759,7 @@ public static class ServerApi
             var paths = (b.Paths ?? []).Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
             foreach (var p in paths)
             {
-                if (!c.Server.MayBrowse(p) || !Directory.Exists(p))
+                if (!c.Server.MayBrowse(p) || !Drives.Folder(p))
                 {
                     return Error($"Lightcone Server can't see {p}.");
                 }
@@ -768,7 +776,7 @@ public static class ServerApi
         app.MapPost("/api/admin/libraries/{name}/paths", async (string name, PathBody b, CancellationToken ct) =>
         {
             var p = (b.Path ?? "").Trim();
-            if (!c.Server.MayBrowse(p) || !Directory.Exists(p))
+            if (!c.Server.MayBrowse(p) || !Drives.Folder(p))
             {
                 return Error($"Lightcone Server can't see {p}.");
             }
@@ -799,19 +807,44 @@ public static class ServerApi
             return Results.Ok();
         });
 
+        object Scan(JellyfinAdmin.LibraryScan x) => new { x.Running, x.Percent, x.Stopping, x.Ended, x.Result, moving = c.Mover.Jobs.Any(j => j.State == "settling") };
+        app.MapGet("/api/admin/scan", async (CancellationToken ct) => Results.Ok(Scan(await c.Jellyfin.ScanAsync(ct))));
+
         app.MapPost("/api/admin/scan", async (CancellationToken ct) =>
         {
             await c.Jellyfin.ScanAllAsync(ct);
             _ = Task.Run(async () =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(40));
-                c.Households.RefreshAll();
+                // What it finds shows up along the way, and the rest when it's done.
+                for (var n = 0; n < 360; n++)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(40));
+                    c.Households.RefreshAll();
+                    try
+                    {
+                        if (!(await c.Jellyfin.ScanAsync(CancellationToken.None)).Running)
+                        {
+                            break;
+                        }
+                    }
+                    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+                    {
+                        break;
+                    }
+                }
             });
             return Results.Ok();
         });
 
+        app.MapDelete("/api/admin/scan", async (CancellationToken ct) =>
+        {
+            await c.Jellyfin.StopScanAsync(ct);
+            AppLog.Info("server: the library scan was stopped by hand");
+            return Results.Ok(Scan(await c.Jellyfin.ScanAsync(ct)));
+        });
+
         // ---- folder picker (only inside the folders the installer shared with both containers)
-        app.MapGet("/api/admin/fs", (string? path) =>
+        app.MapGet("/api/admin/fs", async (string? path) => await Drives.SoonAsync(path ?? "", () =>
         {
             if (string.IsNullOrEmpty(path))
             {
@@ -819,22 +852,24 @@ public static class ServerApi
                 {
                     path = "",
                     parent = (string?)null,
-                    dirs = c.Server.BrowseRoots.Where(Directory.Exists).Select(r => new { name = r, path = r, free = Ingest.FreeBytes(r) }),
+                    dirs = c.Server.BrowseRoots.Where(Drives.Folder).Select(r => new { name = r, path = r, free = Ingest.FreeBytes(r) }).ToList(),
                 });
             }
             var full = Path.GetFullPath(path);
-            if (!c.Server.MayBrowse(full) || !Directory.Exists(full))
+            if (!c.Server.MayBrowse(full) || !Drives.Folder(full))
             {
                 return Results.NotFound();
             }
-            var dirs = new DirectoryInfo(full).EnumerateDirectories("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden })
+            // Names only: looking at each folder itself would wait for a NAS that hangs in one of them.
+            var dirs = Directory.EnumerateDirectories(full, "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 })
+                .Select(d => (Path: d, Name: Path.GetFileName(d)))
                 .Where(d => !d.Name.StartsWith('.'))
                 .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
                 .Take(500)
-                .Select(d => new { name = d.Name, path = d.FullName, free = (long?)null });
+                .Select(d => new { name = d.Name, path = d.Path, free = (long?)null });
             var parent = c.Server.BrowseRoots.Contains(full) ? "" : Path.GetDirectoryName(full);
-            return Results.Ok(new { path = full, parent, dirs });
-        });
+            return Results.Ok(new { path = full, parent, dirs = dirs.ToList() });
+        }) ?? Error("That folder isn’t answering. Its NAS or disk may be off.", 503));
 
         app.MapPost("/api/admin/fs/mkdir", (PathBody b) =>
         {
@@ -951,6 +986,10 @@ public static class ServerApi
             }
             try
             {
+                if (await MoveWorld.PathsAsync(c, id, ctx.RequestAborted) is var on && on.Any(c.Mover.Touches))
+                {
+                    return Error("It’s being moved to another folder. Wait for that, or cancel it in Settings › Files.", 409);
+                }
                 await c.Jellyfin.DeleteItemAsync(id, ctx.RequestAborted);
             }
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.InternalServerError)
@@ -1040,7 +1079,7 @@ public static class ServerApi
                     jfError = e.Message;
                 }
             }
-            var disks = Stats.Disks(c);
+            var disks = await StorageApi.DisksAsync(c, ct);
             object? helper = null;
             if (c.Helper.Available)
             {
@@ -1099,7 +1138,7 @@ public static class ServerApi
     /// <summary>Can this process (and so Jellyfin: same user and groups) list the folder?</summary>
     internal static bool Readable(string? path)
     {
-        if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+        if (string.IsNullOrEmpty(path) || !Drives.Folder(path))
         {
             return false;
         }
@@ -1142,11 +1181,11 @@ public static class ServerApi
                 return null;
             }
             await c.Helper.CallAsync("folders.unlock", new { path = dir, parent = whole }, TimeSpan.FromMinutes(10), ct);
-            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to {verb} files in {dir}. Check the folder's permissions.";
+            return Deletable(dir, whole) ? null : $"Lightcone Server isn't allowed to {verb} files in {dir}. Settings › Storage shows why and what to do.";
         }
         catch (HostHelperException e)
         {
-            return $"Lightcone Server isn't allowed to {verb} files in {dir}: {e.Message}";
+            return $"Lightcone Server isn't allowed to {verb} files in {dir}: {e.Message} Settings › Storage shows what to do.";
         }
     }
 
@@ -1235,6 +1274,10 @@ public static class ServerApi
 
     internal static bool IsNetwork(string path)
     {
+        if (Drives.Away(path))
+        {
+            return true;
+        }
         try
         {
             var fmt = new DriveInfo(path).DriveFormat.ToLowerInvariant();
@@ -1247,7 +1290,7 @@ public static class ServerApi
     }
 
     /// <summary>Re-reads everyone's library a little later (after Jellyfin applied a change).</summary>
-    private static void Later(ServerContext c, int seconds = 6) => _ = Task.Run(async () =>
+    internal static void Later(ServerContext c, int seconds = 6) => _ = Task.Run(async () =>
     {
         await Task.Delay(TimeSpan.FromSeconds(seconds));
         c.Households.RefreshAll();
@@ -1270,6 +1313,7 @@ public static class ServerApi
             {
                 destinations = dests.Select(d => new { d.Type, d.Library, d.Path, d.Free, d.Total, d.Network, d.Writable }),
                 best = new[] { "movies", "tvshows" }.ToDictionary(t => t, t => Ingest.Choose(dests, t, null, null)?.Path),
+                home = UploadsApi.Home(c, dests),
             });
         });
 

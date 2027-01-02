@@ -3,29 +3,35 @@
   import { onMount } from 'svelte';
   import { appear, flow, fold } from '../../lib/motion';
   import { app } from '../../lib/store.svelte';
-  import { pollApi, type SpaceTitle } from '../../lib/notices.svelte';
+  import { pollApi, type SpaceDisk, type SpaceTitle } from '../../lib/notices.svelte';
   import { isOpen, shrink, span, type ShrinkJob } from '../../lib/shrink.svelte';
   import { fmtBytes } from '../../lib/uploads.svelte';
   import Cover from '../Cover.svelte';
   import Icon from '../Icon.svelte';
+  import MoveList from '../MoveList.svelte';
+  import MoveSheet from '../MoveSheet.svelte';
   import ShrinkSheet from '../ShrinkSheet.svelte';
   import SpaceFacts from '../SpaceFacts.svelte';
 
   const MOST = 50;
   let titles = $state.raw<SpaceTitle[] | null>(null);
-  let disks = $state.raw<{ path: string; total: number; free: number }[]>([]);
+  let disks = $state.raw<SpaceDisk[]>([]);
+  let scanning = $state<number | null>(null);
   let trouble = $state('');
   let picked = $state<string[]>([]);
   let asking = $state(false);
+  let moving = $state(false);
   let q = $state('');
   let sort = $state<'size' | 'never' | 'last'>('size');
   let shown = $state(40);
   let all = $state(false);
 
-  const load = () => pollApi.space().then((r) => { titles = r.titles; disks = r.disks; trouble = ''; }, (e) => { if (!titles) trouble = (e as Error).message; });
+  const load = () => pollApi.space().then((r) => { titles = r.titles; disks = r.disks; scanning = r.scanning ?? null; trouble = ''; }, (e) => { if (!titles) trouble = (e as Error).message; });
   onMount(() => {
     void load();
     let timer: ReturnType<typeof setTimeout>, gone = false, done = -1;
+    // A scan adds titles one by one: the list follows it.
+    const follow = setInterval(() => { if (scanning != null && !document.hidden) void load(); }, 20000);
     const look = async () => {
       try {
         if (!document.hidden) await shrink.refresh();
@@ -38,12 +44,17 @@
       if (!gone) timer = setTimeout(look, shrink.busy ? 3000 : 15000);
     };
     void look();
-    return () => { gone = true; clearTimeout(timer); };
+    return () => { gone = true; clearTimeout(timer); clearInterval(follow); };
   });
 
+  // Which disk or share to look at; null for all.
+  let on = $state<string | null>(null);
+  const used = $derived(disks.filter((d) => titles?.some((t) => t.folders?.some((f) => d.folders.includes(f)))));
+  const disk = $derived(used.length > 1 ? used.find((d) => d.path === on) : undefined);
   const words = $derived(q.trim().toLowerCase());
   const rows = $derived.by(() => {
     let l = (titles ?? []).filter((t) => !words || t.title.toLowerCase().includes(words));
+    if (disk) l = l.filter((t) => t.folders?.some((f) => disk.folders.includes(f)));
     if (sort === 'never') l = l.filter((t) => !t.people);
     if (sort === 'last') l = l.filter((t) => t.people).sort((a, b) => (a.last ?? '').localeCompare(b.last ?? ''));
     return l;
@@ -82,7 +93,7 @@
 {#snippet name(j: ShrinkJob)}<span><span translate="no">{j.title}{#if j.part}{` · ${j.part}`}{/if}</span></span>{/snippet}
 
 <div class="sp">
-  <p class="dim lead">Make movies and shows smaller instead of deleting them. The server works through them one at a time and keeps out of the way of anyone watching.</p>
+  <p class="dim lead">Make movies and shows smaller instead of deleting them, or move them to another disk or the NAS. The server works through them one at a time and keeps out of the way of anyone watching.</p>
 
   {#if open.length || ended.length}
     <h3 transition:fold>Queue</h3>
@@ -123,14 +134,23 @@
     </div>
   {/if}
 
+  <MoveList ondone={load} />
+
   <h3>What takes up room</h3>
   {#if disks.length || now?.freed}
-    <p in:appear class="dim disks small">{#each disks as d (d.path)}<span><span translate="no">{d.path}</span>{': '}<span>{fmtBytes(d.free)} free of {fmtBytes(d.total)}</span></span>{/each}{#if now?.freed}<b>{`${fmtBytes(now.freed)} saved by shrinking so far`}</b>{/if}</p>
+    <p in:appear class="dim disks small">{#each disks as d (d.path)}<span><span translate="no">{d.path}</span>{': '}<span>{d.online ? `${fmtBytes(d.free)} free of ${fmtBytes(d.total)}` : 'not connected right now'}</span></span>{/each}{#if now?.freed}<b>{`${fmtBytes(now.freed)} saved by shrinking so far`}</b>{/if}</p>
   {/if}
+  {#if scanning != null}<p transition:fold class="scan" role="status"><Icon name="refresh" size={16} /><span>{`The libraries are being scanned${scanning >= 1 ? ` (${Math.floor(scanning)}%)` : ''}. Until that’s done, titles and episodes can be missing here and sizes are too small.`}</span></p>{/if}
   <label class="find"><Icon name="search" size={18} /><input class="input" type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" autocomplete="off" spellcheck="false" bind:value={q} /></label>
   <div class="chips" role="radiogroup" aria-label="Order">
     {#each [['size', 'Largest'], ['never', 'Never watched'], ['last', 'Longest since watched']] as const as [id, label]}<button class="chip" role="radio" aria-checked={sort === id} class:on={sort === id} onclick={() => { sort = id; shown = 40; }}>{label}</button>{/each}
   </div>
+  {#if used.length > 1}
+    <div in:appear class="chips" role="radiogroup" aria-label="Where it is stored">
+      <button class="chip" role="radio" aria-checked={!disk} class:on={!disk} onclick={() => { on = null; shown = 40; }}>Everywhere</button>
+      {#each used as d (d.path)}<button class="chip" role="radio" aria-checked={disk === d} class:on={disk === d} onclick={() => { on = d.path; shown = 40; }}><Icon name={d.network ? 'wifi' : 'disk'} size={15} /><span translate="no">{d.path}</span></button>{/each}
+    </div>
+  {/if}
   {#if trouble}<p in:appear class="dim">{trouble}</p>
   {:else if !titles}<p in:appear class="dim">Adding up sizes and views. This can take a moment.</p>
   {:else if !rows.length}<p in:appear class="dim">Nothing here.</p>{/if}
@@ -138,7 +158,7 @@
     {#each rows.slice(0, shown) as t (t.id)}
       <button class="row" class:on={picked.includes(t.id)} role="checkbox" aria-checked={picked.includes(t.id)} onclick={() => tap(t.id)}>
         <span class="pic">{#if t.poster}<Cover src={t.poster} />{/if}</span>
-        <span class="txt"><span class="t" translate="no">{t.title}</span><SpaceFacts {t} plain /></span>
+        <span class="txt"><span class="t" translate="no">{t.title}</span><SpaceFacts {t} plain />{#if t.folders?.length}<span class="where dim" translate="no">{t.folders.join(', ')}</span>{/if}</span>
         <span class="tick"><Icon name="check" size={16} stroke={3} /></span>
       </button>
     {/each}
@@ -149,11 +169,13 @@
     <div transition:fold class="send panel">
       <span><b>{picked.length === 1 ? '1 title' : `${picked.length} titles`}</b><span class="dim">{fmtBytes(size)}</span></span>
       <button class="btn ghost" onclick={() => (picked = [])}>Clear</button>
+      <button class="btn" onclick={() => (moving = true)}><Icon name="move" size={18} />Move…</button>
       <button class="btn primary" onclick={() => (asking = true)}><Icon name="shrink" size={18} />Shrink…</button>
     </div>
   {/if}
 </div>
 
+<MoveSheet ids={picked} open={moving} onclose={() => (moving = false)} onstart={() => { picked = []; scrollTo({ top: 0, behavior: 'smooth' }); }} />
 <ShrinkSheet ids={picked} open={asking} onclose={() => (asking = false)} onstart={() => { picked = []; scrollTo({ top: 0, behavior: 'smooth' }); }} />
 
 <style>
@@ -177,11 +199,15 @@
   .srow.more { justify-content: center; min-height: 48px; font-weight: 600; font-size: 14px; }
   .disks { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 2px 12px; }
   .disks b { color: var(--accent-text); }
+  .scan { display: flex; gap: 10px; margin: 0 2px 12px; font-size: 14px; }
+  .scan :global(svg) { flex: none; margin-top: 2px; }
   .find { position: relative; display: block; color: var(--dim); margin-bottom: 12px; }
   .find :global(svg) { position: absolute; left: 13px; top: 15px; }
   .find .input { padding-left: 40px; color: var(--text); background: var(--panel-hi); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .chip { min-height: 38px; padding: 0 14px; border-radius: 999px; background: var(--panel-hi); border: 1px solid var(--line); font-size: 14px; font-weight: 600; transition: background-color 0.2s, color 0.2s, transform 0.15s; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+  .where { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
   .chip:active { transform: scale(0.95); }
   .chip.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   .rows { display: grid; gap: 4px; }

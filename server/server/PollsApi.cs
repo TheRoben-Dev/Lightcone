@@ -30,9 +30,21 @@ public static class PollsApi
             }
             try
             {
-                var titles = await s.Space.TitlesAsync(ct);
+                IReadOnlyDictionary<string, SpaceTitle> titles;
+                try
+                {
+                    titles = await Drives.AnswerAsync(s.Space.TitlesAsync, ct);
+                }
+                catch (TimeoutException e)
+                {
+                    if (s.Space.Known is not { } known)
+                    {
+                        return Error(e.Message, 503);
+                    }
+                    titles = known;   // as it was before the NAS went quiet
+                }
                 var here = Library();
-                return Results.Ok(new { titles = titles.Values.Where(t => t.Size > 0).OrderByDescending(t => t.Size).Select(t => TitleDto(s, here, t)), disks = Stats.Disks(s) });
+                return Results.Ok(new { scanning = await s.Space.ScanningAsync(ct), titles = titles.Values.Where(t => t.Size > 0 || t.Folders != null).OrderByDescending(t => t.Size).Select(t => TitleDto(s, here, t)), disks = await StorageApi.DisksAsync(s, ct) });
             }
             catch (HttpRequestException e)
             {
@@ -159,7 +171,7 @@ public static class PollsApi
     private static object TitleDto(ServerContext s, Dictionary<string, MediaItem> here, SpaceTitle t, int? votes = null)
     {
         var i = here.GetValueOrDefault(t.Id);
-        return new { t.Id, t.Title, t.Year, t.Kind, t.Size, t.Episodes, t.People, t.Midway, t.Plays, t.Last, t.Added, t.Removed, votes, itemId = i?.Id, poster = SocialApi.Poster(s, i?.PosterUrl) };
+        return new { t.Id, t.Title, t.Year, t.Kind, t.Size, t.Episodes, t.People, t.Midway, t.Plays, t.Last, t.Added, t.Removed, t.Folders, votes, itemId = i?.Id, poster = SocialApi.Poster(s, i?.PosterUrl) };
     }
 
     private static object Dto(ServerContext s, Account me, Dictionary<string, MediaItem> here, Poll p)

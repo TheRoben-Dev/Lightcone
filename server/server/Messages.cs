@@ -1,3 +1,4 @@
+using Lightcone.Host.Library;
 using System.Text.Json;
 using Lightcone.Host;
 
@@ -392,6 +393,22 @@ public sealed class Messages
     {
         _all.Remove(key);
         File.Delete(Path.Combine(_dir, key + ".json"));
+    }
+
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            foreach (var (key, chat) in _all.ToList())
+            {
+                if (Renamed.In(chat, ids, Json.Options) is { } next)
+                {
+                    _all[key] = next;
+                    Save(next);
+                }
+            }
+        }
     }
 
     private void Save(Chat c)

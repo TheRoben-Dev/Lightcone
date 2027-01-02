@@ -274,7 +274,21 @@ public sealed class JellyfinAdmin
     public async Task<JsonElement> LibrariesAsync(CancellationToken ct)
     {
         using var doc = await GetAsync("/Library/VirtualFolders", ct);
-        return doc.RootElement.Clone();
+        return Once(doc.RootElement);
+    }
+
+    /// <summary>Jellyfin lists a folder that was added to a library twice two times. Nobody here needs to know.</summary>
+    internal static JsonElement Once(JsonElement libraries)
+    {
+        var all = JsonNode.Parse(libraries.GetRawText())!.AsArray();
+        foreach (var l in all.OfType<JsonObject>())
+        {
+            if (l["Locations"] is JsonArray paths)
+            {
+                l["Locations"] = new JsonArray(paths.Select(p => p?.GetValue<string>()).OfType<string>().DistinctBy(p => p.TrimEnd('/')).Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+            }
+        }
+        return JsonSerializer.SerializeToElement(all);
     }
 
     /// <summary>"movies" or "tvshows".</summary>
@@ -300,12 +314,29 @@ public sealed class JellyfinAdmin
 
     public async Task AddLibraryPathAsync(string name, string path, CancellationToken ct)
     {
+        if (await CountAsync(name, path, ct) > 0)
+        {
+            return;   // Jellyfin would add it a second time
+        }
         using var _ = await SendJsonAsync(HttpMethod.Post, "/Library/VirtualFolders/Paths?refreshLibrary=true", _secrets.ApiKey,
             new { Name = name, PathInfo = new { Path = path } }, ct);
     }
 
+    /// <summary>How many times a folder is in a library.</summary>
+    private async Task<int> CountAsync(string name, string path, CancellationToken ct)
+    {
+        using var doc = await GetAsync("/Library/VirtualFolders", ct);
+        return doc.RootElement.EnumerateArray().Where(l => l.GetProperty("Name").GetString() == name && l.TryGetProperty("Locations", out _))
+            .SelectMany(l => l.GetProperty("Locations").EnumerateArray()).Count(x => x.GetString()?.TrimEnd('/') == path.TrimEnd('/'));
+    }
+
     public async Task RemoveLibraryPathAsync(string name, string path, CancellationToken ct)
     {
+        for (var left = await CountAsync(name, path, ct); left > 1; left--)   // each call takes one of them away
+        {
+            using var __ = await SendJsonAsync(HttpMethod.Delete,
+                $"/Library/VirtualFolders/Paths?name={Uri.EscapeDataString(name)}&path={Uri.EscapeDataString(path)}&refreshLibrary=false", _secrets.ApiKey, null, ct);
+        }
         using var _ = await SendJsonAsync(HttpMethod.Delete,
             $"/Library/VirtualFolders/Paths?name={Uri.EscapeDataString(name)}&path={Uri.EscapeDataString(path)}&refreshLibrary=true", _secrets.ApiKey, null, ct);
     }
@@ -321,9 +352,9 @@ public sealed class JellyfinAdmin
     }
 
     /// <summary>Tells Jellyfin a folder or file changed, so it scans just that (not the whole library).</summary>
-    public async Task MediaUpdatedAsync(IEnumerable<string> paths, CancellationToken ct)
+    public async Task MediaUpdatedAsync(IEnumerable<string> paths, CancellationToken ct, string what = "Created")
     {
-        var updates = paths.Select(p => new { Path = p, UpdateType = "Created" }).ToArray();
+        var updates = paths.Select(p => new { Path = p, UpdateType = what }).ToArray();
         if (updates.Length == 0)
         {
             return;
@@ -415,7 +446,21 @@ public sealed class JellyfinAdmin
             }
         }
         item["LockedFields"] = locked;
-        await SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", item.ToJsonString(), ct);
+        await SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", Writable(item), ct);
+    }
+
+    /// <summary>
+    /// A title the way Jellyfin takes it back. What it works out itself stays out: it ignores that, and its own description of
+    /// the seek bar previews (Trickplay) makes it answer 500, because it can write that type but not read it (10.11).
+    /// </summary>
+    internal static string Writable(JsonObject item)
+    {
+        var copy = (JsonObject)item.DeepClone();
+        foreach (var own in new[] { "Trickplay", "MediaSources", "MediaStreams", "Chapters", "UserData" })
+        {
+            copy.Remove(own);
+        }
+        return copy.ToJsonString();
     }
 
     /// <summary>Searches TMDB/TVDB (through Jellyfin's own providers) for what a title could be.</summary>
@@ -461,6 +506,33 @@ public sealed class JellyfinAdmin
         req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
         using var res = await _http.SendAsync(req, ct);
         res.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>One of an item's pictures as it is kept, or null.</summary>
+    public async Task<(byte[] Data, string Type)?> PictureAsync(string itemId, string type, int index, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Url}/Items/{Uri.EscapeDataString(itemId)}/Images/{Uri.EscapeDataString(type)}/{index}");
+        Auth(req, _secrets.ApiKey);
+        using var res = await _http.SendAsync(req, ct);
+        return res.IsSuccessStatusCode ? (await res.Content.ReadAsByteArrayAsync(ct), res.Content.Headers.ContentType?.MediaType ?? "image/jpeg") : null;
+    }
+
+    public async Task RemovePictureAsync(string itemId, string type, int index, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Delete, $"/Items/{Uri.EscapeDataString(itemId)}/Images/{Uri.EscapeDataString(type)}/{index}", _secrets.ApiKey, null, ct);
+    }
+
+    /// <summary>Everything Jellyfin says about one title, for giving it to another.</summary>
+    public Task SetItemAsync(string id, JsonObject item, CancellationToken ct) => SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", Writable(item), ct);
+
+    public async Task SetUserDataAsync(string userId, string itemId, object data, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, $"/UserItems/{Uri.EscapeDataString(itemId)}/UserData?userId={Uri.EscapeDataString(userId)}", _secrets.ApiKey, data, ct);
+    }
+
+    public async Task AddToCollectionAsync(string collectionId, IEnumerable<string> ids, CancellationToken ct)
+    {
+        using var _ = await SendJsonAsync(HttpMethod.Post, $"/Collections/{Uri.EscapeDataString(collectionId)}/Items?ids={string.Join(',', ids)}", _secrets.ApiKey, null, ct);
     }
 
     public async Task RefreshItemAsync(string itemId, bool replaceAll, CancellationToken ct)
@@ -542,6 +614,34 @@ public sealed class JellyfinAdmin
     {
         using var doc = await GetAsync("/System/Info", ct);
         return doc.RootElement.Clone();
+    }
+
+    public sealed record LibraryScan(bool Running, int Percent, DateTimeOffset? Ended, string? Result)
+    {
+        internal string Id { get; init; } = "";
+        internal bool Stopping { get; init; }
+    }
+
+    /// <summary>The scan of all libraries: whether it runs, how far it is, and how the last one went (completed, failed, cancelled or aborted).</summary>
+    public async Task<LibraryScan> ScanAsync(CancellationToken ct)
+    {
+        foreach (var t in (await TasksAsync(ct)).EnumerateArray().Where(t => t.GetProperty("Key").GetString() == "RefreshLibrary"))
+        {
+            var last = t.TryGetProperty("LastExecutionResult", out var l) && l.ValueKind == JsonValueKind.Object ? l : default;
+            var state = t.GetProperty("State").GetString();
+            return new LibraryScan(state != "Idle", t.TryGetProperty("CurrentProgressPercentage", out var p) && p.ValueKind == JsonValueKind.Number ? (int)p.GetDouble() : 0,
+                last.ValueKind == JsonValueKind.Object && last.TryGetProperty("EndTimeUtc", out var e) && e.TryGetDateTimeOffset(out var at) ? at : null,
+                last.ValueKind == JsonValueKind.Object && last.TryGetProperty("Status", out var s) ? s.GetString()?.ToLowerInvariant() : null) { Id = t.GetProperty("Id").GetString() ?? "", Stopping = state == "Cancelling" };
+        }
+        return new LibraryScan(false, 0, null, null);
+    }
+
+    public async Task StopScanAsync(CancellationToken ct)
+    {
+        if (await ScanAsync(ct) is { Running: true, Id.Length: > 0 } scan)
+        {
+            using var _ = await SendJsonAsync(HttpMethod.Delete, $"/ScheduledTasks/Running/{scan.Id}", _secrets.ApiKey, null, ct);
+        }
     }
 
     public async Task<JsonElement> TasksAsync(CancellationToken ct)

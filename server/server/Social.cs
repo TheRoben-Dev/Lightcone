@@ -1,3 +1,4 @@
+using Lightcone.Host.Library;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Lightcone.Host;
@@ -134,6 +135,18 @@ public sealed class Social
             // Never start empty over it: an empty file would also make every private page public.
             File.Copy(file, file + ".broken", overwrite: true);
             throw new InvalidOperationException($"{file} can't be read ({e.Message}). Restore it, or remove it to start over; a copy is in {file}.broken.");
+        }
+    }
+
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(_data, ids, Json.Options) is { } next)
+            {
+                Save(next);
+            }
         }
     }
 

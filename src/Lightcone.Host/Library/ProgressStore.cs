@@ -124,6 +124,20 @@ public sealed class ProgressStore
         }
     }
 
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(new FileModel(_items, _watched, _watchedAt), ids) is { } m)
+            {
+                (_items, _watched, _watchedAt) = (m.Items, m.Watched, m.WatchedAt ?? new());
+                _version++;
+                Save();
+            }
+        }
+    }
+
     private void Save()
     {
         try

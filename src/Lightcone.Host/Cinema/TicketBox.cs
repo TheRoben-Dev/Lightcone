@@ -171,6 +171,21 @@ public sealed class TicketBox
         new(item.Id, item.Title, item.Year, item.PosterUrl, when, item.Duration, SeatFor(item.Id, when), number,
             Genre: item.Genres.FirstOrDefault(), Director: item.Directors.FirstOrDefault());
 
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(_state, ids) is not { } next)
+            {
+                return;
+            }
+            _state = next;
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
     /// <summary>Puts stars on a movie's latest stub (0 = none).</summary>
     public void Rate(string itemId, int stars)
     {

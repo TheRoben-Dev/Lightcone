@@ -1,3 +1,4 @@
+using Lightcone.Host.Library;
 using System.Text.Json;
 
 namespace Lightcone.Web;
@@ -148,6 +149,23 @@ public sealed class Notices
                     .Where(n => n.People.Count > 0 || n.Kind is "ready" or "declined" or "upload" or "poll" or "pollsoon" or "fixed" or "checkup").ToList();
             }
             Save();
+        }
+    }
+
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(_all, ids, Json.Options) is { } next)
+            {
+                _all.Clear();
+                foreach (var (k, v) in next)
+                {
+                    _all[k] = v;
+                }
+                Save();
+            }
         }
     }
 

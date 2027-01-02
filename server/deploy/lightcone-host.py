@@ -6,7 +6,8 @@ container. It asks this helper over a Unix socket instead: one JSON line in, one
 one request per connection. Every input is checked against a strict pattern before it reaches a
 command line or a file, and the socket is only reachable by the `lightcone` group.
 
-Commands: status, mounts.list, mounts.add, mounts.remove, samba.status, samba.enable,
+Commands: status, mounts.list, mounts.add, mounts.remove, mounts.mode,
+mounts.reconnect, storage.origin, samba.status, samba.enable,
 samba.disable, folders.list, folders.check, folders.add, folders.remove, folders.grant,
 folders.unlock, update.
 Also from a shell as root: lightcone-host.py add-folder|grant <path> (what `lightcone-server
@@ -23,9 +24,10 @@ import socketserver
 import stat
 import subprocess
 import sys
+import threading
 import urllib.request
 
-VERSION = "4"
+VERSION = "6"
 SOCKET = os.environ.get("LIGHTCONE_HOST_SOCKET", "/run/lightcone/host.sock")
 INSTALL = os.environ.get("LIGHTCONE_INSTALL_DIR", "/opt/lightcone-server")
 ETC = "/etc/lightcone"
@@ -165,19 +167,19 @@ def mounts_add(req):
         with os.fdopen(fd, "w") as f:
             f.write(f"username={user}\npassword={password}\n")
         what = "//" + server + "/" + share
-        options = f"credentials={creds},uid={uid},gid={gid},file_mode=0664,dir_mode=2775,iocharset=utf8,_netdev,nofail,x-systemd.mount-timeout=20"
+        options = f"credentials={creds},uid={uid},gid={gid},file_mode=0664,dir_mode=02775,iocharset=utf8,_netdev,nofail,x-systemd.mount-timeout=20"
         fstype = "cifs"
     else:
         apt_install("nfs-common")
         what = server + ":" + share
-        options = "_netdev,nofail,x-systemd.mount-timeout=20,soft,timeo=150"
+        options = "_netdev,nofail,x-systemd.mount-timeout=20,hard,timeo=600"
         fstype = "nfs"
     if read_only:
         options += ",ro"
 
     unit = unit_name(point)
-    # systemd unit values: escape what could be read as a specifier or line break.
-    what_esc = what.replace("%", "%%").replace(" ", "\\x20")
+    # systemd takes What= as it stands, spaces too; only % means something to it.
+    what_esc = what.replace("%", "%%")
     with open(os.path.join("/etc/systemd/system", unit), "w") as f:
         f.write(f"""# Added by Lightcone Server ({name}). Remove it from Server > Storage in the web app.
 [Unit]
@@ -202,15 +204,176 @@ WantedBy=remote-fs.target
     if p.returncode != 0 or run("systemctl", "is-active", unit, check=False).stdout.strip() != "active":
         log = run("journalctl", "-u", unit, "-n", "5", "--no-pager", "-o", "cat", check=False).stdout.strip().splitlines()
         mounts_remove({"name": name})
-        hint = log[-1] if log else "the share didn't mount"
-        if "Permission denied" in hint or "error(13)" in hint:
-            hint = "The NAS refused the username or password."
-        elif "No such file" in hint or "error(2)" in hint:
-            hint = "The NAS has no share by that name."
-        elif "Host is down" in hint or "error(112)" in hint or "timed out" in hint:
-            hint = "The NAS didn't answer. Check the address and that it's on."
-        raise Refused(hint)
+        raise Refused(mount_hint(log))
     return {"path": point}
+
+
+def mount_hint(log):
+    """The last line mount wrote, in words where it's a usual one."""
+    hint = "\n".join(log)
+    if "Permission denied" in hint or "error(13)" in hint:
+        return "The NAS refused the username or password."
+    if "No such file" in hint or "error(2)" in hint:
+        return "The NAS has no share by that name."
+    if "Host is down" in hint or "error(112)" in hint or "timed out" in hint:
+        return "The NAS didn't answer. Check the address and that it's on."
+    told = [ln for ln in log if ln.startswith("mount")]
+    return (told or log or ["The share didn't connect."])[-1]
+
+
+def mounted(point):
+    """Asks Linux, not the share: looking at a share whose NAS is off can hang."""
+    return any(t == point for t, _, _ in host_mounts())
+
+
+MOUNTING = threading.Lock()
+
+
+def our_share(req):
+    """Name, mount point, unit and details of a share connected under Storage."""
+    name = str(req.get("name", "")).lower()
+    meta = os.path.join(ETC, "mounts", name + ".json")
+    if not NAME.match(name) or not os.path.exists(meta):
+        raise Refused("That share wasn't connected under Storage.")
+    with open(meta) as f:
+        details = json.load(f)
+    point = os.path.join(MOUNT_ROOT, name)
+    return point, unit_name(point), meta, details
+
+
+def mended(unit_text):
+    """Shares connected before helper version 5 have a mode without the 0 that makes it octal, which shut Lightcone out.
+    NFS shares from before version 6 gave up on a busy NAS after a while and lost what was being written."""
+    return re.sub(r"\bsoft,timeo=150\b", "hard,timeo=600", re.sub(r"\bdir_mode=2775\b", "dir_mode=02775", unit_text))
+
+
+def put_unit(path, text):
+    with open(path + ".tmp", "w") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+    run("systemctl", "daemon-reload")
+
+
+def start_share(point, unit):
+    """Mounts it; None when that worked, else why not."""
+    run("systemctl", "reset-failed", unit, check=False)
+    p = run("systemctl", "start", unit, check=False, timeout=60)
+    if p.returncode == 0 and mounted(point):
+        return None
+    return mount_hint(run("journalctl", "-u", unit, "-n", "5", "--no-pager", "-o", "cat", check=False).stdout.strip().splitlines())
+
+
+def mounts_mode(req):
+    """Connects a share again with or without write access. It's a new mount, not a remount: the
+    containers' copies of a mount keep their read-only flag when the host remounts it."""
+    with MOUNTING:
+        point, unit, meta, details = our_share(req)
+        read_only = bool(req.get("readOnly", False))
+        path = os.path.join("/etc/systemd/system", unit)
+        with open(path) as f:
+            before = mended(f.read())
+        line = re.search(r"^Options=(.*)$", before, re.M)
+        if not line:
+            raise Refused("That share's settings can't be read. Disconnect it and connect it again.")
+        options = [o for o in line.group(1).split(",") if o not in ("ro", "rw")] + (["ro"] if read_only else [])
+        after = before[:line.start(1)] + ",".join(options) + before[line.end(1):]
+
+        run("systemctl", "stop", unit, check=False, timeout=60)
+        if mounted(point):
+            run("systemctl", "start", unit, check=False, timeout=60)
+            raise Refused("Something is using the share right now. Stop what's playing from it, wait for uploads to finish, and try again.")
+
+        put_unit(path, after)
+        why = start_share(point, unit)
+        if why:
+            put_unit(path, before)
+            back = start_share(point, unit)
+            raise Refused(why + (" It's connected again as it was." if back is None else " It couldn't be connected the old way either; check the NAS and press Reconnect."))
+        details["readOnly"] = read_only
+        with open(meta, "w") as f:
+            json.dump(details, f)
+    return {"path": point, "readOnly": read_only}
+
+
+def mounts_reconnect(req):
+    with MOUNTING:
+        point, unit, _, _ = our_share(req)
+        try:
+            run("systemctl", "stop", unit, check=False, timeout=45)
+        except subprocess.TimeoutExpired:
+            pass
+        if mounted(point):   # a NAS that went away holds on; let go of it without asking
+            run("umount", "-l", point, check=False, timeout=30)
+        path = os.path.join("/etc/systemd/system", unit)
+        with open(path) as f:
+            text = f.read()
+        if mended(text) != text:
+            put_unit(path, mended(text))
+        why = start_share(point, unit)
+        if why:
+            raise Refused(why)
+    return {"path": point}
+
+
+# ------------------------------------------------------------------ where a mount comes from
+
+def unescape(s):
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+
+
+def host_mounts():
+    """[(mount point, file system, read only)] on the host, in the order they were made."""
+    out = []
+    with open("/proc/self/mountinfo") as f:
+        for line in f:
+            left, _, right = line.partition(" - ")
+            a, b = left.split(" "), right.rstrip("\n").split(" ")
+            if len(a) > 5 and len(b) > 1:
+                ro = "ro" in a[5].split(",") or len(b) > 2 and "ro" in b[2].split(",")
+                out.append((unescape(a[4]), b[0], ro))
+    return out
+
+
+def fstab():
+    """{mount point: options}, passwords left out."""
+    out = {}
+    try:
+        with open("/etc/fstab") as f:
+            for line in f:
+                p = line.split()
+                if len(p) >= 4 and not p[0].startswith("#") and p[1].startswith("/"):
+                    out[os.path.normpath(unescape(p[1]))] = ",".join(
+                        o.split("=")[0] + "=…" if o.split("=")[0] in ("password", "pass", "password2") else o for o in p[3].split(","))
+    except OSError:
+        pass
+    return out
+
+
+def storage_origin(req):
+    """For each path: the mount it's on, or the one that should be there, and what set it up. Never
+    touches the paths themselves, which could hang on a NAS that is off."""
+    paths = [os.path.normpath(p) for p in req.get("paths") or [] if isinstance(p, str) and LOCAL_PATH.match(p)][:200]
+    mounts, table = host_mounts(), fstab()
+    live = {t: (fs, ro) for t, fs, ro in mounts if fs != "autofs"}   # the last one on a place is on top
+    auto = {t for t, fs, _ in mounts if fs == "autofs"}
+    ours = {m["path"]: m for m in mounts_list({})["mounts"]}
+    out = {}
+    for path in paths:
+        target = max((t for t in live if under(path, t)), key=len, default="/")
+        gone = max((t for t in list(ours) + list(table) if under(path, t) and t not in live and t not in auto and len(t) > len(target)), key=len, default=None)
+        at = gone or target
+        o = {"target": at, "mounted": gone is None, "readOnly": gone is None and live.get(at, ("", False))[1], "by": "other"}
+        if at in ours:
+            o.update(by="lightcone", name=ours[at]["name"])
+        elif at in table:
+            o.update(by="fstab", options=table[at])
+        elif at != "/":
+            unit = unit_name(at)
+            source = run("systemctl", "show", "-p", "FragmentPath", "--value", unit, check=False).stdout.strip()
+            if source.startswith(("/etc/systemd/system/", "/usr/lib/systemd/system/", "/lib/systemd/system/")):
+                o.update(by="unit", unit=unit)
+        out[path] = o
+    return {"paths": out, "addresses": [a["address"] for a in lan_addresses()]}
 
 
 def mounts_remove(req):
@@ -389,8 +552,8 @@ def recreate_later():
         "/usr/local/bin/lightcone-server", "apply-compose", check=False)
 
 
-def grant(path):
-    """Read access for lightcone-media: ACLs on the folder (and new files in it), x on its parents."""
+def grant(path, write=False):
+    """Read access (and write access, when asked) for lightcone-media: ACLs on the folder and new files in it, x on its parents."""
     kind = fs_type(path)
     if kind in NETWORK_FS:
         raise Refused("That folder is on a network share. Connect the share under Storage instead; its permissions come from the NAS.")
@@ -402,7 +565,8 @@ def grant(path):
         apt_install("acl")
     _, gid = ids()
     g = f"g:{gid}"
-    p = run("setfacl", "-R", "-m", f"{g}:rX", "-m", f"d:{g}:rX", path, timeout=3600, check=False)
+    may = "rwX" if write else "rX"
+    p = run("setfacl", "-R", "-P", "-m", f"{g}:{may}", "-m", f"d:{g}:{may}", path, timeout=3600, check=False)
     if p.returncode != 0:
         last = ((p.stderr or "").strip().splitlines() or ["setfacl failed"])[-1]
         raise Refused(f"Couldn't change access on {path} ({kind}): {last}")
@@ -482,7 +646,13 @@ def folders_remove(req):
 
 def folders_grant(req):
     path = clean_path(req.get("path"))
-    return {"path": path, "readable": grant(path)}
+    write = bool(req.get("write", False))
+    if write:
+        if not visible(path) or path in STACK_ROOTS or path == MOUNT_ROOT:
+            raise Refused(f"{path} isn't inside a folder shared with Lightcone Server.")
+        if any(t != path and under(t, path) for t, _, _ in host_mounts()):
+            raise Refused(f"Another disk or share is mounted inside {path}. Use the folders on it one by one.")
+    return {"path": path, "readable": grant(path, write)}
 
 
 def folders_unlock(req):
@@ -661,6 +831,9 @@ COMMANDS = {
     "mounts.list": mounts_list,
     "mounts.add": mounts_add,
     "mounts.remove": mounts_remove,
+    "mounts.mode": mounts_mode,
+    "mounts.reconnect": mounts_reconnect,
+    "storage.origin": storage_origin,
     "samba.status": samba_status,
     "samba.enable": samba_enable,
     "samba.disable": samba_disable,

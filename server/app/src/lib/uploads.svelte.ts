@@ -13,6 +13,14 @@ export interface UploadTarget {
   tvshows?: string | null;
 }
 
+/** The one place uploads go, set by an admin under Settings, Storage. */
+export interface UploadHome {
+  folder: string; movies: string; shows: string;
+  state: 'ok' | 'offline' | 'gone' | 'readonly'; text?: string | null;
+  canMovies: boolean; canShows: boolean;
+  free?: number | null; total?: number | null; network: boolean; systemDisk: boolean;
+}
+
 export type UploadState = 'queued' | 'uploading' | 'paused' | 'done' | 'failed';
 
 export interface Upload {

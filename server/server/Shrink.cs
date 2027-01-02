@@ -108,7 +108,7 @@ public sealed class Shrinker
         }
         try
         {
-            return new FileInfo(path) is { Exists: true } f ? f.Length : null;
+            return !Drives.Away(path) && new FileInfo(path) is { Exists: true } f ? f.Length : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -217,6 +217,21 @@ public sealed class Shrinker
         lock (_gate)
         {
             _jobs.RemoveAll(j => !j.Open);
+            Save();
+        }
+    }
+
+    /// <summary>Files have other places and ids now.</summary>
+    public void Moved(Func<string, string> place, IReadOnlyDictionary<string, string> ids)
+    {
+        string Id(string id) => ids.GetValueOrDefault(id, id);
+        lock (_gate)
+        {
+            for (var i = 0; i < _jobs.Count; i++)
+            {
+                var j = _jobs[i];
+                _jobs[i] = j with { Path = place(j.Path), TitleId = Id(j.TitleId), ItemId = Id(j.ItemId), VersionId = Id(j.VersionId) };
+            }
             Save();
         }
     }
@@ -374,11 +389,14 @@ public sealed class Shrinker
         var hdr = _encoder == "cpu" && facts.Transfer == "smpte2084" ? await HdrAsync(job.Path, ct) : null;
         var source = await StreamsAsync(job.Path, ct);
         var made = false;
+        // ffmpeg doesn't say so when the last of it gets lost on the way to a NAS, but whoever has the file open is told.
+        // So it's open here from before the first byte, and what is written gets confirmed all along.
+        using var kept = File.OpenHandle(part, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
         // The graphics chip can't read every format it can write: then the processor reads and the chip writes.
         foreach (var hwRead in _encoder == "vaapi" && !facts.Interlaced ? new[] { true, false } : [false])
         {
             _progress = 0;
-            var (code, err) = await RunAsync(Args(job.Path, part, facts, plan, source, _encoder, hwRead, hdr), facts.Duration, 0, 0.85, ct);
+            var (code, err) = await KeepingAsync(kept, RunAsync(Args(job.Path, part, facts, plan, source, _encoder, hwRead, hdr), facts.Duration, 0, 0.85, ct), ct);
             if (made = code == 0)
             {
                 break;
@@ -394,6 +412,8 @@ public sealed class Shrinker
         {
             return;
         }
+        Arrived(kept);
+        Steady.Forget(kept);   // the checks look at what is on the disk, not at what Linux remembers
         await CheckAsync(job.Path, part, facts, plan, source, ct);
         var after = new FileInfo(part).Length;
         if (after > size * (1 - LeastSaving))
@@ -401,10 +421,7 @@ public sealed class Shrinker
             throw new Left("The smaller copy wouldn’t save enough to be worth it.");
         }
         _world.Own(part);
-        using (var f = new FileStream(part, FileMode.Open, FileAccess.ReadWrite))
-        {
-            f.Flush(flushToDisk: true);   // all of it is on the disk before the original goes
-        }
+        Arrived(kept);   // all of it is on the disk before the original goes
 
         lock (_gate)
         {
@@ -844,6 +861,38 @@ public sealed class Shrinker
             over.Cancel();
             await manners;
         }
+    }
+
+    private static void Arrived(Microsoft.Win32.SafeHandles.SafeFileHandle part)
+    {
+        try
+        {
+            Steady.Confirm(part);
+        }
+        catch (IOException e)
+        {
+            AppLog.Warn($"shrink: writing the copy: {e.Message}");
+            throw new Failed($"The smaller copy didn’t get to the disk or NAS whole ({e.Message}), so the original was kept. If it’s on a NAS, Settings › Storage shows if its connection can lose data.");
+        }
+    }
+
+    /// <summary>Has the disk or NAS confirm what ffmpeg wrote every few seconds, so that it never piles up.</summary>
+    private static async Task<(int Code, string Error)> KeepingAsync(Microsoft.Win32.SafeHandles.SafeFileHandle part, Task<(int Code, string Error)> work, CancellationToken ct)
+    {
+        var lost = (Failed?)null;
+        while (await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(3), CancellationToken.None)) != work)
+        {
+            try
+            {
+                await Task.Run(() => Arrived(part), CancellationToken.None);
+            }
+            catch (Failed e)
+            {
+                lost ??= e;   // no use going on, but ffmpeg ends by itself and leaves nothing half open
+            }
+        }
+        var done = await work;
+        return lost != null ? throw lost : done;
     }
 
     private async Task StepAsideAsync(Process p, CancellationToken over)

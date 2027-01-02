@@ -227,7 +227,7 @@ public sealed class Clips
     public bool Enabled => Settings is { Enabled: true, Folder.Length: > 0 };
 
     /// <summary>Converting right now, or an upload moved in the last minute: not the time for an update.</summary>
-    public bool Busy => !_progress.IsEmpty || _uploads.Values.Any(u => File.Exists(PartPath(u)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(PartPath(u)) < TimeSpan.FromMinutes(1));
+    public bool Busy => !_progress.IsEmpty || _uploads.Values.Any(u => Drives.File(PartPath(u)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(PartPath(u)) < TimeSpan.FromMinutes(1));
 
     public IReadOnlyList<Clip> All
     {
@@ -330,7 +330,7 @@ public sealed class Clips
     /// The clips folder is really there. A NAS share that isn't mounted leaves an empty folder behind;
     /// without this check clips would land on the system disk under it.
     /// </summary>
-    public static bool Online(string root) => Directory.Exists(Path.Combine(root, MetaName, "parts"));
+    public static bool Online(string root) => !Drives.Away(root) && Directory.Exists(Path.Combine(root, MetaName, "parts"));
 
     /// <summary>Bytes used: originals, playback copies and deleted clips still kept.</summary>
     public long Used() => All.Sum(c => c.Size + c.CopySize);
@@ -385,7 +385,7 @@ public sealed class Clips
                     Description = b.Description == null ? x.Description : Clean(b.Description, 2000),
                 }));
             }
-            if (_uploads.Values.FirstOrDefault(u => u.AccountId == who.Id && u.Body.ClientId == clientId && u.Body.Size == b.Size && File.Exists(PartPath(u))) is { } going)
+            if (_uploads.Values.FirstOrDefault(u => u.AccountId == who.Id && u.Body.ClientId == clientId && u.Body.Size == b.Size && Drives.File(PartPath(u))) is { } going)
             {
                 // Private or public, and the caption, can still change while the file is on its way.
                 var hide = b.Private ?? going.Body.Private;
@@ -419,6 +419,7 @@ public sealed class Clips
             try
             {
                 File.Create(PartPath(up)).Dispose();
+                _arriving.Started(PartPath(up));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -432,7 +433,9 @@ public sealed class Clips
 
     public ClipUpload? Upload(string id) => _uploads.TryGetValue(id, out var u) ? u : null;
 
-    public long Offset(ClipUpload u) => new FileInfo(PartPath(u)) is { Exists: true } f ? f.Length : 0;
+    private readonly Arriving _arriving = new();
+
+    public long Offset(ClipUpload u) => Drives.Away(u.Root) ? 0 : _arriving.Offset(PartPath(u));
 
     /// <summary>Appends a piece at the given offset. Answers with the offset the server is really at, and the clip once complete.</summary>
     public async Task<(long Offset, Clip? Clip)> AppendAsync(ClipUpload u, long offset, Stream body, CancellationToken ct)
@@ -455,18 +458,7 @@ public sealed class Clips
             var have = Offset(u);
             if (offset == have && have < u.Body.Size)
             {
-                await using var fs = new FileStream(PartPath(u), FileMode.Append, FileAccess.Write, FileShare.Read, 1 << 20, useAsync: true);
-                var buf = new byte[1 << 20];
-                int n;
-                while ((n = await body.ReadAsync(buf, ct)) > 0)
-                {
-                    if (have + n > u.Body.Size)
-                    {
-                        throw new ClipException("More data than the clip's size.");
-                    }
-                    await fs.WriteAsync(buf.AsMemory(0, n), ct);
-                    have += n;
-                }
+                have = await _arriving.AppendAsync(PartPath(u), offset, u.Body.Size, body, () => new ClipException("More data than the clip's size."), ct);
             }
             // The sender may have changed its mind about private or public while this piece arrived.
             return have < u.Body.Size ? (have, null) : (have, Finish(Upload(u.Id) ?? u));
@@ -494,6 +486,7 @@ public sealed class Clips
 
     private void Forget(ClipUpload u)
     {
+        _arriving.Gone(PartPath(u));
         _uploads.TryRemove(u.Id, out _);
         _locks.TryRemove(u.Id, out _);
         TryDelete(UploadMeta(u.Id));

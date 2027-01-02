@@ -103,6 +103,20 @@ public sealed class Reports
         }
     }
 
+    /// <summary>Titles have other ids now (see <see cref="Renamed"/>).</summary>
+    public void Rename(IReadOnlyDictionary<string, string> ids)
+    {
+        lock (_gate)
+        {
+            if (Renamed.In(_all, ids, Json.Options) is { } next)
+            {
+                _all.Clear();
+                _all.AddRange(next);
+                Save();
+            }
+        }
+    }
+
     private void Save() => Json.Save(_file, _all);
 }
 

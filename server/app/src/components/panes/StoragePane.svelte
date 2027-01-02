@@ -8,12 +8,16 @@
   import Icon from '../Icon.svelte';
   import Sheet from '../Sheet.svelte';
   import Toggle from '../Toggle.svelte';
+  import { filesAt } from '../../lib/storage';
+  import StorageAccess from '../StorageAccess.svelte';
+  import UploadPlace from '../UploadPlace.svelte';
   import FolderPicker from '../FolderPicker.svelte';
 
   type Mount = { name: string; kind: 'smb' | 'nfs'; server: string; share: string; path: string; readOnly: boolean; state: string; free?: number | null };
   type Samba = { installed: boolean; enabled: boolean; active: boolean; share: string; user: string };
 
   let mounts = $state<Mount[] | null>(null);
+  let own = $state<{ path: string; source: string; kind: string; readOnly: boolean }[]>([]);
   let samba = $state<Samba | null>(null);
   let folders = $state<{ path: string; exists: boolean; readable: boolean }[]>([]);
   let helperError = $state('');
@@ -22,6 +26,7 @@
   let picking = $state(false);
 
   async function load() {
+    get<typeof own>('/api/admin/storage/shares').then((r) => (own = r), () => {});
     try {
       mounts = (await get<{ mounts: Mount[] }>('/api/admin/mounts')).mounts;
       samba = await get<Samba>('/api/admin/samba');
@@ -107,6 +112,12 @@
     <div transition:fold class="group panel padded"><p class="err">{helperError}</p><p class="dim small">NAS shares and the Inbox share need the host helper that install.sh sets up. Check it with <code>lightcone-server status</code>.</p></div>
   {/if}
 
+  <h3>Uploads</h3>
+  <UploadPlace />
+
+  <h3>Access</h3>
+  <StorageAccess onchange={load} />
+
   <h3>NAS and network shares</h3>
   <div class="group panel">
     {#each mounts ?? [] as m (m.name)}
@@ -117,6 +128,16 @@
           <span class="dim small">{m.kind === 'smb' ? `\\\\${m.server}\\${m.share}` : `${m.server}:${m.share}`} → {m.path}{m.free ? ` · ${fmtBytes(m.free)} free` : ''}</span>
         </span>
         <button class="btn ghost small" onclick={() => removeMount(m)}>Disconnect</button>
+      </div>
+    {/each}
+    {#each own as m (m.path)}
+      <div transition:fold class="srow">
+        <span class="ico"><Icon name="wifi" size={18} /></span>
+        <span class="stext">
+          <span translate="no">{m.path} {#if m.readOnly}<span transition:fold class="tag">Read only</span>{/if}</span>
+          <span class="dim small">{m.kind === 'smb' ? m.source.replaceAll('/', '\\') : m.source} · mounted by the server itself</span>
+        </span>
+        <button class="btn ghost small" onclick={() => app.navigate(filesAt(m.path))}>Look inside</button>
       </div>
     {/each}
     <button class="srow" onclick={() => (form = { kind: 'smb', server: '', share: '', name: '', username: '', password: '', readOnly: true })} disabled={!!helperError}>
@@ -186,7 +207,7 @@
         </div>
       {/if}
       <label class="field"><span class="dim">Name on this server</span><input class="input" bind:value={form.name} placeholder="nas-media" maxlength="32" autocapitalize="off" spellcheck="false" required /></label>
-      <Toggle label="Read only" hint="Recommended for media you already sort yourself. Turn off so uploads and fixes can write to the NAS." checked={form.readOnly} onchange={(v) => (form!.readOnly = v)} />
+      <Toggle label="Read only" hint="Recommended for media you already sort yourself. Turn it off for uploads, deleting and shrinking on the NAS. You can change it later under Access." checked={form.readOnly} onchange={(v) => (form!.readOnly = v)} />
       <button class="btn primary" disabled={adding || !form.server || !form.share || !form.name}>{adding ? 'Connecting… (can take a minute the first time)' : 'Connect'}</button>
     </form>
   {/if}
