@@ -60,7 +60,6 @@ export interface ItemPage {
   series?: Item[] | null;
   markers?: Marker[] | null;
   canCast?: boolean;
-  canDownload?: boolean;
   /** "Previously": the episode before this one, when the show rested for a while. */
   recap?: { episode: Item; last?: string | null } | null;
   trivia?: Record<string, unknown> | null;
