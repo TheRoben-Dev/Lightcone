@@ -14,6 +14,9 @@ public static class AppLog
 
     public static string? FilePath { get; private set; }
 
+    /// <summary>Gets every line too, for example to show them in a container's log.</summary>
+    public static Action<string>? Echo { get; set; }
+
     public static void Open(string dir)
     {
         lock (Gate)
@@ -59,6 +62,7 @@ public static class AppLog
     private static void Write(string level, string message)
     {
         message = Scrub(message);
+        Echo?.Invoke($"{level} {message}");
         lock (Gate)
         {
             try

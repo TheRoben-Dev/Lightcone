@@ -419,6 +419,16 @@ now="$(fixit "$SHARE" reconnect)"; [ "$(place "$now" "$SHARE")" = "readonly shar
 grep -q '^Options=.*,ro$' /etc/systemd/system/mnt-lightcone-ci*.mount || fail "the unit isn't read-only again"
 fixit "$SHARE" share-write >/dev/null
 
+step "The library scan: how far it is, when it ended, and stopping it"
+[ "$(fcode "$URL/api/admin/scan")" = 403 ] || fail "a member could see the scan"
+scan() { api "${1:-GET}" /api/admin/scan | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["running"], s["result"], bool(s["ended"]))'; }
+for _ in $(seq 1 90); do [ "$(scan | cut -d" " -f1)" = False ] && break; sleep 2; done
+api POST /api/admin/scan >/dev/null || fail "a scan didn't start"
+scan DELETE; for _ in $(seq 1 60); do now="$(scan)"; [ "${now%% *}" = False ] && break; sleep 1; done
+case "$now" in "False cancelled True"|"False completed True") ;; *) fail "after stopping the scan: $now" ;; esac
+api POST /api/admin/scan >/dev/null; sleep 2; for _ in $(seq 1 90); do now="$(scan)"; [ "${now%% *}" = False ] && break; sleep 2; done
+[ "$now" = "False completed True" ] || fail "a whole scan ended as: $now"
+
 step "A folder that is in a library twice, and a share the server mounts itself"
 jf() { docker exec lightcone-jellyfin curl -fsS -H "X-Emby-Token: $jkey" -H 'content-type: application/json' "$@"; }
 jf -X POST "http://127.0.0.1:8096/Library/VirtualFolders/Paths?refreshLibrary=false" -d "{\"Name\":\"Movies\",\"PathInfo\":{\"Path\":\"$LOCAL\"}}"
@@ -503,6 +513,10 @@ movie() { api POST /api/refresh >/dev/null || true; api GET /api/library/movie |
 moved() { for _ in $(seq 1 120); do state="$(api GET /api/admin/moves | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"][-1]; print(j["state"], j["error"] or j["note"] or "")')"; case "$state" in done*|failed*|cancelled*) break ;; esac; sleep 2; done; [ "$state" = "done " ] || { api GET /api/admin/moves; fail "moving ended as: $state"; }; }
 disk() { api GET /api/admin/health | python3 -c 'import json,sys; d=next((d for d in json.load(sys.stdin)["disks"] if d["path"]==sys.argv[1]), None); print(d and (d["online"], d["free"]>0, d["network"]))' /mnt/lightcone/ci-nas; }
 echo "text that belongs to it" >"$LOCAL/Heavy Testreel (2015)/Heavy Testreel (2015).en.srt"; sum="$(sha256sum <"$big")"
+# Seek bar previews: Jellyfin can't read its own description of them back.
+task="$(jf http://127.0.0.1:8096/ScheduledTasks | python3 -c 'import json,sys; print(next(t["Id"] for t in json.load(sys.stdin) if t["Key"]=="RefreshTrickplayImages"))')"; jf -X POST "http://127.0.0.1:8096/ScheduledTasks/Running/$task"
+for _ in $(seq 1 90); do sleep 2; jf "http://127.0.0.1:8096/ScheduledTasks/$task" | grep -q '"State":"Idle"' && break; done
+jf "http://127.0.0.1:8096/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Trickplay" | python3 -c 'import json,sys; assert next(i for i in json.load(sys.stdin)["Items"] if "Heavy" in i["Name"]).get("Trickplay")' || fail "the film has no seek bar previews to test with"
 was="$(movie Heavy)"; [ "${was#* }" = True ] || fail "the film to move isn't there or isn't watched: $was"
 [ "$(fcode "$URL/api/admin/moves")" = 403 ] || fail "a member could see what is moved"
 api POST /api/admin/moves/plan -d "{\"titles\":[\"$(echo "${was% *}" | sed 's/.*://')\"]}"; echo

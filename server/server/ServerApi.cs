@@ -805,15 +805,40 @@ public static class ServerApi
             return Results.Ok();
         });
 
+        object Scan(JellyfinAdmin.LibraryScan x) => new { x.Running, x.Percent, x.Stopping, x.Ended, x.Result, moving = c.Mover.Jobs.Any(j => j.State == "settling") };
+        app.MapGet("/api/admin/scan", async (CancellationToken ct) => Results.Ok(Scan(await c.Jellyfin.ScanAsync(ct))));
+
         app.MapPost("/api/admin/scan", async (CancellationToken ct) =>
         {
             await c.Jellyfin.ScanAllAsync(ct);
             _ = Task.Run(async () =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(40));
-                c.Households.RefreshAll();
+                // What it finds shows up along the way, and the rest when it's done.
+                for (var n = 0; n < 360; n++)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(40));
+                    c.Households.RefreshAll();
+                    try
+                    {
+                        if (!(await c.Jellyfin.ScanAsync(CancellationToken.None)).Running)
+                        {
+                            break;
+                        }
+                    }
+                    catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+                    {
+                        break;
+                    }
+                }
             });
             return Results.Ok();
+        });
+
+        app.MapDelete("/api/admin/scan", async (CancellationToken ct) =>
+        {
+            await c.Jellyfin.StopScanAsync(ct);
+            AppLog.Info("server: the library scan was stopped by hand");
+            return Results.Ok(Scan(await c.Jellyfin.ScanAsync(ct)));
         });
 
         // ---- folder picker (only inside the folders the installer shared with both containers)

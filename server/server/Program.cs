@@ -31,6 +31,7 @@ if (args is ["version", ..] or ["--version", ..])
     return 0;
 }
 
+AppLog.Echo = Console.WriteLine;   // docker logs lightcone-server
 AppLog.Open(opts.LogsDir);
 var http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), AutomaticDecompression = System.Net.DecompressionMethods.All })
 {

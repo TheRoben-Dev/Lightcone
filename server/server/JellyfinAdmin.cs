@@ -446,7 +446,21 @@ public sealed class JellyfinAdmin
             }
         }
         item["LockedFields"] = locked;
-        await SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", item.ToJsonString(), ct);
+        await SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", Writable(item), ct);
+    }
+
+    /// <summary>
+    /// A title the way Jellyfin takes it back. What it works out itself stays out: it ignores that, and its own description of
+    /// the seek bar previews (Trickplay) makes it answer 500, because it can write that type but not read it (10.11).
+    /// </summary>
+    internal static string Writable(JsonObject item)
+    {
+        var copy = (JsonObject)item.DeepClone();
+        foreach (var own in new[] { "Trickplay", "MediaSources", "MediaStreams", "Chapters", "UserData" })
+        {
+            copy.Remove(own);
+        }
+        return copy.ToJsonString();
     }
 
     /// <summary>Searches TMDB/TVDB (through Jellyfin's own providers) for what a title could be.</summary>
@@ -509,7 +523,7 @@ public sealed class JellyfinAdmin
     }
 
     /// <summary>Everything Jellyfin says about one title, for giving it to another.</summary>
-    public Task SetItemAsync(string id, JsonObject item, CancellationToken ct) => SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", item.ToJsonString(), ct);
+    public Task SetItemAsync(string id, JsonObject item, CancellationToken ct) => SendRawAsync(HttpMethod.Post, $"/Items/{Uri.EscapeDataString(id)}", Writable(item), ct);
 
     public async Task SetUserDataAsync(string userId, string itemId, object data, CancellationToken ct)
     {
@@ -600,6 +614,34 @@ public sealed class JellyfinAdmin
     {
         using var doc = await GetAsync("/System/Info", ct);
         return doc.RootElement.Clone();
+    }
+
+    public sealed record LibraryScan(bool Running, int Percent, DateTimeOffset? Ended, string? Result)
+    {
+        internal string Id { get; init; } = "";
+        internal bool Stopping { get; init; }
+    }
+
+    /// <summary>The scan of all libraries: whether it runs, how far it is, and how the last one went (completed, failed, cancelled or aborted).</summary>
+    public async Task<LibraryScan> ScanAsync(CancellationToken ct)
+    {
+        foreach (var t in (await TasksAsync(ct)).EnumerateArray().Where(t => t.GetProperty("Key").GetString() == "RefreshLibrary"))
+        {
+            var last = t.TryGetProperty("LastExecutionResult", out var l) && l.ValueKind == JsonValueKind.Object ? l : default;
+            var state = t.GetProperty("State").GetString();
+            return new LibraryScan(state != "Idle", t.TryGetProperty("CurrentProgressPercentage", out var p) && p.ValueKind == JsonValueKind.Number ? (int)p.GetDouble() : 0,
+                last.ValueKind == JsonValueKind.Object && last.TryGetProperty("EndTimeUtc", out var e) && e.TryGetDateTimeOffset(out var at) ? at : null,
+                last.ValueKind == JsonValueKind.Object && last.TryGetProperty("Status", out var s) ? s.GetString()?.ToLowerInvariant() : null) { Id = t.GetProperty("Id").GetString() ?? "", Stopping = state == "Cancelling" };
+        }
+        return new LibraryScan(false, 0, null, null);
+    }
+
+    public async Task StopScanAsync(CancellationToken ct)
+    {
+        if (await ScanAsync(ct) is { Running: true, Id.Length: > 0 } scan)
+        {
+            using var _ = await SendJsonAsync(HttpMethod.Delete, $"/ScheduledTasks/Running/{scan.Id}", _secrets.ApiKey, null, ct);
+        }
     }
 
     public async Task<JsonElement> TasksAsync(CancellationToken ct)

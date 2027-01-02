@@ -215,7 +215,12 @@ public sealed class Mover
             {
                 return false;
             }
+            var was = _jobs[i].State;
             _jobs[i] = how(_jobs[i]);
+            if (_jobs[i].State != was)
+            {
+                AppLog.Info($"move: {_jobs[i].Title}: {was}, now {_jobs[i].State}");
+            }
             Save();
             return true;
         }
@@ -424,12 +429,21 @@ public sealed class Mover
                     throw;
                 }
             }
+            AppLog.Info($"move: {job.Title}: Jellyfin has it in its new place");
             await UnwatchedAsync(job, ct);
-            await Steadily(job, async () =>
+            try
             {
-                await _world.LastLookAsync(job with { Ids = ids }, ct);
-                return true;
-            }, ct);
+                await Steadily(job, async () =>
+                {
+                    await _world.LastLookAsync(job with { Ids = ids }, ct);
+                    return true;
+                }, ct);
+            }
+            catch (MoveFailed)
+            {
+                Withdraw(job);
+                throw;
+            }
             lock (_gate)
             {
                 Remember(_ids, ids);
@@ -451,11 +465,19 @@ public sealed class Mover
         {
             left = $"It’s in its new place, but not all of the original could be deleted: {e.Message}";
         }
-        await Steadily(job, async () =>
+        try
         {
-            await _world.GoneAsync(job, ct);
-            return true;
-        }, ct);
+            await Steadily(job, async () =>
+            {
+                await _world.GoneAsync(job, ct);
+                return true;
+            }, ct);
+        }
+        catch (MoveFailed e)
+        {
+            AppLog.Warn($"move: {job.Title}: {e.Message}");
+            left ??= "It’s in its new place, but tidying up in the library didn’t finish. Until the next library scan it may be listed twice.";
+        }
         Set(id, j => j with { State = "done", Ready = [], Ids = [], Note = left, Ended = DateTime.UtcNow });
         AppLog.Info($"move: {job.Title}: {job.Files} files are now in {string.Join(", ", job.Trees.Select(t => t.To))}");
     }
@@ -848,8 +870,10 @@ public sealed class Mover
         }
     }
 
+    /// <summary>Waits for Jellyfin when it's away. When it is there and keeps refusing, waiting won't help.</summary>
     private async Task<T> Steadily<T>(MoveJob job, Func<Task<T>> step, CancellationToken ct)
     {
+        var refused = 0;
         for (var wait = 1; ; wait = Math.Min(wait * 2, 24))
         {
             try
@@ -858,6 +882,11 @@ public sealed class Mover
             }
             catch (Exception e) when (e is HttpRequestException or JsonException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested)
             {
+                if ((e is JsonException || e is HttpRequestException { StatusCode: { } code } && (int)code is not (429 or 502 or 503 or 504)) && ++refused >= 3)
+                {
+                    AppLog.Error($"move: {job.Title}: given up: {e.Message}");
+                    throw new MoveFailed($"Jellyfin kept giving an error while the title got its new place, so the copy was taken away again. The original is untouched. The error: {e.Message}");
+                }
                 AppLog.Warn($"move: {job.Title}: trying again: {e.Message}");
                 await Task.Delay(Beat * wait, ct);
             }

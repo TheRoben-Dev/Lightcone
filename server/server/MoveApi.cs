@@ -444,7 +444,8 @@ public sealed class MoveWorld(Func<ServerContext> server) : IMoveWorld
                 }
                 else if (DateTime.UtcNow - since > Stuck)
                 {
-                    throw new MoveFailed($"Jellyfin’s library scan has been stuck at {at:0}% for {Stuck.TotalMinutes:0} minutes, so the copy was taken away again. The original is untouched. Restart Jellyfin, then try again.");
+                    await S.Jellyfin.StopScanAsync(ct);
+                    throw new MoveFailed($"The library scan was stuck at {at:0}% for {Stuck.TotalMinutes:0} minutes, so Lightcone stopped it and took the copy away again. The original is untouched, and you can try again.");
                 }
                 await Task.Delay(1000, ct);
             }
@@ -458,10 +459,12 @@ public sealed class MoveWorld(Func<ServerContext> server) : IMoveWorld
     /// <summary>A whole look at the libraries that starts now, and its end.</summary>
     private async Task ScanAsync(CancellationToken ct)
     {
+        AppLog.Info(await ScanningAsync(ct) is { } at ? $"move: waiting for a library scan that is at {at:0}%" : "move: asking Jellyfin for a library scan");
         await ScannedAsync("earlier", ct);   // one that is running may have passed by already
         await S.Jellyfin.ScanAllAsync(ct);
         await Task.Delay(1500, ct);
         await ScannedAsync("scan", ct);
+        AppLog.Info("move: the library scan is done");
     }
 
     internal static string Place(IReadOnlyList<MoveTree> trees, string path) =>

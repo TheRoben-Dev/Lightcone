@@ -124,6 +124,38 @@ public sealed class MoveTests : IDisposable
     }
 
     [Fact]
+    public async Task When_Jellyfin_keeps_refusing_it_ends_and_the_original_stays()
+    {
+        var from = Title();
+        var times = 0;
+        var m = Start(new World { Carry = _ => { times++; throw new HttpRequestException("Jellyfin answered 500", null, System.Net.HttpStatusCode.InternalServerError); } });
+        m.Add([Job(from, _far)]);
+        var j = await Until(m, x => !x.Open);
+        Assert.Equal(("failed", 3), (j.State, times));
+        Assert.Contains("Jellyfin answered 500", j.Error);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_far));
+        Assert.True(File.Exists(Path.Combine(from, "film.mkv")));
+    }
+
+    [Fact]
+    public async Task While_Jellyfin_is_away_it_waits()
+    {
+        var from = Title();
+        var times = 0;
+        var m = Start(new World { Carry = _ => ++times < 6 ? throw new HttpRequestException("connection refused") : [] });
+        m.Add([Job(from, _far)]);
+        Assert.Equal("done", (await Until(m, x => !x.Open)).State);
+    }
+
+    [Fact]
+    public void What_Jellyfin_cannot_read_back_is_left_out()
+    {
+        var item = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("""{"Name":"Film","People":[{"Name":"A"}],"Trickplay":{"a":{"320":{"Width":320}}},"MediaSources":[]}""")!;
+        Assert.Equal("""{"Name":"Film","People":[{"Name":"A"}]}""", JellyfinAdmin.Writable(item));
+        Assert.True(item.ContainsKey("Trickplay"));
+    }
+
+    [Fact]
     public async Task It_waits_while_someone_watches_and_can_be_cancelled()
     {
         var from = Title();

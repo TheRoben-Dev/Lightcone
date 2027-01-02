@@ -38,8 +38,8 @@
     moves.now?.steppedAside ? 'Waiting while someone is watching'
     : j.state === 'waiting' ? 'Copied. The original goes once nobody is watching.'
     : j.state === 'away' ? 'A disk or the NAS doesn’t answer. It goes on when that’s back.'
-    : j.state === 'settling' ? (scan?.what === 'earlier' ? `Copied and checked. First Jellyfin finishes a scan that was already running (${scan.percent}%), then it looks for this one.`
-      : 'Copied and checked. Jellyfin is scanning your libraries to add it in its new place, which can take several minutes. The original goes after that.')
+    : j.state === 'settling' ? (scan?.what === 'earlier' ? `Copied and checked. First a library scan that was already running finishes (${scan.percent}%), then one for this title starts.`
+      : 'Copied and checked. Your libraries are being scanned to add it in its new place, which can take several minutes. The original goes after that.')
     : j.state === 'removing' ? 'Taking away the original'
     : `Copying and checking: ${fmtBytes(j.done)} of ${fmtBytes(j.size)}`;
   async function run(what: () => Promise<void>) {
