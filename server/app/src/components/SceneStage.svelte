@@ -1,6 +1,8 @@
 <script module lang="ts">
   /** Stops the one that plays: there is never more than one. */
   let quit: (() => void) | null = null;
+  /** Paused by hand: they stay that way, also after scrolling away or opening another page, until play is pressed. */
+  const paused = new Set<string>();
 </script>
 
 <script lang="ts">
@@ -18,20 +20,31 @@
   const hid = $derived(social.covered(scene));
   /** Tapped to play, or to stop. */
   let asked = $state(false);
-  let held = $state(false);
-  const on = $derived(!hid && (asked || (auto && !held)));
+  // svelte-ignore state_referenced_locally
+  let held = $state(paused.has(scene.id));
+  /** Another one started. This one may start by itself again once it has been out of sight. */
+  let gaveWay = $state(false);
+  /** There is a picture of its own to stand still on. */
+  let begun = $state(false);
+  const on = $derived(!hid && (asked || (auto && !held && !gaveWay)));
+  function hold(now: boolean) {
+    held = now;
+    if (now) paused.add(scene.id);
+    else paused.delete(scene.id);
+  }
   let box = $state<HTMLElement | null>(null);
   let video = $state<HTMLVideoElement | null>(null);
   let live = $state(false);
   let time = $state(0);
-  const there = $derived(on || (held && !hid));
-  $effect(() => { if (!there) { live = false; time = 0; } });
+  const there = $derived(on || (begun && (held || gaveWay) && !hid));
+  $effect(() => { if (on) begun = true; });
+  $effect(() => { if (!there) { live = begun = false; time = 0; } });
   $effect(() => {
     const el = video;
     if (!el) return;
     if (!on) return el.pause();
     const end = () => {
-      if (asked) held = true;
+      if (asked || auto) gaveWay = true;
       asked = false;
     };
     untrack(() => {
@@ -45,10 +58,10 @@
     });
     return () => { if (quit === end) quit = null; };
   });
-  // Out of sight is over.
+  // Out of sight it stops. What was paused stays paused: the feed may still be about to start this one.
   $effect(() => {
     if (!box) return;
-    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) asked = held = false; });
+    const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) asked = gaveWay = false; });
     io.observe(box);
     return () => io.disconnect();
   });
@@ -56,17 +69,18 @@
     if (hid) social.uncover(scene.id);
     else if (on) {
       asked = false;
-      held = true;
+      hold(true);
       return;
     }
     // Asked for, so with its sound.
     if (!held) v.quiet = false;
-    held = false;
+    hold(false);
+    gaveWay = false;
     asked = true;
   }
   function ended() {
     asked = false;
-    held = false;
+    gaveWay = false;
   }
 </script>
 
