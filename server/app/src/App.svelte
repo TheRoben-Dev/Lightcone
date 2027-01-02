@@ -9,6 +9,7 @@
   import Background from './components/Background.svelte';
   import Nav from './components/Nav.svelte';
   import ItemMenu from './components/ItemMenu.svelte';
+  import AwardToast from './components/AwardToast.svelte';
   import Toast from './components/Toast.svelte';
   import Welcome from './pages/Welcome.svelte';
   import NewPassword from './pages/NewPassword.svelte';
@@ -297,6 +298,7 @@
 {/if}
 {#if app.settings?.crt && !playing}<div class="crt crt-{app.settings.crtLevel ?? 2}" aria-hidden="true"></div>{/if}
 <Toast />
+{#if signedIn}{#key app.account?.id}<AwardToast />{/key}{/if}
 {#if tv.on}<TvKeyboard />{/if}
 {#if tv.on && !playing}<ShellUpdate />{/if}
 

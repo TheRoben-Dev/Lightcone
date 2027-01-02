@@ -4,6 +4,9 @@ import { get, post } from './api';
 
 export type AwardKind = 'ovation' | 'popcorn' | 'reel' | 'twist' | 'scene' | 'onetake' | 'drop' | 'ninja' | 'crown' | 'pull' | 'tamed' | 'planet' | 'bonfire' | 'cake';
 export interface Given { kind: AwardKind; count: number; mine: boolean; by: string[] }
+/** One someone gave you. No name when they have left. */
+export interface Got { id: string; kind: AwardKind; at: string; by?: string | null }
+export const gotPath = '/api/awards/got';
 export interface Purse { left: number; each: number; /** When new ones come. */ next: string }
 
 export const awardKinds: { id: AwardKind; game: boolean; name: string; line: string; /** Its two metals. */ tone: [string, string] }[] = [

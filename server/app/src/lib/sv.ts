@@ -1,6 +1,20 @@
 // Svenska. Keys are the English texts exactly as the site writes them (a text node, label or tooltip);
 // anything missing here stays English. Terms follow the desktop app's Swedish.
 export const table: Record<string, string> = {
+  // The Watchlist's shelves
+  "The shelf is empty": "Hyllan är tom",
+  "Long-press or right-click any movie or show and pick “Add to watchlist”. It gets a place here.": "Håll in eller högerklicka på en film eller serie och välj ”Lägg till i bevakningslistan”. Då får den en plats här.",
+  "Off the shelf tonight": "Ur hyllan i kväll",
+  "Off the shelf today": "Ur hyllan i dag",
+  "Pull another": "Ta en annan",
+  "Under two hours": "Under två timmar",
+  "Make an evening of it": "För en hel kväll",
+  "More movies": "Fler filmer",
+  "From friends": "Från vänner",
+  "Just in": "Nyss inkommet",
+  "Requested, 1 vote": "Önskad, 1 röst",
+  "Arrived today": "Kom i dag",
+  "Arrived yesterday": "Kom i går",
   // Watch parties
   "Watch party": "Filmträff",
   "Watch together": "Titta tillsammans",
@@ -226,6 +240,9 @@ export const table: Record<string, string> = {
   "Top rated anime": "Anime med högst betyg",
   "Top rated movies": "Filmer med högst betyg",
   "Top rated shows": "Serier med högst betyg",
+  "See who gave them": "Se vem som gav dem",
+  "Your awards": "Dina utmärkelser",
+  "from": "från",
   "The clip is on your page too": "Klippet finns på din sida också",
   "It stays off your page": "Det hålls utanför din sida",
   "You’re off the clip": "Du är borttagen från klippet",
@@ -1508,6 +1525,9 @@ export const table: Record<string, string> = {
   "Run": "Kör",
   "on the server.": "på servern.",
   "Last check failed:": "Senaste kontrollen misslyckades:",
+  "GitHub only answers a number of questions an hour from one network, and yours has used them up.": "GitHub svarar bara på ett visst antal frågor i timmen från samma nätverk, och ditt har gjort slut på dem.",
+  "GitHub didn't answer in time.": "GitHub svarade inte i tid.",
+  "Try again after {0}.": "Försök igen efter {0}.",
   "Install updates automatically": "Installera uppdateringar automatiskt",
   "At night, when nothing is playing.": "På natten, när inget spelas.",
   "Stable": "Stabil",
@@ -1706,6 +1726,17 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
+  "{0} of them": "{0} stycken",
+  "and {0} more": "och {0} till",
+  "{0} new awards": "{0} nya utmärkelser",
+  // The Watchlist's shelves
+  "{0} sent you this": "{0} skickade den här",
+  "Sent by {0}": "Skickad av {0}",
+  "Ends around {0} if you start now": "Slutar omkring {0} om du börjar nu",
+  "Ends around {0}, past your usual {1}": "Slutar omkring {0}, efter din vanliga tid {1}",
+  "Ends around {0}": "Slutar omkring {0}",
+  "Requested, {0} votes": "Önskad, {0} röster",
+  "Arrived {0} days ago": "Kom för {0} dagar sedan",
   // Watch parties
   "went to {0}": "gick till {0}",
   "Only {0} controls this party": "Bara {0} styr den här träffen",

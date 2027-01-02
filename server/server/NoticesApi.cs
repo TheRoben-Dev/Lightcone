@@ -36,6 +36,7 @@ public static class NoticesApi
     {
         var people = n.People.Select(s.Accounts.Get).OfType<Account>().ToList();
         string? kind = n.About.StartsWith("clip:", StringComparison.Ordinal) ? "clip" : n.About.StartsWith("review:", StringComparison.Ordinal) ? "review" : null, award = null, asks = null;
+        object? gifts = null;
         string? title = n.Title, picture = n.Poster, url = null, text = null;
         switch (n.Kind)
         {
@@ -94,6 +95,8 @@ public static class NoticesApi
                     var given = s.Awards.Of(n.About);
                     people = people.Where(a => given.Any(g => g.From == a.Id)).ToList();
                     award = people.Count == 0 ? null : given.Last(g => g.From == people[0].Id).Kind;
+                    // One line for all the awards on one thing; the toast tells about each.
+                    gifts = given.Where(g => people.Any(a => a.Id == g.From)).OrderByDescending(g => g.At).Take(20).Select(g => new { g.Kind, g.At, by = s.Accounts.Get(g.From)!.Name });
                     text = spot.Comment?.Text;
                 }
                 else
@@ -127,7 +130,7 @@ public static class NoticesApi
         }
         return new
         {
-            n.Id, n.Kind, n.At, n.Seen, about = kind, award, asks,
+            n.Id, n.Kind, n.At, n.Seen, about = kind, award, gifts, asks,
             title, picture, text, url = url ?? "/u/" + people[0].Username,
             people = people.Take(2).Select(a => SocialApi.By(s, a.Id)), others = Math.Max(0, people.Count - 2),
         };

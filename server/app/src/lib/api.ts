@@ -44,6 +44,10 @@ export interface Item {
   continuing?: boolean | null;
 }
 
+/** Why a title is on the watchlist. `arrived`: it came to the library after it was saved, not long ago. */
+export interface WatchNote { saved?: string | null; from?: { id: string; name: string; username?: string | null; color: number; picture?: string | null } | null; note?: string | null; votes?: number | null; arrived: boolean }
+export interface Watchlist { items: Item[]; offServer: Item[]; saved: Item[]; about?: Record<string, WatchNote> }
+
 export interface Row { id: string; title: string; wide: boolean; items: Item[] }
 export interface Season { key: number; number?: number | null; title: string; poster?: string | null; episodes: Item[] }
 export interface Person { name: string; role?: string | null; job: string; credit: string; photo?: string | null; key: string; sourceId: string }
@@ -380,6 +384,8 @@ export interface UpdateInfo {
   install: string;
   checkedAt?: string | null;
   error?: string | null;
+  /** When GitHub answers again, if this network asked it too often. */
+  retryAt?: string | null;
 }
 
 // Settings mirror Lightcone's settings.json (camelCase over the wire).

@@ -10,12 +10,16 @@
   import { app, itemPath } from '../lib/store.svelte';
   import { fresh, paths, peek } from '../lib/cache';
   import Icon from '../components/Icon.svelte';
+  import { awardOf, gotPath, type Got } from '../lib/awards.svelte';
+  import ScrapAwards from '../components/ScrapAwards.svelte';
+  import Sticker from '../components/Sticker.svelte';
   import MemorySheet from '../components/MemorySheet.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import ScrapTicket from '../components/ScrapTicket.svelte';
   import TicketStub from '../components/TicketStub.svelte';
 
   let data = $state.raw<Memories | null>(peek<Memories>(paths.memories) ?? null);
+  let given = $state.raw<Got[]>(peek<Got[]>(gotPath) ?? []);
   let error = $state('');
   let year = $state<number | null>(null);
   let openKey = $state<string | null>(null);
@@ -26,6 +30,7 @@
   $effect(() => {
     void app.dirty;
     load();
+    fresh<Got[]>(gotPath).then((r) => { if (r) given = r.data; }).catch(() => {});
   });
   async function load() {
     try {
@@ -87,6 +92,26 @@
       groups.at(-1)!.films.push(t);
     }
     return groups;
+  });
+
+  const awarded = $derived(year === null ? given : given.filter((g) => new Date(g.at).getFullYear() === year));
+  /** Every award is one sticker: on the page of the month it came in, and when that is full, not there or has one like it, on another with room. */
+  const stuck = $derived.by(() => {
+    const on = new Map<string, Got[]>(diary.map((g) => [g.id, []]));
+    const most = app.size === 'compact' ? 2 : 3, over: Got[] = [];
+    for (const g of awarded) {
+      if (!awardOf(g.kind)) continue;
+      const d = new Date(g.at), page = on.get(`${d.getFullYear()}-${d.getMonth()}`);
+      if (page && page.length < most && !page.some((x) => x.kind === g.kind)) page.push(g);
+      else over.push(g);
+    }
+    // One on each first, so a few go a long way.
+    for (let n = 1; n <= most; n++) for (const page of on.values()) {
+      if (page.length >= n || !over.length) continue;
+      const other = over.findIndex((g) => !page.some((x) => x.kind === g.kind));
+      page.push(...over.splice(Math.max(0, other), 1));
+    }
+    return on;
   });
 
   /** Films in each month of the picked year, or of the last twelve months. */
@@ -173,6 +198,10 @@
   }
 </script>
 
+{#snippet awards()}
+  {#if awarded.length}<section transition:fold class="page alone full"><ScrapAwards got={awarded} /></section>{/if}
+{/snippet}
+
 <PageHeader title="Scrapbook" />
 {#if error && !data}
   <p in:appear class="lead dim">{error}</p>
@@ -185,6 +214,7 @@
     <button class="btn primary" onclick={() => app.navigate('/movies')}>Browse movies</button>
     <button class="btn" onclick={() => app.navigate('/search')}>Add a movie you’ve seen</button>
   </div>
+  {@render awards()}
 {:else}
   {#if memory}
     <section transition:fold class="lamp panel" aria-label="Look back">
@@ -233,10 +263,15 @@
     </section>
   {/if}
 
+  {@render awards()}
+
   <div in:appear class="diary" use:flow class:zigzag={across === 1 && app.size !== 'compact'} style="--w: {cell}px">
     {#each diary.slice(0, months) as g (g.id)}
       <section class="page">
-        <h2 class="hand">{g.title}</h2>
+        <div class="top">
+          <h2 class="hand">{g.title}</h2>
+          {#if stuck.get(g.id)?.length}<span in:appear class="stickers">{#each stuck.get(g.id)! as a (a.id)}<span role="img" aria-label={awardOf(a.kind)?.name} title={awardOf(a.kind)?.name}><Sticker kind={a.kind} seed={a.id} size={app.size === 'compact' ? 54 : 64} /></span>{/each}</span>{/if}
+        </div>
         <div class="films">{#each g.films as t (key(t))}<div class="cell"><ScrapTicket ticket={t} scribble={scribbles.get(key(t))} onclick={() => look(t)} /></div>{/each}</div>
       </section>
     {/each}
@@ -384,6 +419,11 @@
   }
   .page.alone { margin: 0 var(--gutter) 30px; width: fit-content; }
   .page h2 { margin: 0 0 18px; font-size: 34px; font-weight: 600; line-height: 1; rotate: -1.2deg; transform-origin: 0 100%; }
+  .page.full { width: auto; }
+  /* Awards are stuck beside the month's name, a little over the edge of the page, clear of the tickets. */
+  .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .stickers { flex: none; display: flex; margin: -30px 2px 6px 0; }
+  .stickers > span + span { margin-left: -5px; }
   .page h2::first-letter { text-transform: uppercase; }
   .films { display: flex; flex-wrap: wrap; gap: 26px; }
   /* Room above and below for the tilt and the tape: a sideways scroller cuts off what sticks out. */
