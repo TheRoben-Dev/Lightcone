@@ -14,6 +14,7 @@
   import { gifs, type Gif } from '../lib/gifs.svelte';
   import { names, type Throw } from '../lib/houseKinds';
   import { joinParty } from '../lib/party.svelte';
+  import { swiping } from '../lib/swipe.svelte';
   import Cover from './Cover.svelte';
   import GifPicker from './GifPicker.svelte';
   import HouseArt from './HouseArt.svelte';
@@ -277,6 +278,7 @@
           </div>
           {#if m.party}<span class="party"><Icon name="people" size={16} />{m.party.open ? 'Watch party' : 'This watch party is over'}{#if m.party.open}<button class="btn primary small" onclick={() => { messages.close(); void joinParty(m.party!.id); }}>Join</button>{/if}</span>{/if}
         {/if}
+        {#if m.swipe}<span class="party"><Icon name="heart" size={16} />{m.swipe.open ? 'Find something to watch together' : 'This round is over'}{#if m.swipe.open}<button class="btn primary small" onclick={() => { messages.close(); void swiping.join(m.swipe!.id); }}>Swipe</button>{/if}</span>{/if}
         {#if m.scene}<SceneCard scene={m.scene} />{/if}
         {#if (m.text && !(m.scene && social.covered(m.scene))) || m.gif}
           <div class="body">
@@ -318,7 +320,7 @@
   {#await show then Show}{#if Show}<div class="air"><Show bus={air} shaken={() => box} /></div>{/if}{/await}
 </div>
 <TitlePicker open={picking} title="Send a movie or show" onclose={() => (picking = false)} onpick={(p) => { item = { id: p.id, title: p.title, kind: p.kind, year: p.year, poster: p.poster }; picking = false; field?.focus({ preventScroll: true }); }} />
-<TitlePicker open={partying} title="Watch together" party={[who]} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
+<TitlePicker open={partying} title="Watch together" party={[who]} onswipe={messages.close} onclose={() => (partying = false)} onpick={(p, to) => { partying = false; if (p.item) { messages.close(); app.partying = { item: p.item, to }; } }} />
 
 <style>
   .party { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; font-size: 14px; color: var(--dim); }

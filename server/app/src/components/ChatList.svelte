@@ -34,7 +34,7 @@
           <Avatar account={c.with} size={46} />
           <span class="txt">
             <span class="top"><b translate="no">{c.with.name}</b><span class="dim at">{ago(c.at)}</span></span>
-            <span class="last">{#if c.mine}<span>You:</span>{' '}{/if}{#if c.title && !c.text}<Icon name="film" size={14} />{/if}<span translate="no">{c.text ?? c.title ?? (c.gif ? 'GIF' : '')}</span></span>
+            <span class="last">{#if c.mine}<span>You:</span>{' '}{/if}{#if c.title && !c.text}<Icon name="film" size={14} />{/if}<span translate="no">{c.text ?? c.title ?? (c.gif ? 'GIF' : c.swipe ? 'Swipe to match' : '')}</span></span>
           </span>
           {#if c.unread}<span in:appear class="count" aria-label="{c.unread} unread">{c.unread > 99 ? '99+' : c.unread}</span>{/if}
         </button>

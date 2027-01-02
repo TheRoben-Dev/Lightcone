@@ -9,8 +9,8 @@ import type { By, SceneCard } from './social.svelte';
 
 export interface ChatTitle { name: string; kind: 'movie' | 'show'; year?: number | null; poster?: string | null; url: string }
 export interface Mark { kind: Throw; mine: boolean; count: number }
-export interface Message { id: string; mine: boolean; text?: string | null; gif?: Gif | null; marks?: Mark[]; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; scene?: SceneCard | null }
-export interface ChatLine { with: By; unread: number; mine: boolean; text?: string | null; gif?: boolean; title?: string | null; at: string }
+export interface Message { id: string; mine: boolean; text?: string | null; gif?: Gif | null; marks?: Mark[]; at: string; title?: ChatTitle | null; /** An invitation; `open`: it can still be joined. */ party?: { id: string; open: boolean } | null; /** An invitation to swipe for a title. */ swipe?: { id: string; open: boolean } | null; scene?: SceneCard | null }
+export interface ChatLine { with: By; unread: number; mine: boolean; text?: string | null; gif?: boolean; swipe?: boolean; title?: string | null; at: string }
 /** The latest messages with someone, oldest first. `may`: you follow each other, so you can write. */
 export interface Chat { with: By; may: boolean; more: boolean; messages: Message[] }
 /** What's written or picked but not sent yet. */
