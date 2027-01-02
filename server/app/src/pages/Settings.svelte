@@ -14,6 +14,7 @@
   import AccountPane from '../components/panes/AccountPane.svelte';
   import PeoplePane from '../components/panes/PeoplePane.svelte';
   import LibrariesPane from '../components/panes/LibrariesPane.svelte';
+  import CheckUpPane from '../components/panes/CheckUpPane.svelte';
   import SpacePane from '../components/panes/SpacePane.svelte';
   import StoragePane from '../components/panes/StoragePane.svelte';
   import ServerPane from '../components/panes/ServerPane.svelte';
@@ -42,6 +43,7 @@
           { id: 'libraries', label: 'Libraries', icon: 'folder', admin: true },
           { id: 'storage', label: 'Storage', icon: 'disk', admin: true },
           { id: 'space', label: 'Free up space', icon: 'shrink', admin: true },
+          { id: 'checkup', label: 'Library check-up', icon: 'checkup', admin: true },
           { id: 'people', label: 'People', icon: 'people', admin: true },
           { id: 'updates', label: 'Updates', icon: 'update', admin: true },
         ]
@@ -277,6 +279,8 @@
           <StoragePane />
         {:else if active === 'space' && app.isAdmin}
           <SpacePane />
+        {:else if active === 'checkup' && app.isAdmin}
+          <CheckUpPane />
         {:else if active === 'people' && app.isAdmin}
           <PeoplePane />
         {:else if active === 'appearance'}

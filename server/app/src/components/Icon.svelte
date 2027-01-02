@@ -30,6 +30,7 @@
     audio: 'M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14',
     pip: 'M3 5h18v14H3zM12 12h7v5h-7z',
     fill: 'M3 6h18v12H3zM8 9l-2.5 3L8 15M16 9l2.5 3L16 15',
+    checkup: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5',
     shrink: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
     expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
     refresh: 'M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5',

@@ -5,6 +5,7 @@
   import { appear, fold } from '../lib/motion';
   import { get, post, put, del, type Item } from '../lib/api';
   import { app } from '../lib/store.svelte';
+  import { checkup } from '../lib/checkup.svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import ShrinkSheet from './ShrinkSheet.svelte';
@@ -161,6 +162,17 @@
     await post(`/api/admin/item/${jfId}/split`);
     app.notify('Split. The library updates in a moment.', 'good');
   }
+  let asked = $state(false);
+  async function checkFiles() {
+    asked = true;
+    try {
+      await checkup.ask(jfId!, { full: true });
+      app.notify('It runs while nobody is watching. Follow it in Settings, under Library check-up.', 'good');
+    } catch (e) {
+      asked = false;
+      app.notify((e as Error).message, 'error');
+    }
+  }
   let shrinking = $state(false);
   let delPw = $state('');
   let delError = $state('');   // shown in the box itself: a toast covers it on a phone
@@ -271,6 +283,9 @@
         </div>
         {#if dto.Type === 'Movie' || dto.Type === 'Series'}
           <button in:appear class="row" onclick={() => (shrinking = true)}><Icon name="shrink" size={18} /><span><b>Shrink</b><span class="dim small">A smaller copy replaces the files and frees up space</span></span></button>
+        {/if}
+        {#if dto.Type === 'Movie' || dto.Type === 'Series'}
+          <button in:appear class="row" disabled={asked} onclick={checkFiles}><Icon name="checkup" size={18} /><span><b>Check the files</b><span class="dim small">Plays all of it in the background and looks for damage. Changes nothing.</span></span></button>
         {/if}
         {#if dto.Path}<p transition:fold class="dim tiny path">{dto.Path}</p>{/if}
         <div in:appear class="danger">
