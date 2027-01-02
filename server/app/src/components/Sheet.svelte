@@ -5,7 +5,7 @@
   import { tv } from '../lib/tv';
   import { fadeIn, fadeOut, grow, growIn, pullDown, sheetIn, sheetOut, shrinkOut, steady, still } from '../lib/motion';
 
-  let { open, onclose, title, raw = false, wide = false, scroller, head, children }: { open: boolean; onclose: () => void; title?: string; /** The title is a film's or a person's own name: never translated. */ raw?: boolean; wide?: boolean; /** What scrolls inside it, when that isn't the sheet itself. */ scroller?: () => HTMLElement | null | undefined; /** Instead of the title, which then only names the sheet. */ head?: Snippet; children: Snippet } = $props();
+  let { open, onclose, title, raw = false, wide = false, big = false, scroller, head, children }: { open: boolean; onclose: () => void; title?: string; /** The title is a film's or a person's own name: never translated. */ raw?: boolean; wide?: boolean; /** Room for artwork. */ big?: boolean; /** What scrolls inside it, when that isn't the sheet itself. */ scroller?: () => HTMLElement | null | undefined; /** Instead of the title, which then only names the sheet. */ head?: Snippet; children: Snippet } = $props();
   const phone = $derived(app.size === 'compact');
   const enter = (n: HTMLElement) => (phone ? sheetIn(n) : growIn(n, { from: 0.92, duration: 280 }));
   const leave = (n: HTMLElement) => (phone ? sheetOut(n) : shrinkOut(n));
@@ -45,6 +45,7 @@
     class="sheet panel"
     class:card={!phone}
     class:wide
+    class:big
     in:enter|global
     out:leave
     onoutrostart={(e) => { leaving = true; steady(e); }}
@@ -99,6 +100,9 @@
   }
   .sheet.card.wide {
     width: min(640px, calc(100vw - 48px));
+  }
+  .sheet.card.big {
+    width: min(860px, calc(100vw - 48px));
   }
   .grab {
     display: grid;

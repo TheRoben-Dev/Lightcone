@@ -122,6 +122,7 @@ public static class ServerApi
         NoticesApi.Map(app, c);
         MessagesApi.Map(app, c);
         PartiesApi.Map(app, c);
+        GroupPicksApi.Map(app, c);
         LiveApi.Map(app, c);
         PollsApi.Map(app, c);
         ShrinkApi.Map(app, c);

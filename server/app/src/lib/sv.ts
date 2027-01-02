@@ -1,6 +1,23 @@
 // Svenska. Keys are the English texts exactly as the site writes them (a text node, label or tooltip);
 // anything missing here stays English. Terms follow the desktop app's Swedish.
 export const table: Record<string, string> = {
+  // Picking a title together
+  "Change who’s watching": "Ändra vilka som tittar",
+  "For you": "För dig",
+  "For the two of you": "För er två",
+  "For all of you": "För er alla",
+  "More for you": "Mer för dig",
+  "More for the two of you": "Mer för er två",
+  "More for all of you": "Mer för er alla",
+  "Favorites you share": "Favoriter ni delar",
+  "Watch this one": "Titta på den här",
+  "You both loved it": "Ni älskade den båda",
+  "You all loved it": "Ni älskade den allihop",
+  "You loved it": "Du älskade den",
+  "Well rated": "Högt betyg",
+  "Couldn’t find suggestions right now. Search still works.": "Det gick inte att hitta förslag just nu. Sökningen fungerar ändå.",
+  "Nothing left to suggest. Search for a movie or show in the library.": "Inget kvar att föreslå. Sök efter en film eller serie i biblioteket.",
+  "The more movies and shows you rate, the better this gets.": "Ju fler filmer och serier du betygsätter, desto bättre blir det här.",
   // The Watchlist's shelves
   "The shelf is empty": "Hyllan är tom",
   "Long-press or right-click any movie or show and pick “Add to watchlist”. It gets a place here.": "Håll in eller högerklicka på en film eller serie och välj ”Lägg till i bevakningslistan”. Då får den en plats här.",
@@ -1755,6 +1772,14 @@ export const table: Record<string, string> = {
 
 // {0} is kept as it is, {t0} is translated too when the table has it.
 export const patterns: Record<string, string> = {
+  // Picking a title together
+  "Because you both liked {0}": "För att ni båda gillade {0}",
+  "Because you all liked {0}": "För att ni alla gillade {0}",
+  "You liked {0}, {1} liked {2}": "Du gillade {0}, {1} gillade {2}",
+  "Because you liked {0}": "För att du gillade {0}",
+  "Because {0} liked {1}": "För att {0} gillade {1}",
+  "Loved by {0} of you": "Älskad av {0} av er",
+  "{0} loved it": "{0} älskade den",
   "{0} of them": "{0} stycken",
   "and {0} more": "och {0} till",
   "{0} new awards": "{0} nya utmärkelser",
