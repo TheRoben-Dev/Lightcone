@@ -7,9 +7,15 @@
   import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { open, onclose, title, pop, menu = false, scroller, head, children }: { open: boolean; onclose: () => void; title: string; /** The data-pop of its entry. */ pop: string; /** A short menu: no header, beside the icon rail too, and the arrow keys walk through it. */ menu?: boolean; /** What scrolls inside it, when that isn't the pop-up itself. */ scroller?: () => HTMLElement | null | undefined; /** Instead of the title. */ head?: Snippet; children: Snippet } = $props();
+  let { open, onclose, title, pop, menu = false, scroller, head, children }: { open: boolean; onclose: () => void; title: string; /** The data-pop of its entry. */ pop: string; /** A short menu: no header, right above its entry instead of beside the side menu (the icon rail too), and the arrow keys walk through it. */ menu?: boolean; /** What scrolls inside it, when that isn't the pop-up itself. */ scroller?: () => HTMLElement | null | undefined; /** Instead of the title. */ head?: Snippet; children: Snippet } = $props();
   const beside = $derived((app.size === 'regular' || (menu && app.size === 'medium')) && !tv.on);
   let panel = $state<HTMLElement>();
+  /** Lined up with its entry, just above it. */
+  const spot = $derived.by(() => {
+    void app.width;
+    const h = app.height, at = menu && open && beside ? document.querySelector(`[data-pop="${pop}"]`)?.getBoundingClientRect() : null;
+    return at ? `left: ${at.left}px; bottom: ${h - at.top + 8}px; max-height: ${at.top - 20}px` : undefined;
+  });
   $effect(() => {
     if (!open || !beside) return;
     const from = document.activeElement as HTMLElement | null;
@@ -38,7 +44,7 @@
 <svelte:window onpointerdowncapture={outside} onkeydowncapture={keys} onkeydown={(e) => { if (open && beside && e.key === 'Escape') onclose(); }} />
 
 {#if open && beside}
-  <div class="pop panel" class:menu class:rail={app.size === 'medium'} bind:this={panel} in:growIn|global={{ from: 0.94, duration: 260 }} out:shrinkOut={{ duration: 220 }} onintrostart={steady} onoutrostart={steady} role="dialog" aria-label={title} tabindex="-1">
+  <div class="pop panel" class:menu style={spot} bind:this={panel} in:growIn|global={{ from: 0.94, duration: 260 }} out:shrinkOut={{ duration: 220 }} onintrostart={steady} onoutrostart={steady} role="dialog" aria-label={title} tabindex="-1">
     {#if !menu}<header>
       {#if head}{@render head()}{:else}<h3 class="label">{title}</h3>{/if}
       <button class="btn round ghost" onclick={onclose} aria-label="Close"><Icon name="x" size={18} /></button>
@@ -65,7 +71,6 @@
   }
   .menu { width: 250px; }
   .menu .body { padding: 8px; }
-  .rail { left: calc(88px + var(--safe-left)); }
   header { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 4px 18px; }
   h3 { margin: 0; font-size: 18px; }
   .body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 14px; }
