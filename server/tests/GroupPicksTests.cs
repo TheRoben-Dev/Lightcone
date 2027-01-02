@@ -1,6 +1,11 @@
 using Lightcone.Web;
 using Xunit;
 
+/// <summary>Tests that look at the clock run by themselves: next to the others, a busy build machine makes them late.</summary>
+[CollectionDefinition("clock", DisableParallelization = true)]
+public sealed class ByTheClock;
+
+[Collection("clock")]
 public sealed class GroupPicksTests
 {
     private static PickTitle T(string name, string genres, int year = 2015, string? series = null, double? score = 7, string? by = null) =>
@@ -91,6 +96,13 @@ public sealed class GroupPicksTests
         Assert.Empty(quiet.Again);
         Assert.Equal(Names(shared), Names(quiet));
         Assert.All(quiet.Picks, p => Assert.False(p.Why is { } w && (w.Kind is "all" or "each" || w.Who.Contains("bo"))));
+    }
+
+    [Fact]
+    public void More_picks_leave_out_the_ones_before_and_their_series()
+    {
+        List<PickTitle> films = [T("Pirates 1", "Adventure", 2003, "Pirates"), T("Pirates 2", "Adventure", 2006, "Pirates"), T("Up", "Animation", 2009), T("Dune", "Sci-Fi", 2021)];
+        Assert.Equal(["Dune"], GroupPicks.For(films, [P("me"), P("bo")], skip: new HashSet<string> { "Pirates 1", "Up" }).Picks.Select(x => x.Title.Name));
     }
 
     [Fact]

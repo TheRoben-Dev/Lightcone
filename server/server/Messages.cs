@@ -24,6 +24,9 @@ public sealed record Message
 
     /// <summary>An invitation to this watch party, which watches the title.</summary>
     public string? Party { get; init; }
+
+    /// <summary>An invitation to swipe for a title together (<see cref="Swipes"/>). It has no title yet.</summary>
+    public string? Swipe { get; init; }
     public DateTime At { get; init; } = DateTime.UtcNow;
 
     /// <summary>The sender's own name for it: sent again because the answer got lost on the way, it is still one message.</summary>
@@ -96,7 +99,7 @@ public sealed class Messages
     /// Adds a message. The same title again, while the first is still unread, is one message with the new words:
     /// False in <c>News</c> then, as there is nothing more to tell.
     /// </summary>
-    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null, Gif? gif = null)
+    public (Message Message, bool News) Add(string from, string to, string? text, SentTitle? sent = null, string? title = null, string? poster = null, string? key = null, string? party = null, Gif? gif = null, string? swipe = null)
     {
         lock (_gate)
         {
@@ -112,7 +115,7 @@ public sealed class Messages
             {
                 at = c.Messages[^1].At.AddTicks(1);
             }
-            var m = new Message { Id = Social.NewId(), From = from, Text = text, Gif = gif, Sent = sent, Title = title, Poster = poster, Party = party, At = at, Key = key };
+            var m = new Message { Id = Social.NewId(), From = from, Text = text, Gif = gif, Sent = sent, Title = title, Poster = poster, Party = party, Swipe = swipe, At = at, Key = key };
             Save(c with { Messages = [.. c.Messages.Where(x => x != again).TakeLast(Most - 1), m] });
             return (m, again == null);
         }

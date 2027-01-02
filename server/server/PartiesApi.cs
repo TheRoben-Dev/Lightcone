@@ -214,6 +214,20 @@ public static class PartiesApi
         app.MapDelete("/api/parties/{id}", (HttpContext ctx, string id) => s.Parties.Finish(id, Me(ctx).Id) ? Results.Ok() : Error("Only the host can end the party.", 403));
     }
 
+    /// <summary>A party for people who just chose its title together (<see cref="SwipesApi"/>): nobody needs a message.</summary>
+    internal static (string Party, string Item)? StartFor(ServerContext s, Account me, string itemId, List<string> people)
+    {
+        var lib = Cur.Host.Library;
+        if (lib.Find(itemId) is not { } item || Playable(lib, item) is not { } play)
+        {
+            return null;
+        }
+        var id = s.Parties.Start(me.Id, Title(play));
+        s.Parties.Invite(id, me.Id, people.Where(p => p != me.Id));
+        AppLog.Info($"party {id}: {me.Username} starts {play.Id} after swiping");
+        return (id, play.Id);
+    }
+
     private static IResult Full() => Error($"A watch party holds {Parties.Most} people.", 409);
 
     /// <summary>You can ask the people you can write to.</summary>
